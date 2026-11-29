@@ -107,7 +107,6 @@ public class UserProfileService {
 
     private final ActivityHistoryRepository activityHistoryRepository;
 
-    private final ActivityHistoryService activityHistoryService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -260,7 +259,6 @@ public class UserProfileService {
         );
         replaceRoles(profile, roles);
         replaceTags(profile, request.skillTagIds(), request.interestTagIds(), request.experienceTagIds());
-        activityHistoryService.replaceForProfile(user, request.activityHistories());
 
         return toMyProfileResponse(profile);
     }
@@ -290,7 +288,6 @@ public class UserProfileService {
 
         replaceRoles(profile, roles);
         replaceTags(profile, request.skillTagIds(), request.interestTagIds(), request.experienceTagIds());
-        activityHistoryService.createForProfile(user, request.activityHistories());
 
         return toMyProfileResponse(profile);
     }

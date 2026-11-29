@@ -52,7 +52,6 @@ class UserProfileUpdateServiceTest {
     @Mock private PortfolioItemRepository portfolioItemRepository;
     @Mock private PortfolioItemRoleRepository portfolioItemRoleRepository;
     @Mock private ActivityHistoryRepository activityHistoryRepository;
-    @Mock private ActivityHistoryService activityHistoryService;
     @Mock private CompetitionScrapRepository competitionScrapRepository;
     @Mock private TeamScrapRepository teamScrapRepository;
     @Mock private TeamMemberRepository teamMemberRepository;
@@ -97,7 +96,6 @@ class UserProfileUpdateServiceTest {
                 true,
                 List.of(),
                 List.of(),
-                List.of(),
                 List.of()
         );
 
@@ -110,6 +108,5 @@ class UserProfileUpdateServiceTest {
         assertThat(response.profile().departmentName()).isEqualTo("디자인학과");
         assertThat(profile.getGrade()).isEqualTo((short) 3);
         assertThat(profile.getBio()).isEqualTo("새 소개");
-        verify(activityHistoryService).replaceForProfile(user, List.of());
     }
 }
