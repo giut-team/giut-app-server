@@ -193,11 +193,13 @@ public class ChatController {
     @PatchMapping("/{chatRoomId}/read")
     @Operation(
             summary = "채팅방 읽음 처리",
-            description = "현재 로그인한 사용자의 마지막 읽은 메시지를 저장합니다."
+            description = "요청한 messageId가 현재 마지막 읽은 메시지 ID보다 클 때만 읽음 위치를 갱신합니다. 같은 ID나 더 작은 ID를 보내도 204를 반환합니다."
     )
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "읽음 처리 성공"),
+            @ApiResponse(responseCode = "400", description = "messageId 누락 또는 형식 오류"),
+            @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "403", description = "채팅방 참여자가 아니거나 상대 사용자와 차단 관계임"),
             @ApiResponse(responseCode = "404", description = "채팅방 또는 해당 채팅방의 메시지를 찾을 수 없음")
     })
@@ -237,8 +239,9 @@ public class ChatController {
                 커서가 없으면 최신 메시지를 조회합니다. beforeMessageId는 해당 ID보다 오래된 메시지를 조회합니다.
                 재연결 뒤 afterMessageId를 보내면 해당 ID보다 큰 활성 메시지를 오래된 순서부터 조회합니다.
                 두 커서는 함께 보낼 수 없습니다. 마지막으로 받은 메시지가 없다면 afterMessageId에 0을 사용할 수 있습니다.
-                hasNext가 true이면 nextCursor를 같은 방향의 다음 요청에 사용합니다.
-                메시지 조회만으로 읽음 처리되지는 않습니다.
+                최신·과거 조회의 nextCursor는 반환한 메시지 중 가장 작은 ID이며, 다음 beforeMessageId로 사용합니다.
+                재연결 조회의 nextCursor는 반환한 메시지 중 가장 큰 ID이며, 다음 afterMessageId로 사용합니다.
+                hasNext가 false이면 nextCursor는 null입니다. 조회 결과는 ID 오름차순이며 읽음 위치는 PATCH /read로 갱신합니다.
                 """
     )
     @SecurityRequirement(name = "JWT")
@@ -249,12 +252,25 @@ public class ChatController {
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ChatMessageListResponse.class),
-                            examples = @ExampleObject(value = "{\"chatRoomId\":5,\"nextCursor\":71,\"size\":30,\"hasNext\":true,\"messages\":[{\"messageId\":71,\"chatRoomId\":5,\"senderId\":12,\"content\":\"안녕하세요. 팀 채팅 테스트입니다.\",\"messageType\":\"TEXT\",\"status\":\"ACTIVE\",\"createdAt\":\"2026-11-03T01:00:00Z\"}]}")
+                            examples = {
+                                    @ExampleObject(name = "latestOrBefore", summary = "최신·과거 조회 다음 커서 71", value = """
+                                            {"chatRoomId":5,"nextCursor":71,"size":2,"hasNext":true,"messages":[
+                                              {"messageId":71,"chatRoomId":5,"senderId":12,"clientMessageId":null,"content":"안녕하세요.","messageType":"TEXT","status":"ACTIVE","createdAt":"2026-11-03T01:00:00Z"},
+                                              {"messageId":72,"chatRoomId":5,"senderId":13,"clientMessageId":"550e8400-e29b-41d4-a716-446655440000","content":"반갑습니다.","messageType":"TEXT","status":"ACTIVE","createdAt":"2026-11-03T01:00:01Z"}
+                                            ]}
+                                            """),
+                                    @ExampleObject(name = "afterReconnect", summary = "재연결 조회 다음 커서 128", value = """
+                                            {"chatRoomId":5,"nextCursor":128,"size":2,"hasNext":true,"messages":[
+                                              {"messageId":126,"chatRoomId":5,"senderId":12,"clientMessageId":"550e8400-e29b-41d4-a716-446655440001","content":"회의 일정 공유합니다.","messageType":"TEXT","status":"ACTIVE","createdAt":"2026-11-03T01:01:00Z"},
+                                              {"messageId":128,"chatRoomId":5,"senderId":12,"clientMessageId":"550e8400-e29b-41d4-a716-446655440002","content":"확인 부탁드립니다.","messageType":"TEXT","status":"ACTIVE","createdAt":"2026-11-03T01:01:01Z"}
+                                            ]}
+                                            """)
+                            }
                     )
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "커서 또는 요청 값 오류",
+                    description = "두 커서 동시 사용, beforeMessageId가 0 이하, afterMessageId가 음수 또는 요청 값 형식 오류",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"메시지 커서는 1 이상이어야 합니다.\",\"code\":400}"))
             ),
             @ApiResponse(

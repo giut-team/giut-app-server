@@ -367,6 +367,20 @@ class ChatMessageCursorPersistenceTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void openApiDocumentsBothCursorDirections() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity()).build();
+        String operation = "$.paths['/api/chat-rooms/{chatRoomId}/messages'].get";
+        String examples = operation + ".responses['200'].content['application/json'].examples";
+
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'beforeMessageId')]").isNotEmpty())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'afterMessageId')]").isNotEmpty())
+                .andExpect(jsonPath(examples + ".latestOrBefore.value.nextCursor").value(71))
+                .andExpect(jsonPath(examples + ".afterReconnect.value.nextCursor").value(128));
+    }
+
     private List<Long> idsBetween(int start, int end) {
         return savedMessages.subList(start, end).stream().map(ChatMessage::getId).toList();
     }
