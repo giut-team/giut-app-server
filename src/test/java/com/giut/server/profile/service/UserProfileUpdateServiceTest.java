@@ -35,7 +35,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,7 +61,7 @@ class UserProfileUpdateServiceTest {
     @InjectMocks private UserProfileService userProfileService;
 
     @Test
-    void updateKeepsDepartmentNicknameAndGenderWhileReplacingActivityHistories() {
+    void updateKeepsDepartmentNicknameAndGenderWithoutLookingUpUserAgain() {
         User user = User.createOAuthUser("member@example.com", "기존 이름", User.OAuthProvider.KAKAO, "kakao-12");
         ReflectionTestUtils.setField(user, "id", 12L);
         UserProfile profile = UserProfile.create(
@@ -73,7 +73,6 @@ class UserProfileUpdateServiceTest {
         ProfileRole role = mock(ProfileRole.class);
         when(role.getCode()).thenReturn("BACKEND_DEVELOPER");
         when(role.getPrimaryRole()).thenReturn(ProfileRole.PrimaryRole.DEVELOPMENT);
-        when(userRepository.findById(12L)).thenReturn(Optional.of(user));
         when(userProfileRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(profile));
         when(profileRoleRepository.findAllByCodeIn(List.of("BACKEND_DEVELOPER"))).thenReturn(List.of(role));
         when(profileTagRepository.findAllById(any())).thenReturn(List.of());
@@ -101,6 +100,7 @@ class UserProfileUpdateServiceTest {
 
         var response = userProfileService.updateMyProfile(12L, request);
 
+        verifyNoInteractions(userRepository);
         assertThat(user.getNickname()).isEqualTo("기존 이름");
         assertThat(profile.getGender()).isEqualTo(UserProfile.Gender.MALE);
         assertThat(profile.getDepartment()).isEqualTo(UserProfile.DepartmentType.DESIGN);
