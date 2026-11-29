@@ -66,6 +66,22 @@ public class PortfolioItemController {
         return ResponseEntity.ok(portfolioItemService.getMyPortfolioItems(currentUserId(authentication)));
     }
 
+    @GetMapping("/{portfolioItemId}")
+    @Operation(summary = "내 포트폴리오 단건 조회", description = "공개 여부와 관계없이 내 포트폴리오 항목 하나를 조회합니다. 다른 사용자의 항목이거나 없는 항목이면 404입니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "조회 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PortfolioItemDto.class), examples = @ExampleObject(value = SwaggerExamples.PORTFOLIO_ITEM))),
+            @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "404", description = "항목을 찾을 수 없음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
+    })
+    public ResponseEntity<PortfolioItemDto> getMyPortfolioItem(
+            Authentication authentication,
+            @PathVariable Long portfolioItemId
+    ) {
+        return ResponseEntity.ok(portfolioItemService.getMyPortfolioItem(currentUserId(authentication), portfolioItemId));
+    }
+
     @PostMapping
     @Operation(
             summary = "포트폴리오 항목 추가",
