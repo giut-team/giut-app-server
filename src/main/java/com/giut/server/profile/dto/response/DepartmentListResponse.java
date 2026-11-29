@@ -4,8 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
 
-@Schema(description = "학과 목록 조회 응답")
+@Schema(description = "단과대별 학과 목록 조회 응답")
 public record DepartmentListResponse(
-        List<DepartmentResponse> departments
+        List<CollegeResponse> colleges
 ) {
 }
