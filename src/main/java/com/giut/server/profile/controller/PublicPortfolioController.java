@@ -1,6 +1,8 @@
 package com.giut.server.profile.controller;
 
 import com.giut.server.global.dto.ResultDto;
+import com.giut.server.global.swagger.SwaggerExamples;
+import com.giut.server.profile.dto.common.PortfolioItemDto;
 import com.giut.server.profile.dto.response.PortfolioItemListResponse;
 import com.giut.server.profile.service.UserProfileService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -68,5 +70,27 @@ public class PublicPortfolioController {
             @PathVariable Long userId, Authentication authentication
     ) {
         return ResponseEntity.ok(userProfileService.getPublicPortfolioItems(Long.valueOf(authentication.getName()), userId));
+    }
+
+    @GetMapping("/{userId}/portfolio-items/{portfolioItemId}")
+    @Operation(
+            summary = "공개 포트폴리오 단건 조회",
+            description = "공개 프로필에 노출하도록 선택한 포트폴리오 항목 하나를 조회합니다. 공개 목록 조회와 같은 조건을 적용하며, "
+                    + "차단 관계·비공개 프로필·비활성 회원·숨긴 항목·없는 항목은 모두 404입니다."
+    )
+    @SecurityRequirement(name = "JWT")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "조회 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PortfolioItemDto.class), examples = @ExampleObject(value = SwaggerExamples.PORTFOLIO_ITEM))),
+            @ApiResponse(responseCode = "400", description = "userId 또는 portfolioItemId 형식 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "404", description = "공개 프로필 또는 공개 포트폴리오 항목을 찾을 수 없음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
+    })
+    public ResponseEntity<PortfolioItemDto> getPublicPortfolioItem(
+            @PathVariable Long userId, @PathVariable Long portfolioItemId, Authentication authentication
+    ) {
+        return ResponseEntity.ok(userProfileService.getPublicPortfolioItem(
+                Long.valueOf(authentication.getName()), userId, portfolioItemId
+        ));
     }
 }

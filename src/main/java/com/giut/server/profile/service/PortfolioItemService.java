@@ -54,6 +54,11 @@ public class PortfolioItemService {
         return toListResponse(portfolioItemRepository.findAllByUser_IdOrderByCreatedAtDescIdDesc(userId));
     }
 
+    @Transactional(readOnly = true)
+    public PortfolioItemDto getMyPortfolioItem(Long userId, Long portfolioItemId) {
+        return toDtos(List.of(findPortfolioItem(userId, portfolioItemId))).getFirst();
+    }
+
     @Transactional
     public PortfolioItemDto createPortfolioItem(Long userId, UpsertPortfolioItemRequest request) {
         User user = lockPortfolioOwner(userId);

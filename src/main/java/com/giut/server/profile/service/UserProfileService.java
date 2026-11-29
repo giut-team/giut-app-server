@@ -216,18 +216,34 @@ public class UserProfileService {
 
         List<PortfolioItem> portfolioItems = portfolioItemRepository
                 .findAllByUser_IdAndShowcaseOrderIsNotNullOrderByShowcaseOrderAsc(userId);
+        return new PortfolioItemListResponse(toPortfolioItemDtos(portfolioItems));
+    }
+
+    @Transactional(readOnly = true)
+    public PortfolioItemDto getPublicPortfolioItem(Long currentUserId, Long userId, Long portfolioItemId) {
+        userBlockService.requireProfilesVisible(currentUserId, userId);
+        findPublicProfile(userId);
+        findActiveUser(userId);
+
+        // 공개 목록과 같은 기준: 노출 순서가 지정된 항목만 보인다. 숨긴 항목과 없는 항목은 구분하지 않고 404로 응답한다.
+        PortfolioItem portfolioItem = portfolioItemRepository.findByIdAndUser_Id(portfolioItemId, userId)
+                .filter(item -> item.getShowcaseOrder() != null)
+                .orElseThrow(() -> new ResourceNotFoundException("포트폴리오 항목을 찾을 수 없습니다."));
+        return toPortfolioItemDtos(List.of(portfolioItem)).getFirst();
+    }
+
+    private List<PortfolioItemDto> toPortfolioItemDtos(List<PortfolioItem> portfolioItems) {
         Map<Long, List<ProfileTagSummaryResponse>> skillTagsByPortfolioItemId =
                 findPortfolioSkillTagsByItemId(portfolioItems);
         Map<Long, List<ProfileCodeNameResponse>> rolesByPortfolioItemId =
                 findPortfolioRolesByItemId(portfolioItems);
-
-        return new PortfolioItemListResponse(portfolioItems.stream()
+        return portfolioItems.stream()
                 .map(portfolioItem -> PortfolioItemDto.from(
                         portfolioItem,
                         skillTagsByPortfolioItemId.getOrDefault(portfolioItem.getId(), List.of()),
                         rolesByPortfolioItemId.getOrDefault(portfolioItem.getId(), List.of())
                 ))
-                .toList());
+                .toList();
     }
 
     @Transactional
