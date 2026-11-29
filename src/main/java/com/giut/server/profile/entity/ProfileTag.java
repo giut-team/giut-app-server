@@ -33,5 +33,5 @@ public class ProfileTag {
         if (createdAt == null) createdAt = Instant.now();
     }
 
-    public enum TagType { SKILL, INTEREST, EXPERIENCE }
+    public enum TagType { SKILL, INTEREST }
 }

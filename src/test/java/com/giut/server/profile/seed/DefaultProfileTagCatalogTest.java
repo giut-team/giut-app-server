@@ -17,20 +17,16 @@ class DefaultProfileTagCatalogTest {
     void nonSkillDefaultsMatchExistingSeedAndHaveUniqueNormalizedNamesPerType() throws Exception {
         DefaultProfileTagCatalog catalog = new DefaultProfileTagCatalog();
         List<String> interests = new ArrayList<>();
-        List<String> experiences = new ArrayList<>();
         try (var input = new ClassPathResource("db/seed/profile_tags.sql").getInputStream()) {
-            var matcher = Pattern.compile("\\('(INTEREST|EXPERIENCE)', '([^']+)'")
+            var matcher = Pattern.compile("\\('INTEREST', '([^']+)'")
                     .matcher(new String(input.readAllBytes(), StandardCharsets.UTF_8));
             while (matcher.find()) {
-                ("INTEREST".equals(matcher.group(1)) ? interests : experiences).add(matcher.group(2));
+                interests.add(matcher.group(1));
             }
         }
         assertThat(catalog.interests()).hasSize(5).containsExactlyElementsOf(interests);
-        assertThat(catalog.experiences()).hasSize(8).containsExactlyElementsOf(experiences);
-        for (var names : List.of(catalog.interests(), catalog.experiences())) {
-            assertThat(names).allSatisfy(name -> assertThat(name).isNotBlank().hasSizeLessThanOrEqualTo(80));
-            assertThat(names.stream().map(name -> name.trim().toLowerCase(Locale.ROOT)).toList())
-                    .doesNotHaveDuplicates();
-        }
+        assertThat(catalog.interests()).allSatisfy(name -> assertThat(name).isNotBlank().hasSizeLessThanOrEqualTo(80));
+        assertThat(catalog.interests().stream().map(name -> name.trim().toLowerCase(Locale.ROOT)).toList())
+                .doesNotHaveDuplicates();
     }
 }

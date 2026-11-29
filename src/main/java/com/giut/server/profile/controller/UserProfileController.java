@@ -154,7 +154,6 @@ public class UserProfileController {
               "searchable": true,
               "skillTagIds": [1, 4],
               "interestTagIds": [21, 25],
-              "experienceTagIds": [31],
               "activityHistories": [{
                 "category": "AWARD",
                 "title": "서울시 데이터 활용 공모전 우수상",
@@ -176,7 +175,6 @@ public class UserProfileController {
               "searchable": true,
               "skillTagIds": [1, 4],
               "interestTagIds": [21, 25],
-              "experienceTagIds": [31],
               "activityHistories": [{
                 "category": "AWARD",
                 "title": "서울시 데이터 활용 공모전 우수상",

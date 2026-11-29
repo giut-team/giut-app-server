@@ -73,14 +73,12 @@ class DefaultProfileTagPersistenceTest {
 
     @Test
     @Timeout(30)
-    void fillsMissingTypesAlongsideExistingSkillsAndAllThreeReadApisRespond() throws Exception {
+    void fillsMissingTypesAlongsideExistingSkillsAndAllReadApisRespond() throws Exception {
         var originalSkills = skillService.seedDefaults(admin.getId());
         String token = jwtProvider.generateAccessToken(admin);
-        for (String type : new String[]{"INTEREST", "EXPERIENCE"}) {
-            mockMvc.perform(get("/api/profile/tags").param("type", type)
-                            .header("Authorization", "Bearer " + token))
-                    .andExpect(status().isNotFound());
-        }
+        mockMvc.perform(get("/api/profile/tags").param("type", "INTEREST")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound());
 
         var first = service.seedDefaults(admin.getId());
         entityManager.flush();
@@ -92,29 +90,20 @@ class DefaultProfileTagPersistenceTest {
         assertThat(first.existingCount()).isEqualTo(40);
         assertThat(first.skillTagIds()).containsExactlyElementsOf(originalSkills.skillTagIds());
         assertThat(first.interestTags().createdCount()).isEqualTo(5);
-        assertThat(first.experienceTags().createdCount()).isEqualTo(8);
         assertThat(repeated.interestTags().createdCount()).isZero();
         assertThat(repeated.interestTags().existingCount()).isEqualTo(5);
-        assertThat(repeated.experienceTags().createdCount()).isZero();
-        assertThat(repeated.experienceTags().existingCount()).isEqualTo(8);
         assertThat(repeated.interestTags().tagIds()).containsExactlyElementsOf(first.interestTags().tagIds());
-        assertThat(repeated.experienceTags().tagIds()).containsExactlyElementsOf(first.experienceTags().tagIds());
-        assertThat(tagRepository.count()).isEqualTo(53);
+        assertThat(tagRepository.count()).isEqualTo(45);
         assertThat(linkRepository.count()).isEqualTo(linkCount);
 
         assertReadWorks(token, "SKILL", 40);
         assertReadWorks(token, "INTEREST", 5);
-        assertReadWorks(token, "EXPERIENCE", 8);
-
-        var interest = tagRepository.findByTagTypeAndNormalizedName(ProfileTag.TagType.INTEREST, "창업").orElseThrow();
-        var experience = tagRepository.findByTagTypeAndNormalizedName(ProfileTag.TagType.EXPERIENCE, "창업").orElseThrow();
-        assertThat(interest.getId()).isNotEqualTo(experience.getId());
     }
 
     @Test
     void keepsExistingNamesIdsAndCustomTags() {
         ProfileTag existing = tagRepository.saveAndFlush(ProfileTag.create(ProfileTag.TagType.INTEREST, "it/과학", "it/과학"));
-        ProfileTag custom = tagRepository.saveAndFlush(ProfileTag.create(ProfileTag.TagType.EXPERIENCE, "개인활동", "개인활동"));
+        ProfileTag custom = tagRepository.saveAndFlush(ProfileTag.create(ProfileTag.TagType.INTEREST, "개인활동", "개인활동"));
 
         var response = service.seedDefaults(admin.getId());
         entityManager.flush();
@@ -125,7 +114,7 @@ class DefaultProfileTagPersistenceTest {
         assertThat(response.interestTags().tagIds().getFirst()).isEqualTo(existing.getId());
         assertThat(tagRepository.findById(existing.getId()).orElseThrow().getName()).isEqualTo("it/과학");
         assertThat(tagRepository.findById(custom.getId()).orElseThrow().getName()).isEqualTo("개인활동");
-        assertThat(tagRepository.count()).isEqualTo(54);
+        assertThat(tagRepository.count()).isEqualTo(46);
     }
 
     @Test

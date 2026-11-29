@@ -97,7 +97,6 @@ class UserProfileUpdateServiceTest {
                 true,
                 List.of(),
                 List.of(),
-                List.of(),
                 List.of()
         );
 
