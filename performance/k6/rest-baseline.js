@@ -5,9 +5,11 @@ import { Rate, Trend } from 'k6/metrics';
 const target = __ENV.TARGET || 'team-list';
 const baseUrl = __ENV.BASE_URL || 'http://127.0.0.1:8080';
 const accessToken = __ENV.ACCESS_TOKEN;
+const database = __ENV.K6_DATABASE || '로컬 H2';
 const competitionId = __ENV.COMPETITION_ID;
 const teamId = __ENV.TEAM_ID;
 const chatRoomId = __ENV.CHAT_ROOM_ID;
+const afterMessageId = __ENV.AFTER_MESSAGE_ID;
 const resultPath = __ENV.RESULT_PATH || `build/reports/performance/k6-${target}.md`;
 const virtualUsers = Number(__ENV.K6_VUS || 10);
 const warmupSeconds = Number(__ENV.K6_WARMUP_SECONDS || 5);
@@ -37,6 +39,9 @@ function targetUrl() {
       return `${baseUrl}/api/teams/${teamId}`;
     case 'chat-room-list':
       return `${baseUrl}/api/chat-rooms`;
+    case 'message-catchup':
+      if (!afterMessageId) throw new Error('message-catchup에는 AFTER_MESSAGE_ID가 필요합니다.');
+      return `${baseUrl}/api/chat-rooms/${chatRoomId}/messages?afterMessageId=${afterMessageId}&size=30`;
     case 'message-list':
       return `${baseUrl}/api/chat-rooms/${chatRoomId}/messages?size=30`;
     default:
@@ -102,7 +107,7 @@ export function handleSummary(data) {
 | 요청 실패율 | ${fixed(failureRate)}% |
 | HTTP 200 검사 성공률 | ${fixed(checkRate)}% |
 
-> 로컬 H2 기반 비교용 측정값입니다. 최종 포트폴리오 수치는 동일한 스크립트를 MySQL 성능 DB와 고정된 서버 사양에서 다시 실행해 기록합니다.
+> 측정 DB는 ${database}입니다. 전후 결과는 DB 종류와 테스트 조건이 같은 경우에 비교합니다.
 `;
 
   return {
