@@ -31,13 +31,3 @@ INSERT IGNORE INTO profile_tags (tag_type, name, normalized_name, created_at) VA
     ('INTEREST', '창업', '창업', '2026-09-08 00:00:00'),
     ('INTEREST', '환경/ESG', '환경/esg', '2026-09-08 00:00:00'),
     ('INTEREST', '문화/예술', '문화/예술', '2026-09-08 00:00:00');
-
-INSERT IGNORE INTO profile_tags (tag_type, name, normalized_name, created_at) VALUES
-    ('EXPERIENCE', '공모전', '공모전', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '해커톤', '해커톤', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '팀 프로젝트', '팀 프로젝트', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '창업', '창업', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '대외활동', '대외활동', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '인턴십', '인턴십', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '동아리', '동아리', '2026-09-08 00:00:00'),
-    ('EXPERIENCE', '수상', '수상', '2026-09-08 00:00:00');

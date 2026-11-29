@@ -111,9 +111,9 @@ public class ProfileController {
     }
 
     @GetMapping("/tags")
-    @Operation(summary = "유형별 프로필 태그 조회", description = "기술 스택, 관심 분야, 활동 경험 선택지를 유형별로 조회합니다. 기술 스택은 relatedRoleCodes를 전달하면 해당 세부 역할과 연결된 추천 목록만 조회합니다.")
+    @Operation(summary = "유형별 프로필 태그 조회", description = "기술 스택, 관심 분야 선택지를 유형별로 조회합니다. 기술 스택은 relatedRoleCodes를 전달하면 해당 세부 역할과 연결된 추천 목록만 조회합니다.")
     @SecurityRequirement(name = "JWT")
-    @Parameter(name = "type", in = ParameterIn.QUERY, required = true, example = "SKILL", description = "SKILL, INTEREST, EXPERIENCE 중 하나")
+    @Parameter(name = "type", in = ParameterIn.QUERY, required = true, example = "SKILL", description = "SKILL, INTEREST 중 하나")
     @Parameter(name = "relatedRoleCodes", in = ParameterIn.QUERY, required = false, example = "DATA_ANALYST,FRONTEND_DEVELOPER", description = "기술 스택 추천에 사용할 세부 역할 코드. 쉼표로 여러 개를 전달할 수 있습니다.")
     @ApiResponses({
             // 성공 응답

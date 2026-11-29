@@ -97,8 +97,7 @@ class AdminSkillTagControllerTest {
         String token = jwtProvider.generateAccessToken(user(User.Role.ADMIN));
         when(service.seedDefaults(10L)).thenReturn(new SeedDefaultProfileTagsResponse(40, 0,
                 java.util.stream.LongStream.rangeClosed(1, 40).boxed().toList(),
-                new TagTypeResult(5, 0, java.util.stream.LongStream.rangeClosed(41, 45).boxed().toList()),
-                new TagTypeResult(8, 0, java.util.stream.LongStream.rangeClosed(46, 53).boxed().toList())));
+                new TagTypeResult(5, 0, java.util.stream.LongStream.rangeClosed(41, 45).boxed().toList())));
 
         mockMvc.perform(post(path)
                         .header("Authorization", "Bearer " + token))
@@ -107,9 +106,7 @@ class AdminSkillTagControllerTest {
                 .andExpect(jsonPath("$.existingCount").value(0))
                 .andExpect(jsonPath("$.skillTagIds.length()").value(40))
                 .andExpect(jsonPath("$.interestTags.createdCount").value(5))
-                .andExpect(jsonPath("$.interestTags.tagIds.length()").value(5))
-                .andExpect(jsonPath("$.experienceTags.createdCount").value(8))
-                .andExpect(jsonPath("$.experienceTags.tagIds.length()").value(8));
+                .andExpect(jsonPath("$.interestTags.tagIds.length()").value(5));
 
         verify(service).seedDefaults(10L);
     }
