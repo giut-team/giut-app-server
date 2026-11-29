@@ -2,9 +2,7 @@ package com.giut.server.profile.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.giut.server.profile.entity.UserProfile;
-import com.giut.server.profile.dto.common.ActivityHistoryDto;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -14,8 +12,9 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
-@Schema(description = "내 프로필 최초 등록 요청")
-@JsonIgnoreProperties("experienceTagIds") // 제거한 활동 경험 태그를 보내는 예전 클라이언트 입력은 무시한다.
+@Schema(description = "내 프로필 최초 등록 요청. 활동 이력은 전용 API로 등록합니다.")
+// 제거한 활동 경험 태그·활동 이력을 보내는 예전 클라이언트 입력은 무시한다.
+@JsonIgnoreProperties({"experienceTagIds", "activityHistories"})
 public record PutMyProfileRequest(
         @Schema(description = "학과명. 한글 학과명 또는 Enum 코드 모두 입력할 수 있습니다.", example = "컴퓨터과학부")
         @NotNull(message = "학과는 필수입니다.")
@@ -61,13 +60,6 @@ public record PutMyProfileRequest(
         @Schema(description = "관심 분야 태그 ID 목록", example = "[21, 25]")
         @NotNull(message = "관심 분야 목록은 필수입니다. 선택하지 않았다면 빈 배열을 입력하세요.")
         @Size(max = 3, message = "관심 분야는 최대 3개까지 선택할 수 있습니다.")
-        List<Long> interestTagIds,
-
-        @Schema(
-                description = "최초 등록 시 함께 추가할 활동 이력. 선택 사항입니다.",
-                example = "[{\"category\":\"AWARD\",\"title\":\"서울시 데이터 활용 공모전 우수상\",\"organization\":\"서울특별시\",\"startMonth\":\"2025-03\",\"endMonth\":\"2025-06\"}]",
-                nullable = true
-        )
-        List<@NotNull(message = "활동 이력 목록에는 null을 넣을 수 없습니다.") @Valid ActivityHistoryDto> activityHistories
+        List<Long> interestTagIds
 ) {
 }

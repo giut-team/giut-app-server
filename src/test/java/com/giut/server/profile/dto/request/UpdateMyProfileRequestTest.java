@@ -40,7 +40,6 @@ class UpdateMyProfileRequestTest {
         assertThat(objectMapper.valueToTree(request).has("departmentname")).isFalse();
         assertThat(objectMapper.valueToTree(request).has("departmentName")).isFalse();
         assertThat(objectMapper.valueToTree(request).has("department")).isFalse();
-        assertThat(request.activityHistories()).hasSize(1);
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(request)).isEmpty();
         }
@@ -58,8 +57,7 @@ class UpdateMyProfileRequestTest {
                   "grade": 3,
                   "searchable": true,
                   "skillTagIds": [],
-                  "interestTagIds": [],
-                  "activityHistories": []
+                  "interestTagIds": []
                 }
                 """.formatted(fieldName);
 
@@ -68,28 +66,6 @@ class UpdateMyProfileRequestTest {
         assertThat(objectMapper.valueToTree(request).has(fieldName)).isFalse();
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(request)).isEmpty();
-        }
-    }
-
-    @Test
-    void requiresActivityHistoriesArrayForFullReplacement() throws Exception {
-        String json = """
-                {
-                  "primaryRoles": ["DEVELOPMENT"],
-                  "roles": ["BACKEND_DEVELOPER"],
-                  "activityStatus": "LOOKING_FOR_TEAM",
-                  "grade": 3,
-                  "searchable": true,
-                  "skillTagIds": [],
-                  "interestTagIds": []
-                }
-                """;
-        UpdateMyProfileRequest request = objectMapper.readValue(json, UpdateMyProfileRequest.class);
-
-        try (var factory = Validation.buildDefaultValidatorFactory()) {
-            assertThat(factory.getValidator().validate(request))
-                    .anySatisfy(violation -> assertThat(violation.getPropertyPath().toString())
-                            .isEqualTo("activityHistories"));
         }
     }
 }

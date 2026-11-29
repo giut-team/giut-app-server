@@ -153,14 +153,7 @@ public class UserProfileController {
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
-              "interestTagIds": [21, 25],
-              "activityHistories": [{
-                "category": "AWARD",
-                "title": "서울시 데이터 활용 공모전 우수상",
-                "organization": "서울특별시",
-                "startMonth": "2025-03",
-                "endMonth": "2025-06"
-              }]
+              "interestTagIds": [21, 25]
             }
             """;
 
@@ -174,14 +167,7 @@ public class UserProfileController {
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
-              "interestTagIds": [21, 25],
-              "activityHistories": [{
-                "category": "AWARD",
-                "title": "서울시 데이터 활용 공모전 우수상",
-                "organization": "서울특별시",
-                "startMonth": "2025-03",
-                "endMonth": "2025-06"
-              }]
+              "interestTagIds": [21, 25]
             }
             """;
 
@@ -231,7 +217,7 @@ public class UserProfileController {
     @PostMapping("/me/profile")
     @Operation(
             summary = "내 프로필 최초 생성",
-            description = "로그인 사용자의 nickname을 이름으로 사용해 프로필을 생성합니다. 성별은 입력받지 않습니다. 활동 이력은 생략하거나 빈 배열로 보낼 수 있으며, 포트폴리오는 전용 API로 등록합니다. 응답 예시는 배열 필드의 형태를 보여주기 위한 것으로, 최초 생성 직후 portfolioItems는 빈 배열입니다.",
+            description = "로그인 사용자의 nickname을 이름으로 사용해 프로필을 생성합니다. 성별은 입력받지 않습니다. 활동 이력과 포트폴리오는 전용 API로 등록합니다. 응답 예시는 배열 필드의 형태를 보여주기 위한 것으로, 최초 생성 직후 portfolioItems는 빈 배열입니다.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     required = true,
                     content = @Content(
@@ -311,7 +297,7 @@ public class UserProfileController {
     @PutMapping("/me/profile")
     @Operation(
             summary = "내 프로필 전체 수정",
-            description = "프로필 기본 정보·역할·태그·활동 이력 목록을 전체 교체합니다. 이름, 성별, 학과는 기존 값을 유지합니다. 학과 변경은 관리자 전용 API로 처리합니다. 이전 클라이언트가 학과 필드를 보내더라도 무시합니다. 활동 이력의 기존 ID는 유지되지 않습니다.",
+            description = "프로필 기본 정보·역할·태그를 전체 교체합니다. 활동 이력은 바꾸지 않으며 전용 API(/api/users/me/activity-histories)로 수정합니다. 이름, 성별, 학과는 기존 값을 유지합니다. 학과 변경은 관리자 전용 API로 처리합니다. 이전 클라이언트가 학과나 활동 이력 필드를 보내더라도 무시합니다.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     required = true,
                     content = @Content(

@@ -107,7 +107,6 @@ public class UserProfileService {
 
     private final ActivityHistoryRepository activityHistoryRepository;
 
-    private final ActivityHistoryService activityHistoryService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -240,11 +239,8 @@ public class UserProfileService {
     public MyProfileResponse updateMyProfile(Long userId, UpdateMyProfileRequest request) {
         // 아래 replaceRoles/replaceTags가 같은 프로필의 연결 테이블을 delete 후 재생성하므로, 동시에
         // 두 번 수정 요청이 들어오면 서로의 delete/insert가 꼬일 수 있어 프로필 행에 쓰기 락을 건다.
-        // User는 이 메서드에서 값을 바꾸지 않으므로(활동 이력 생성에 FK로만 필요) 락이 필요 없다.
         UserProfile profile = userProfileRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("수정할 프로필을 찾을 수 없습니다."));
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
         List<ProfileRole.PrimaryRole> primaryRoles = findPrimaryRoles(request.primaryRoles());
         List<ProfileRole> roles = findRoles(primaryRoles, request.roles());
         String primaryRolesJson = writeJson(primaryRoles.stream().map(Enum::name).toList());
@@ -260,7 +256,6 @@ public class UserProfileService {
         );
         replaceRoles(profile, roles);
         replaceTags(profile, request.skillTagIds(), request.interestTagIds());
-        activityHistoryService.replaceForProfile(user, request.activityHistories());
 
         return toMyProfileResponse(profile);
     }
@@ -290,7 +285,6 @@ public class UserProfileService {
 
         replaceRoles(profile, roles);
         replaceTags(profile, request.skillTagIds(), request.interestTagIds());
-        activityHistoryService.createForProfile(user, request.activityHistories());
 
         return toMyProfileResponse(profile);
     }
