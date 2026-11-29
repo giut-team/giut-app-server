@@ -255,7 +255,7 @@ public class UserProfileService {
                 primaryRolesJson
         );
         replaceRoles(profile, roles);
-        replaceTags(profile, request.skillTagIds(), request.interestTagIds(), request.experienceTagIds());
+        replaceTags(profile, request.skillTagIds(), request.interestTagIds());
 
         return toMyProfileResponse(profile);
     }
@@ -284,7 +284,7 @@ public class UserProfileService {
         ));
 
         replaceRoles(profile, roles);
-        replaceTags(profile, request.skillTagIds(), request.interestTagIds(), request.experienceTagIds());
+        replaceTags(profile, request.skillTagIds(), request.interestTagIds());
 
         return toMyProfileResponse(profile);
     }
@@ -333,12 +333,10 @@ public class UserProfileService {
     private void replaceTags(
             UserProfile profile,
             List<Long> skillTagIds,
-            List<Long> interestTagIds,
-            List<Long> experienceTagIds
+            List<Long> interestTagIds
     ) {
         List<ProfileTag> allTags = new ArrayList<>(findTags(skillTagIds, ProfileTag.TagType.SKILL));
         allTags.addAll(findTags(interestTagIds, ProfileTag.TagType.INTEREST));
-        allTags.addAll(findTags(experienceTagIds, ProfileTag.TagType.EXPERIENCE));
 
         // replaceRoles와 같은 이유로 delete 직후 flush한다.
         userProfileTagRepository.deleteByProfile_UserId(profile.getUserId());

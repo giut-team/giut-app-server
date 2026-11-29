@@ -94,7 +94,6 @@ class UserProfileUpdateServiceTest {
                 "새 소개",
                 true,
                 List.of(),
-                List.of(),
                 List.of()
         );
 

@@ -13,7 +13,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 @Schema(description = "내 프로필 전체 수정 요청. 이름, 성별, 학과는 변경하지 않습니다. 학과 변경은 관리자 전용 API로 처리합니다. 활동 이력은 전용 API로 수정합니다.")
-@JsonIgnoreProperties({"department", "departmentname", "departmentName", "activityHistories"})
+@JsonIgnoreProperties({"department", "departmentname", "departmentName", "experienceTagIds", "activityHistories"})
 public record UpdateMyProfileRequest(
         @Schema(description = "대표 역할 코드 목록", example = "[\"DEVELOPMENT\", \"PLANNING\"]")
         @NotEmpty(message = "대표 역할은 1개 이상 선택해야 합니다.")
@@ -55,11 +55,6 @@ public record UpdateMyProfileRequest(
         @Schema(description = "관심 분야 태그 ID 목록", example = "[21, 25]")
         @NotNull(message = "관심 분야 목록은 필수입니다. 선택하지 않았다면 빈 배열을 입력하세요.")
         @Size(max = 3, message = "관심 분야는 최대 3개까지 선택할 수 있습니다.")
-        List<Long> interestTagIds,
-
-        @Schema(description = "활동 경험 태그 ID 목록", example = "[31]")
-        @NotNull(message = "활동 경험 목록은 필수입니다. 선택하지 않았다면 빈 배열을 입력하세요.")
-        @Size(max = 3, message = "활동 경험은 최대 3개까지 선택할 수 있습니다.")
-        List<Long> experienceTagIds
+        List<Long> interestTagIds
 ) {
 }

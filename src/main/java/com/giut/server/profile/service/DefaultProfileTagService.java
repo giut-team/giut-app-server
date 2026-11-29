@@ -26,9 +26,8 @@ public class DefaultProfileTagService {
         // The existing skill service checks active ADMIN permission and required roles before writes.
         var skills = defaultSkillTagService.seedDefaults(adminUserId);
         var interests = seedTags(ProfileTag.TagType.INTEREST, catalog.interests());
-        var experiences = seedTags(ProfileTag.TagType.EXPERIENCE, catalog.experiences());
         return new SeedDefaultProfileTagsResponse(skills.createdCount(), skills.existingCount(),
-                skills.skillTagIds(), interests, experiences);
+                skills.skillTagIds(), interests);
     }
 
     private TagTypeResult seedTags(ProfileTag.TagType type, List<String> names) {

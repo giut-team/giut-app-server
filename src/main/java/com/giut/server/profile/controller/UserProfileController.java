@@ -153,8 +153,7 @@ public class UserProfileController {
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
-              "interestTagIds": [21, 25],
-              "experienceTagIds": [31]
+              "interestTagIds": [21, 25]
             }
             """;
 
@@ -168,8 +167,7 @@ public class UserProfileController {
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
-              "interestTagIds": [21, 25],
-              "experienceTagIds": [31]
+              "interestTagIds": [21, 25]
             }
             """;
 

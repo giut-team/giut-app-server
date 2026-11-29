@@ -57,7 +57,7 @@ class UserProfileResponseExampleTest {
         assertThat(body.has("departmentname")).isFalse();
         assertThat(body.has("departmentName")).isFalse();
         assertThat(body.has("department")).isFalse();
-        assertThat(body.path("experienceTagIds").isArray()).isTrue();
+        assertThat(body.has("experienceTagIds")).isFalse();
         assertThat(body.has("activityHistories")).isFalse();
         assertThat(body.has("nickname")).isFalse();
         assertThat(body.has("gender")).isFalse();
