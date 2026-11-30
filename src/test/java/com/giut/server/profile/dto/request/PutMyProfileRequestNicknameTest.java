@@ -1,5 +1,6 @@
 package com.giut.server.profile.dto.request;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.giut.server.profile.entity.UserProfile;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
@@ -12,22 +13,41 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PutMyProfileRequestNicknameTest {
 
-    @Test
-    void stripsNicknameBeforeValidation() {
-        var request = requestWithNickname("\n 홍길동\u3000");
+    @ParameterizedTest
+    @ValueSource(strings = {"\n 홍길동\u3000", "\u00A0홍길동\u00A0", "홍\t길동", "홍\n길동", "홍\r\n길동"})
+    void normalizesNicknameBeforeValidation(String nickname) {
+        var request = requestWithNickname(nickname);
 
         assertThat(request.nickname()).isEqualTo("홍길동");
         assertThat(nicknameViolationCount(request)).isZero();
     }
 
     @Test
-    void acceptsOmittedNickname() {
-        assertThat(nicknameViolationCount(requestWithNickname(null))).isZero();
+    void keepsSpacesWithinNickname() {
+        var request = requestWithNickname(" Mary Jane ");
+
+        assertThat(request.nickname()).isEqualTo("Mary Jane");
+        assertThat(nicknameViolationCount(request)).isZero();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "   ", "\u3000", "\t\n"})
-    void rejectsNicknameThatIsEmptyAfterStripping(String nickname) {
+    @ValueSource(strings = {"{}", "{\"nickname\":null}"})
+    void acceptsOmittedOrNullNickname(String json) throws Exception {
+        var request = new ObjectMapper().readValue(json, PutMyProfileRequest.class);
+
+        assertThat(request.nickname()).isNull();
+        assertThat(nicknameViolationCount(request)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "\u3000", "\u00A0", "\t\n", "\u00A0\t\r\n"})
+    void rejectsNicknameThatIsEmptyAfterNormalization(String nickname) {
+        assertThat(nicknameViolationCount(requestWithNickname(nickname))).isPositive();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\0", "홍\0길동", "홍\u0080길동"})
+    void rejectsRemainingControlCharacters(String nickname) {
         assertThat(nicknameViolationCount(requestWithNickname(nickname))).isPositive();
     }
 

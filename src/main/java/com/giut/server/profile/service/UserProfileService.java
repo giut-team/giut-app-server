@@ -33,6 +33,7 @@ import com.giut.server.profile.entity.UserProfile;
 import com.giut.server.profile.entity.UserProfileRole;
 import com.giut.server.profile.entity.UserProfileTag;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.profile.repository.ProfileRoleRepository;
 import com.giut.server.profile.repository.ActivityHistoryRepository;
@@ -279,6 +280,9 @@ public class UserProfileService {
     private MyProfileResponse saveMyProfile(Long userId, PutMyProfileRequest request) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
+        if (user.getStatus() != User.Status.ACTIVE) {
+            throw new ForbiddenException("활성 상태의 사용자만 프로필을 등록할 수 있습니다.");
+        }
         List<ProfileRole.PrimaryRole> primaryRoles = findPrimaryRoles(request.primaryRoles());
         List<ProfileRole> roles = findRoles(primaryRoles, request.roles());
         String primaryRolesJson = writeJson(primaryRoles.stream().map(Enum::name).toList());

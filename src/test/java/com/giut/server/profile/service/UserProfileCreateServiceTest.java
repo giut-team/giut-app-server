@@ -2,6 +2,7 @@ package com.giut.server.profile.service;
 
 import com.giut.server.competition.repository.CompetitionScrapRepository;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.profile.dto.request.PutMyProfileRequest;
 import com.giut.server.profile.entity.ProfileRole;
 import com.giut.server.profile.entity.UserProfile;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,12 +70,7 @@ class UserProfileCreateServiceTest {
     void setUp() {
         user = User.createOAuthUser("member@example.com", "카카오 닉네임", User.OAuthProvider.KAKAO, "kakao-12");
         ReflectionTestUtils.setField(user, "id", 12L);
-        // 탈퇴·로그아웃·학교 인증과 같은 User 행 잠금으로 직렬화되는지 확인하려고 잠금 조회만 스텁한다.
         when(userRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(user));
-        ProfileRole role = mock(ProfileRole.class);
-        when(role.getCode()).thenReturn("BACKEND_DEVELOPER");
-        when(role.getPrimaryRole()).thenReturn(ProfileRole.PrimaryRole.DEVELOPMENT);
-        when(profileRoleRepository.findAllByCodeIn(List.of("BACKEND_DEVELOPER"))).thenReturn(List.of(role));
     }
 
     @Test
@@ -98,6 +95,7 @@ class UserProfileCreateServiceTest {
 
     @Test
     void duplicateCreateDoesNotChangeNickname() {
+        stubRoleLookup();
         when(userProfileRepository.findById(12L)).thenReturn(Optional.of(mock(UserProfile.class)));
 
         assertThatThrownBy(() -> userProfileService.createMyProfile(12L, requestWithNickname("홍길동")))
@@ -105,7 +103,18 @@ class UserProfileCreateServiceTest {
         assertThat(user.getNickname()).isEqualTo("카카오 닉네임");
     }
 
+    @Test
+    void withdrawnAccountCannotChangeNicknameOrCreateProfile() {
+        user.withdraw();
+
+        assertThatThrownBy(() -> userProfileService.createMyProfile(12L, requestWithNickname("홍길동")))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(user.getNickname()).isEqualTo("카카오 닉네임");
+        verifyNoInteractions(profileRoleRepository, userProfileRepository);
+    }
+
     private void stubSuccessfulCreate() {
+        stubRoleLookup();
         when(userProfileRepository.findById(12L)).thenReturn(Optional.empty());
         when(userProfileRepository.save(any(UserProfile.class))).thenAnswer(invocation -> {
             UserProfile profile = invocation.getArgument(0);
@@ -113,6 +122,13 @@ class UserProfileCreateServiceTest {
             return profile;
         });
         when(portfolioItemRepository.countSummaryByUserId(12L)).thenReturn(mock(PortfolioCountProjection.class));
+    }
+
+    private void stubRoleLookup() {
+        ProfileRole role = mock(ProfileRole.class);
+        when(role.getCode()).thenReturn("BACKEND_DEVELOPER");
+        when(role.getPrimaryRole()).thenReturn(ProfileRole.PrimaryRole.DEVELOPMENT);
+        when(profileRoleRepository.findAllByCodeIn(List.of("BACKEND_DEVELOPER"))).thenReturn(List.of(role));
     }
 
     private static PutMyProfileRequest requestWithNickname(String nickname) {
