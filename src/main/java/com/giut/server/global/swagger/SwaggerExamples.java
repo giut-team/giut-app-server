@@ -7,15 +7,15 @@ public final class SwaggerExamples {
     }
 
     public static final String PORTFOLIO_ITEM = """
-            {"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}
+            {"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","imageUrls":["https://cdn.giut.com/portfolio/data-contest.png"],"links":["https://github.com/giut-team/data-contest"],"title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}
             """;
 
     public static final String PORTFOLIO_LIST = """
-            {"portfolioItems":[{"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}]}
+            {"portfolioItems":[{"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","imageUrls":["https://cdn.giut.com/portfolio/data-contest.png"],"links":["https://github.com/giut-team/data-contest"],"title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}]}
             """;
 
     public static final String PORTFOLIO_SHOWCASE = """
-            {"portfolioItems":[{"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}],"representativePortfolioItemId":1}
+            {"portfolioItems":[{"id":1,"imageUrl":"https://cdn.giut.com/portfolio/data-contest.png","imageUrls":["https://cdn.giut.com/portfolio/data-contest.png"],"links":["https://github.com/giut-team/data-contest"],"title":"서울시 데이터 공모전 발표","caption":"데이터 분석과 발표를 담당했어요.","projectStartDate":"2025-09-01","projectEndDate":"2025-12-31","teamSize":5,"roles":[{"code":"DATA_ANALYST","name":"데이터 분석"}],"markdownContent":"## 프로젝트 소개","skillTags":[{"id":1,"type":"SKILL","name":"Python"}],"showcaseOrder":1,"representative":true}],"representativePortfolioItemId":1}
             """;
 
     public static final String ACTIVITY_HISTORY = """

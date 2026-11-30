@@ -73,6 +73,20 @@ abstract class PortfolioItemConcurrencyScenarios {
     }
 
     @Test
+    void imageUrlsAndLinksAreStoredAsJsonArraysInOrder() {
+        UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
+                List.of("https://example.com/2.png", "https://example.com/1.png"),
+                List.of("https://github.com/giut", "https://example.com/slides"),
+                "새 프로젝트", "설명", null, null, 3, List.of("BACKEND_DEVELOPER"), "## 새 소개", List.of());
+
+        Long id = service.createPortfolioItem(owner.getId(), request).id();
+
+        PortfolioItem saved = items.findById(id).orElseThrow();
+        assertThat(saved.getImageUrls()).containsExactly("https://example.com/2.png", "https://example.com/1.png");
+        assertThat(saved.getLinks()).containsExactly("https://github.com/giut", "https://example.com/slides");
+    }
+
+    @Test
     void concurrentRepresentativeSelectionsLeaveOneRepresentative() throws Exception {
         PortfolioItem first = item(1);
         PortfolioItem second = item(2);
@@ -210,7 +224,7 @@ abstract class PortfolioItemConcurrencyScenarios {
     }
 
     private PortfolioItem item(int showcaseOrder) {
-        PortfolioItem item = PortfolioItem.create(owner, "https://example.com/image.png", "프로젝트 " + showcaseOrder,
+        PortfolioItem item = PortfolioItem.create(owner, List.of("https://example.com/image.png"), List.of(), "프로젝트 " + showcaseOrder,
                 "설명", null, null, null, "## 소개");
         item.changeShowcaseOrder(showcaseOrder);
         return items.saveAndFlush(item);
@@ -225,7 +239,7 @@ abstract class PortfolioItemConcurrencyScenarios {
     }
 
     private static UpsertPortfolioItemRequest createRequest() {
-        return new UpsertPortfolioItemRequest("https://example.com/new.png", "새 프로젝트", "설명",
+        return new UpsertPortfolioItemRequest(List.of("https://example.com/new.png"), List.of(), "새 프로젝트", "설명",
                 null, null, 3, List.of("BACKEND_DEVELOPER"), "## 새 소개", List.of());
     }
 

@@ -17,8 +17,12 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
 
 @Entity
 @Table(
@@ -37,8 +41,14 @@ public class PortfolioItem extends BaseTimeEntity {
     @JoinColumn(name = "user_id", nullable = false, foreignKey = @ForeignKey(name = "fk_portfolio_items_user"))
     private User user;
 
-    @Column(name = "image_url", nullable = false, length = 2048)
-    private String imageUrl;
+    // 검색 조건으로 쓰지 않고 항목과 함께만 읽는 URL 목록이라 별도 테이블 없이 JSON 배열로 저장한다.
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "image_urls", columnDefinition = "json", nullable = false)
+    private List<String> imageUrls;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "links", columnDefinition = "json", nullable = false)
+    private List<String> links;
 
     @Column(nullable = false, length = 100)
     private String title;
@@ -66,7 +76,8 @@ public class PortfolioItem extends BaseTimeEntity {
 
     public static PortfolioItem create(
             User user,
-            String imageUrl,
+            List<String> imageUrls,
+            List<String> links,
             String title,
             String caption,
             LocalDate projectStartDate,
@@ -76,7 +87,8 @@ public class PortfolioItem extends BaseTimeEntity {
     ) {
         PortfolioItem portfolioItem = new PortfolioItem();
         portfolioItem.user = user;
-        portfolioItem.imageUrl = imageUrl;
+        portfolioItem.imageUrls = copyOrEmpty(imageUrls);
+        portfolioItem.links = copyOrEmpty(links);
         portfolioItem.title = title;
         portfolioItem.caption = caption;
         portfolioItem.projectStartDate = projectStartDate;
@@ -87,7 +99,8 @@ public class PortfolioItem extends BaseTimeEntity {
     }
 
     public void update(
-            String imageUrl,
+            List<String> imageUrls,
+            List<String> links,
             String title,
             String caption,
             LocalDate projectStartDate,
@@ -95,7 +108,8 @@ public class PortfolioItem extends BaseTimeEntity {
             Integer teamSize,
             String markdownContent
     ) {
-        this.imageUrl = imageUrl;
+        this.imageUrls = copyOrEmpty(imageUrls);
+        this.links = copyOrEmpty(links);
         this.title = title;
         this.caption = caption;
         this.projectStartDate = projectStartDate;
@@ -121,5 +135,9 @@ public class PortfolioItem extends BaseTimeEntity {
 
     public void clearRepresentative() {
         this.representative = false;
+    }
+
+    private static List<String> copyOrEmpty(List<String> values) {
+        return List.copyOf(Objects.requireNonNullElse(values, List.of()));
     }
 }

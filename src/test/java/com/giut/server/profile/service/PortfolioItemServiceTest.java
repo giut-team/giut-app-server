@@ -48,7 +48,7 @@ class PortfolioItemServiceTest {
         List<PortfolioItem> existing = new ArrayList<>();
         for (int order = 1; order <= 6; order++) {
             PortfolioItem item = PortfolioItem.create(
-                    user, "https://example.com/image.png", "기존 프로젝트", "설명",
+                    user, List.of("https://example.com/image.png"), List.of(), "기존 프로젝트", "설명",
                     null, null, null, "## 소개"
             );
             item.changeShowcaseOrder(order);
@@ -68,13 +68,17 @@ class PortfolioItemServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
-                "https://example.com/new.png", "새 프로젝트", "설명",
+                List.of("https://example.com/new.png", "https://example.com/new-2.png"),
+                List.of("https://github.com/giut"), "새 프로젝트", "설명",
                 null, null, 5, List.of("BACKEND_DEVELOPER", "DATA_ANALYST"), "## 새 소개", List.of()
         );
 
         var response = portfolioItemService.createPortfolioItem(12L, request);
 
         assertThat(response.showcaseOrder()).isEqualTo(1);
+        assertThat(response.imageUrl()).isEqualTo("https://example.com/new.png");
+        assertThat(response.imageUrls()).containsExactly("https://example.com/new.png", "https://example.com/new-2.png");
+        assertThat(response.links()).containsExactly("https://github.com/giut");
         assertThat(response.roles()).extracting(ProfileCodeNameResponse::code)
                 .containsExactly("BACKEND_DEVELOPER", "DATA_ANALYST");
         assertThat(response.representative()).isFalse();
@@ -101,7 +105,7 @@ class PortfolioItemServiceTest {
     void updateReplacesRoles() {
         stubOwnerLock();
         PortfolioItem item = PortfolioItem.create(
-                null, "https://example.com/image.png", "프로젝트", "설명",
+                null, List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
                 null, null, 3, "## 소개"
         );
         org.springframework.test.util.ReflectionTestUtils.setField(item, "id", 5L);
@@ -112,7 +116,7 @@ class PortfolioItemServiceTest {
                 .thenReturn(List.of(backendDeveloper));
 
         UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
-                "https://example.com/image.png", "프로젝트", "설명",
+                List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
                 null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
         );
 
@@ -124,17 +128,38 @@ class PortfolioItemServiceTest {
     }
 
     @Test
+    void rejectsDuplicateImageUrlsAndLinks() {
+        stubOwnerLock();
+        UpsertPortfolioItemRequest duplicateImages = new UpsertPortfolioItemRequest(
+                List.of("https://example.com/a.png", "https://example.com/a.png"), List.of(), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+        UpsertPortfolioItemRequest duplicateLinks = new UpsertPortfolioItemRequest(
+                List.of(), List.of("https://github.com/giut", "https://github.com/giut"), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, duplicateImages))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("포트폴리오 사진은 중복해서 등록할 수 없습니다.");
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, duplicateLinks))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("포트폴리오 링크는 중복해서 등록할 수 없습니다.");
+        verify(portfolioItemRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
     void rejectsUnknownRoleCode() {
         stubOwnerLock();
         PortfolioItem item = PortfolioItem.create(
-                null, "https://example.com/image.png", "프로젝트", "설명",
+                null, List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
                 null, null, 3, "## 소개"
         );
         when(portfolioItemRepository.findByIdAndUser_Id(5L, 12L)).thenReturn(Optional.of(item));
         when(profileTagRepository.findAllById(any())).thenReturn(List.of());
         when(profileRoleRepository.findAllByCodeIn(List.of("UNKNOWN"))).thenReturn(List.of());
         UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
-                "https://example.com/image.png", "프로젝트", "설명",
+                List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
                 null, null, 3, List.of("UNKNOWN"), "## 소개", List.of()
         );
 
@@ -147,7 +172,7 @@ class PortfolioItemServiceTest {
     void deleteRemovesRoleAndSkillTagLinksBeforePortfolioItem() {
         stubOwnerLock();
         PortfolioItem item = PortfolioItem.create(
-                null, "https://example.com/image.png", "프로젝트", "설명",
+                null, List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
                 null, null, 3, "## 소개"
         );
         when(portfolioItemRepository.findByIdAndUser_Id(5L, 12L)).thenReturn(Optional.of(item));
