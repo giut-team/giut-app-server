@@ -51,6 +51,12 @@ class PutMyProfileRequestNicknameTest {
         assertThat(nicknameViolationCount(requestWithNickname(nickname))).isPositive();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\u200B", "홍\u200E길동", "홍\u202E길동", "홍\u200D길동", "\uFEFF"})
+    void rejectsFormatCharacters(String nickname) {
+        assertThat(nicknameViolationCount(requestWithNickname(nickname))).isPositive();
+    }
+
     @Test
     void limitsNicknameToUsersColumnLength() {
         assertThat(nicknameViolationCount(requestWithNickname("가".repeat(50)))).isZero();
