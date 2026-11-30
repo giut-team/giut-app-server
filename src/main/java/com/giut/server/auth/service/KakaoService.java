@@ -16,18 +16,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 @Service
 @Slf4j
@@ -37,9 +33,11 @@ public class KakaoService {
     private static final String KAKAO_AUTHORIZATION_URL = "https://kauth.kakao.com/oauth/authorize";
     private static final String KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token";
     private static final String KAKAO_USER_INFO_URL = "https://kapi.kakao.com/v2/user/me";
+    private static final Duration KAKAO_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final UserRepository userRepository;
     private final JwtProvider jwtProvider;
+    private final WebClient webClient;
 
     @Value("${kakao.rest-api-key}")
     private String restApiKey;
@@ -102,34 +100,23 @@ public class KakaoService {
     }
 
     private String getAccessToken(String authorizationCode) {
-        HttpURLConnection connection = openConnection(KAKAO_TOKEN_URL, "POST");
-        connection.setDoOutput(true);
-        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
-
-        String form = "grant_type=authorization_code"
-                + "&client_id=" + encode(restApiKey)
-                + "&redirect_uri=" + encode(redirectUri)
-                + "&code=" + encode(authorizationCode);
-
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "authorization_code");
+        form.add("client_id", restApiKey);
+        form.add("redirect_uri", redirectUri);
+        form.add("code", authorizationCode);
         if (clientSecret != null && !clientSecret.isBlank()) {
-            form += "&client_secret=" + encode(clientSecret);
+            form.add("client_secret", clientSecret);
         }
 
-        try (Writer writer = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8)) {
-            writer.write(form);
-        } catch (IOException e) {
-            throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 토큰 요청에 실패했습니다.");
-        }
-
-        JsonObject tokenResponse = getJsonResponse(connection, "카카오 토큰 발급에 실패했습니다.");
+        JsonObject tokenResponse = requestJson(webClient.post().uri(KAKAO_TOKEN_URL)
+                .body(BodyInserters.fromFormData(form)), "카카오 토큰 발급에 실패했습니다.");
         return requiredString(tokenResponse, "access_token", "카카오 액세스 토큰이 없습니다.");
     }
 
     private KakaoUserInfo getUserInfo(String accessToken) {
-        HttpURLConnection connection = openConnection(KAKAO_USER_INFO_URL, "GET");
-        connection.setRequestProperty("Authorization", "Bearer " + accessToken);
-
-        JsonObject response = getJsonResponse(connection, "카카오 사용자 정보 조회에 실패했습니다.");
+        JsonObject response = requestJson(webClient.get().uri(KAKAO_USER_INFO_URL)
+                .headers(headers -> headers.setBearerAuth(accessToken)), "카카오 사용자 정보 조회에 실패했습니다.");
         String providerId = requiredString(response, "id", "카카오 사용자 식별자가 없습니다.");
 
         JsonObject properties = response.has("properties") && response.get("properties").isJsonObject()
@@ -148,44 +135,18 @@ public class KakaoService {
         return new KakaoUserInfo(providerId, email, nickname);
     }
 
-    private HttpURLConnection openConnection(String requestUrl, String method) {
+    private JsonObject requestJson(WebClient.RequestHeadersSpec<?> request, String failureMessage) {
         try {
-            HttpURLConnection connection = (HttpURLConnection) URI.create(requestUrl).toURL().openConnection();
-            connection.setRequestMethod(method);
-            connection.setConnectTimeout(5_000);
-            connection.setReadTimeout(5_000);
-            return connection;
-        } catch (IOException e) {
-            throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 서버에 연결할 수 없습니다.");
-        }
-    }
-
-    private JsonObject getJsonResponse(HttpURLConnection connection, String failureMessage) {
-        try {
-            int status = connection.getResponseCode();
-            InputStream inputStream = status >= 200 && status < 300
-                    ? connection.getInputStream()
-                    : connection.getErrorStream();
-
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-                String responseBody = reader.lines().reduce("", String::concat);
-
-                if (status < 200 || status >= 300) {
-                    log.warn("Kakao API failed. status={}, response={}", status, responseBody);
-                    throw new KakaoApiException(HttpStatus.BAD_GATEWAY, failureMessage);
-                }
-
-                return JsonParser.parseString(responseBody).getAsJsonObject();
-            }
-        } catch (KakaoApiException e) {
-            throw e;
-        } catch (IOException | RuntimeException e) {
+            String body = request.retrieve().bodyToMono(String.class).block(KAKAO_REQUEST_TIMEOUT);
+            return JsonParser.parseString(body).getAsJsonObject();
+        } catch (WebClientResponseException e) {
+            log.warn("Kakao API failed. reason={}, status={}, response={}",
+                    failureMessage, e.getStatusCode().value(), e.getResponseBodyAsString());
+            throw new KakaoApiException(HttpStatus.BAD_GATEWAY, failureMessage);
+        } catch (RuntimeException e) {
+            log.warn("Kakao API request failed. reason={}", failureMessage, e);
             throw new KakaoApiException(HttpStatus.BAD_GATEWAY, failureMessage);
         }
-    }
-
-    private String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private String requiredString(JsonObject jsonObject, String key, String errorMessage) {
