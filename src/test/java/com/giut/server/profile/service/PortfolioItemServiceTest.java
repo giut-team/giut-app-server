@@ -128,6 +128,27 @@ class PortfolioItemServiceTest {
     }
 
     @Test
+    void rejectsDuplicateImageUrlsAndLinks() {
+        stubOwnerLock();
+        UpsertPortfolioItemRequest duplicateImages = new UpsertPortfolioItemRequest(
+                List.of("https://example.com/a.png", "https://example.com/a.png"), List.of(), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+        UpsertPortfolioItemRequest duplicateLinks = new UpsertPortfolioItemRequest(
+                List.of(), List.of("https://github.com/giut", "https://github.com/giut"), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, duplicateImages))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("포트폴리오 사진은 중복해서 등록할 수 없습니다.");
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, duplicateLinks))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("포트폴리오 링크는 중복해서 등록할 수 없습니다.");
+        verify(portfolioItemRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
     void rejectsUnknownRoleCode() {
         stubOwnerLock();
         PortfolioItem item = PortfolioItem.create(

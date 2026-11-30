@@ -63,6 +63,7 @@ public class PortfolioItemService {
     public PortfolioItemDto createPortfolioItem(Long userId, UpsertPortfolioItemRequest request) {
         User user = lockPortfolioOwner(userId);
         validateProjectPeriod(request);
+        validateDistinctUrls(request);
         List<ProfileTag> skillTags = findSkillTags(request.skillTagIds());
         List<ProfileRole> roles = findRoles(request.roles());
         List<PortfolioItem> showcaseItems = portfolioItemRepository
@@ -101,6 +102,7 @@ public class PortfolioItemService {
         lockPortfolioOwner(userId);
         PortfolioItem portfolioItem = findPortfolioItem(userId, portfolioItemId);
         validateProjectPeriod(request);
+        validateDistinctUrls(request);
         List<ProfileTag> skillTags = findSkillTags(request.skillTagIds());
         List<ProfileRole> roles = findRoles(request.roles());
         portfolioItem.update(
@@ -258,6 +260,19 @@ public class PortfolioItemService {
                 && request.projectEndDate().isBefore(request.projectStartDate())) {
             throw new IllegalArgumentException("프로젝트 종료일은 시작일보다 빠를 수 없습니다.");
         }
+    }
+
+    private void validateDistinctUrls(UpsertPortfolioItemRequest request) {
+        if (hasDuplicates(request.imageUrls())) {
+            throw new IllegalArgumentException("포트폴리오 사진은 중복해서 등록할 수 없습니다.");
+        }
+        if (hasDuplicates(request.links())) {
+            throw new IllegalArgumentException("포트폴리오 링크는 중복해서 등록할 수 없습니다.");
+        }
+    }
+
+    private boolean hasDuplicates(List<String> values) {
+        return values != null && new HashSet<>(values).size() != values.size();
     }
 
     private List<ProfileTag> findSkillTags(List<Long> skillTagIds) {
