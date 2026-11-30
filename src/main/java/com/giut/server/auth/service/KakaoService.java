@@ -4,13 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.dto.response.LoginResponse;
-import com.giut.server.user.entity.User;
-import com.giut.server.auth.exception.AuthenticationFailedException;
-import com.giut.server.global.exception.ConflictException;
 import com.giut.server.auth.exception.KakaoApiException;
-import com.giut.server.user.repository.UserRepository;
-import com.giut.server.auth.security.JwtProvider;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,8 +29,7 @@ public class KakaoService {
     private static final String KAKAO_USER_INFO_URL = "https://kapi.kakao.com/v2/user/me";
     private static final Duration KAKAO_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
-    private final UserRepository userRepository;
-    private final JwtProvider jwtProvider;
+    private final KakaoAccountService kakaoAccountService;
     private final WebClient webClient;
 
     @Value("${kakao.rest-api-key}")
@@ -59,44 +52,10 @@ public class KakaoService {
                 .toUriString();
     }
 
-    @Transactional
+    /** 카카오 호출 동안 DB 커넥션을 잡지 않도록 트랜잭션은 회원 처리({@link KakaoAccountService})에서만 연다. */
     public LoginResponse login(String authorizationCode) {
         String kakaoAccessToken = getAccessToken(authorizationCode);
-        KakaoUserInfo kakaoUserInfo = getUserInfo(kakaoAccessToken);
-
-        User user = userRepository.findByOauthProviderAndOauthProviderId(
-                        User.OAuthProvider.KAKAO,
-                        kakaoUserInfo.providerId()
-                )
-                .orElseGet(() -> createKakaoUser(kakaoUserInfo));
-
-        if (user.getStatus() != User.Status.ACTIVE) {
-            throw new AuthenticationFailedException("로그인할 수 없는 사용자 상태입니다.");
-        }
-
-        return new LoginResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getNickname(),
-                user.getRole(),
-                jwtProvider.generateAccessToken(user),
-                jwtProvider.generateRefreshToken(user),
-                "Bearer"
-        );
-    }
-
-    private User createKakaoUser(KakaoUserInfo kakaoUserInfo) {
-        if (userRepository.existsByEmail(kakaoUserInfo.email())) {
-            throw new ConflictException("이미 동일한 이메일로 가입된 계정이 있습니다.");
-        }
-
-        User user = User.createOAuthUser(
-                kakaoUserInfo.email(),
-                kakaoUserInfo.nickname(),
-                User.OAuthProvider.KAKAO,
-                kakaoUserInfo.providerId()
-        );
-        return userRepository.save(user);
+        return kakaoAccountService.login(getUserInfo(kakaoAccessToken));
     }
 
     private String getAccessToken(String authorizationCode) {
@@ -160,8 +119,5 @@ public class KakaoService {
     private String optionalString(JsonObject jsonObject, String key, String defaultValue) {
         JsonElement value = jsonObject.get(key);
         return value == null || value.isJsonNull() ? defaultValue : value.getAsString();
-    }
-
-    private record KakaoUserInfo(String providerId, String email, String nickname) {
     }
 }
