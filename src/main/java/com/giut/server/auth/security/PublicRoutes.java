@@ -14,10 +14,11 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  */
 public final class PublicRoutes {
 
-    /** 로그인 경로: OAuth 로그인, 관리자 로그인. */
+    /** OAuth 로그인, 관리자 로그인, 토큰 갱신 경로. */
     public static final RequestMatcher LOGIN = new OrRequestMatcher(
             path(null, "/api/oauth/**"),
-            path(HttpMethod.POST, "/api/admin/auth/login")
+            path(HttpMethod.POST, "/api/admin/auth/login"),
+            path(HttpMethod.POST, "/api/auth/refresh")
     );
 
     /** permitAll 경로 전체: 로그인 경로와 인프라 경로(루트, health, swagger, api-docs). */

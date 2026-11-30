@@ -33,7 +33,8 @@ public class ApiErrorResponseConfig {
             Map.entry("415", "지원하지 않는 Content-Type"),
             Map.entry("429", "요청 횟수 제한 초과"),
             Map.entry("500", "서버 내부 오류"),
-            Map.entry("502", "외부 인증 서버 통신 실패")
+            Map.entry("502", "외부 인증 서버 통신 실패"),
+            Map.entry("503", "서비스 이용 불가")
     );
 
     @Bean
@@ -90,6 +91,7 @@ public class ApiErrorResponseConfig {
     private boolean isPublic(String path) {
         return path.startsWith("/api/oauth/")
                 || path.equals("/api/admin/auth/login")
+                || path.equals("/api/auth/refresh")
                 || path.startsWith("/api/profile/shares/");
     }
 
