@@ -115,7 +115,7 @@ class UserProfileQueryCountMeasurementTest {
         List<PortfolioItem> items = portfolioItemRepository.saveAll(
                 java.util.stream.IntStream.range(0, portfolioItemCount)
                         .mapToObj(index -> PortfolioItem.create(
-                                user, "https://example.com/image.png", "포트폴리오 " + index, "설명",
+                                user, List.of("https://example.com/image.png"), List.of(), "포트폴리오 " + index, "설명",
                                 LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1), 3, "내용"))
                         .toList());
         for (PortfolioItem item : items) {

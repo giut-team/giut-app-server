@@ -75,7 +75,8 @@ public class PortfolioItemService {
 
         PortfolioItem newItem = PortfolioItem.create(
                 user,
-                request.imageUrl(),
+                request.imageUrls(),
+                request.links(),
                 request.title(),
                 request.caption(),
                 request.projectStartDate(),
@@ -103,7 +104,8 @@ public class PortfolioItemService {
         List<ProfileTag> skillTags = findSkillTags(request.skillTagIds());
         List<ProfileRole> roles = findRoles(request.roles());
         portfolioItem.update(
-                request.imageUrl(),
+                request.imageUrls(),
+                request.links(),
                 request.title(),
                 request.caption(),
                 request.projectStartDate(),

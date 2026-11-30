@@ -50,6 +50,8 @@ public class UserProfileController {
                 "portfolioItems": [{
                   "id": 15,
                   "imageUrl": "https://cdn.giut.com/portfolio/15.png",
+                  "imageUrls": ["https://cdn.giut.com/portfolio/15.png"],
+                  "links": ["https://github.com/giut-team/data-contest"],
                   "title": "서울시 데이터 공모전 발표",
                   "caption": "데이터 분석과 발표를 담당했어요.",
                   "projectStartDate": "2026-03-01",
@@ -107,6 +109,8 @@ public class UserProfileController {
                 "portfolioItems": [{
                   "id": 15,
                   "imageUrl": "https://cdn.giut.com/portfolio/15.png",
+                  "imageUrls": ["https://cdn.giut.com/portfolio/15.png"],
+                  "links": ["https://github.com/giut-team/data-contest"],
                   "title": "서울시 데이터 공모전 발표",
                   "caption": "데이터 분석과 발표를 담당했어요.",
                   "projectStartDate": "2026-03-01",

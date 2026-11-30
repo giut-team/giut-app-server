@@ -12,11 +12,23 @@ import java.util.List;
 
 @Schema(description = "포트폴리오 항목 생성·수정 요청. 새 항목은 공개 목록 1번에 추가되며, 대표 여부는 별도 API에서 설정합니다.")
 public record UpsertPortfolioItemRequest(
-        @Schema(description = "활동 사진 URL", example = "https://cdn.giut.com/portfolio/data-contest.png")
-        @NotBlank(message = "포트폴리오 사진 URL은 필수입니다.")
-        @Pattern(regexp = "https?://.+", message = "포트폴리오 사진 URL은 http 또는 https로 시작해야 합니다.")
-        @Size(max = 2048, message = "포트폴리오 사진 URL은 2048자 이하여야 합니다.")
-        String imageUrl,
+        @Schema(description = "활동 사진 URL 목록. 보낸 순서대로 저장하며 첫 번째 사진이 카드 대표 사진입니다. 생략하면 사진 없이 저장합니다.",
+                example = "[\"https://cdn.giut.com/portfolio/data-contest.png\", \"https://cdn.giut.com/portfolio/data-contest-2.png\"]")
+        @Size(max = 3, message = "포트폴리오 사진은 최대 3장까지 등록할 수 있습니다.")
+        List<
+                @NotBlank(message = "포트폴리오 사진 URL은 비어 있을 수 없습니다.")
+                @Pattern(regexp = "https?://.+", message = "포트폴리오 사진 URL은 http 또는 https로 시작해야 합니다.")
+                @Size(max = 2048, message = "포트폴리오 사진 URL은 2048자 이하여야 합니다.")
+                String> imageUrls,
+
+        @Schema(description = "포트폴리오 관련 링크 URL 목록. 보낸 순서대로 저장합니다. 생략하면 링크 없이 저장합니다.",
+                example = "[\"https://github.com/giut-team/data-contest\"]")
+        @Size(max = 5, message = "포트폴리오 링크는 최대 5개까지 등록할 수 있습니다.")
+        List<
+                @NotBlank(message = "포트폴리오 링크는 비어 있을 수 없습니다.")
+                @Pattern(regexp = "https?://.+", message = "포트폴리오 링크는 http 또는 https로 시작해야 합니다.")
+                @Size(max = 2048, message = "포트폴리오 링크는 2048자 이하여야 합니다.")
+                String> links,
 
         @Schema(description = "포트폴리오 제목", example = "서울시 데이터 공모전 발표")
         @NotBlank(message = "포트폴리오 제목은 필수입니다.")

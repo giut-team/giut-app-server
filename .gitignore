@@ -109,6 +109,7 @@ temp/
 !/src/main/resources/db/manual/V35__add_competition_list_sort_indexes.sql
 !/src/main/resources/db/manual/V36__add_team_competition_status_index.sql
 !/src/main/resources/db/manual/V37__remove_experience_profile_tags.sql
+!/src/main/resources/db/manual/V38__support_multiple_portfolio_images_and_links.sql
 !/src/main/resources/db/manual/V18__create_profile_share_links.sql
 !/src/main/resources/db/manual/V25__add_chat_message_idempotency_key.sql
 !/src/main/resources/db/manual/V7__simplify_profile_display_data.sql

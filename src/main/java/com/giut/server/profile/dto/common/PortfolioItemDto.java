@@ -14,8 +14,16 @@ public record PortfolioItemDto(
         @Schema(description = "포트폴리오 항목 ID", example = "1", accessMode = Schema.AccessMode.READ_ONLY)
         Long id,
 
-        @Schema(description = "활동 사진 URL", example = "https://cdn.giut.com/portfolio/data-contest.png")
+        @Schema(description = "카드 대표 사진 URL. imageUrls의 첫 번째 사진이며 사진이 없으면 null입니다. 새 화면은 imageUrls를 사용하세요.",
+                example = "https://cdn.giut.com/portfolio/data-contest.png", nullable = true, deprecated = true)
         String imageUrl,
+
+        @Schema(description = "활동 사진 URL 목록(최대 3장, 등록 순서)",
+                example = "[\"https://cdn.giut.com/portfolio/data-contest.png\", \"https://cdn.giut.com/portfolio/data-contest-2.png\"]")
+        List<String> imageUrls,
+
+        @Schema(description = "포트폴리오 관련 링크 URL 목록(최대 5개, 등록 순서)", example = "[\"https://github.com/giut-team/data-contest\"]")
+        List<String> links,
 
         @Schema(description = "포트폴리오 제목", example = "서울시 데이터 공모전 발표")
         String title,
@@ -58,7 +66,9 @@ public record PortfolioItemDto(
     ) {
         return new PortfolioItemDto(
                 portfolioItem.getId(),
-                portfolioItem.getImageUrl(),
+                portfolioItem.getImageUrls().isEmpty() ? null : portfolioItem.getImageUrls().getFirst(),
+                portfolioItem.getImageUrls(),
+                portfolioItem.getLinks(),
                 portfolioItem.getTitle(),
                 portfolioItem.getCaption(),
                 portfolioItem.getProjectStartDate(),
