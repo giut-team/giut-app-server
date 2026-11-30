@@ -16,6 +16,10 @@ import java.util.List;
 // 제거한 활동 경험 태그·활동 이력을 보내는 예전 클라이언트 입력은 무시한다.
 @JsonIgnoreProperties({"experienceTagIds", "activityHistories"})
 public record PutMyProfileRequest(
+        @Schema(description = "이름. 보내면 이 값으로 바꾸고, 생략하면 카카오·Apple 로그인 때 받은 이름을 그대로 씁니다. 앞뒤 공백은 제거합니다.", example = "김민재", nullable = true, maxLength = 50)
+        @Size(min = 1, max = 50, message = "이름은 앞뒤 공백을 제외하고 1자 이상 50자 이하여야 합니다.")
+        String nickname,
+
         @Schema(description = "학과명. 한글 학과명 또는 Enum 코드 모두 입력할 수 있습니다.", example = "컴퓨터과학부")
         @NotNull(message = "학과는 필수입니다.")
         UserProfile.DepartmentType department,
@@ -62,4 +66,10 @@ public record PutMyProfileRequest(
         @Size(max = 3, message = "관심 분야는 최대 3개까지 선택할 수 있습니다.")
         List<Long> interestTagIds
 ) {
+    public PutMyProfileRequest {
+        // 검증과 저장이 같은 값을 보도록 Bean Validation보다 먼저 앞뒤 공백을 제거한다.
+        if (nickname != null) {
+            nickname = nickname.strip();
+        }
+    }
 }

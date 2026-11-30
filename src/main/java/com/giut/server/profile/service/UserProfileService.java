@@ -277,7 +277,7 @@ public class UserProfileService {
     }
 
     private MyProfileResponse saveMyProfile(Long userId, PutMyProfileRequest request) {
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
         List<ProfileRole.PrimaryRole> primaryRoles = findPrimaryRoles(request.primaryRoles());
         List<ProfileRole> roles = findRoles(primaryRoles, request.roles());
@@ -285,6 +285,9 @@ public class UserProfileService {
 
         if (userProfileRepository.findById(userId).isPresent()) {
             throw new ConflictException("이미 프로필이 등록되어 있습니다.");
+        }
+        if (request.nickname() != null) {
+            user.updateNickname(request.nickname());
         }
 
         UserProfile profile = userProfileRepository.save(UserProfile.create(

@@ -148,6 +148,7 @@ public class UserProfileController {
 
     private static final String PROFILE_WRITE_REQUEST_EXAMPLE = """
             {
+              "nickname": "김민재",
               "department": "컴퓨터과학부",
               "primaryRoles": ["DEVELOPMENT", "PLANNING"],
               "roles": ["BACKEND_DEVELOPER", "DATA_ANALYST"],
@@ -221,7 +222,7 @@ public class UserProfileController {
     @PostMapping("/me/profile")
     @Operation(
             summary = "내 프로필 최초 생성",
-            description = "로그인 사용자의 nickname을 이름으로 사용해 프로필을 생성합니다. 성별은 입력받지 않습니다. 활동 이력과 포트폴리오는 전용 API로 등록합니다. 응답 예시는 배열 필드의 형태를 보여주기 위한 것으로, 최초 생성 직후 portfolioItems는 빈 배열입니다.",
+            description = "프로필을 생성합니다. nickname을 보내면 이름을 그 값으로 바꾸고, 생략하면 카카오·Apple 로그인 때 받은 이름을 그대로 씁니다. 성별은 입력받지 않습니다. 활동 이력과 포트폴리오는 전용 API로 등록합니다. 응답 예시는 배열 필드의 형태를 보여주기 위한 것으로, 최초 생성 직후 portfolioItems는 빈 배열입니다.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     required = true,
                     content = @Content(

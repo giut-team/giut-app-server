@@ -64,7 +64,7 @@ class UserProfileResponseExampleTest {
     }
 
     @Test
-    void createExampleUsesExistingNicknameAndDoesNotRequireGender() throws Exception {
+    void createExampleShowsOptionalNicknameAndDoesNotRequireGender() throws Exception {
         Operation operation = UserProfileController.class
                 .getMethod("createMyProfile", Authentication.class, PutMyProfileRequest.class)
                 .getAnnotation(Operation.class);
@@ -75,7 +75,7 @@ class UserProfileResponseExampleTest {
 
         assertThat(body.path("department").asText()).isEqualTo("컴퓨터과학부");
         assertThat(body.has("departmentname")).isFalse();
-        assertThat(body.has("nickname")).isFalse();
+        assertThat(request.nickname()).isEqualTo("김민재");
         assertThat(body.has("gender")).isFalse();
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(request)).isEmpty();
