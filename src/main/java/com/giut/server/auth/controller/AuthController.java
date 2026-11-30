@@ -30,7 +30,7 @@ public class AuthController {
     private final OAuthCookieService oAuthCookieService;
 
     @PostMapping(path = "/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "모바일 액세스 토큰 갱신", description = "기웃 카카오 회원의 리프레시 토큰으로 기웃 액세스 토큰을 발급합니다.")
+    @Operation(summary = "모바일 액세스 토큰 갱신", description = "카카오·Apple로 가입한 학생 회원의 리프레시 토큰으로 기웃 액세스 토큰을 발급합니다. 리프레시 토큰은 새로 발급하지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료·폐기된 리프레시 토큰")
     public ResponseEntity<AccessTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

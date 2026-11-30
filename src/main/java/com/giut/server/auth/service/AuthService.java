@@ -91,7 +91,7 @@ public class AuthService {
     public AccessTokenResponse refreshAccessToken(String refreshToken) {
         JwtProvider.RefreshTokenClaims claims = jwtProvider.readRefreshToken(refreshToken);
         User user = userRepository.findById(claims.userId())
-                .filter(candidate -> candidate.getOauthProvider() == User.OAuthProvider.KAKAO
+                .filter(candidate -> candidate.getOauthProvider() != null
                         && candidate.getRole() == User.Role.STUDENT
                         && candidate.getStatus() == User.Status.ACTIVE
                         && candidate.getTokenVersion() == claims.tokenVersion())
