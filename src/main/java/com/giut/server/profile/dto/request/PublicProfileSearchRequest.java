@@ -24,9 +24,9 @@ public record PublicProfileSearchRequest(
         @Schema(description = "학과명 또는 학과 코드", example = "컴퓨터과학부")
         String department,
 
-        @Schema(description = "학년", example = "3")
+        @Schema(description = "학년. 1~4는 해당 학년, 5는 5학년 이상, 6은 졸업입니다.", example = "3", minimum = "1", maximum = "6")
         @Min(value = 1, message = "grade는 1 이상이어야 합니다.")
-        @Max(value = 5, message = "grade는 5 이하여야 합니다.")
+        @Max(value = 6, message = "grade는 6 이하여야 합니다.")
         Short grade,
 
         @Schema(description = "기술 스택 태그 ID", example = "1")

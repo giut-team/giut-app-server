@@ -29,10 +29,10 @@ public record UpdateMyProfileRequest(
         @NotNull(message = "현재 활동 상태는 필수입니다.")
         UserProfile.ActivityStatus activityStatus,
 
-        @Schema(description = "학년", example = "3")
+        @Schema(description = "학년. 1~4는 해당 학년, 5는 5학년 이상, 6은 졸업입니다.", example = "3", minimum = "1", maximum = "6")
         @NotNull(message = "학년은 필수입니다.")
         @Min(value = 1, message = "학년은 1 이상이어야 합니다.")
-        @Max(value = 5, message = "학년은 5 이하여야 합니다.")
+        @Max(value = 6, message = "학년은 6 이하여야 합니다.")
         Short grade,
 
         @Schema(description = "프로필 이미지 URL", example = "https://cdn.giut.com/profiles/12.png", nullable = true)
