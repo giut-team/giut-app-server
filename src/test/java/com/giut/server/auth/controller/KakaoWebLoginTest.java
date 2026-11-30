@@ -6,6 +6,9 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -25,12 +28,17 @@ import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -56,6 +64,11 @@ class KakaoWebLoginTest {
     private static final String TOKEN_URL = "https://kauth.kakao.com/oauth/token";
     private static final String USER_INFO = "https://kapi.kakao.com/v2/user/me";
     private static final String KAKAO_TOKEN = "test-kakao-token";
+    private static final String KAKAO_USER_ID = "1234567890123456789";
+    private static final String EMAIL = "student@example.com";
+    private static final String VALID_USER_INFO = """
+            {"id":%s,"kakao_account":{"email":"%s"},"properties":{"nickname":"학생"}}
+            """.formatted(KAKAO_USER_ID, EMAIL);
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
@@ -75,11 +88,8 @@ class KakaoWebLoginTest {
 
     @Test
     void callbackCreatesKakaoUserAndWritesLoginCookies() throws Exception {
-        stubKakao(HttpMethod.POST, TOKEN_URL, HttpStatus.OK, "{\"access_token\":\"" + KAKAO_TOKEN + "\"}");
-        stubKakao(HttpMethod.GET, USER_INFO, HttpStatus.OK, """
-                {"id":1234567890123456789,"kakao_account":{"email":"student@example.com"},
-                 "properties":{"nickname":"학생"}}
-                """);
+        stubKakaoToken();
+        stubKakaoUserInfo();
 
         var response = mvc.perform(callbackRequest())
                 .andExpect(status().isFound())
@@ -88,7 +98,7 @@ class KakaoWebLoginTest {
 
         assertThat(response.getCookie("giut_access_token")).isNotNull();
         assertThat(response.getCookie("giut_refresh_token")).isNotNull();
-        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.KAKAO, "1234567890123456789"))
+        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.KAKAO, KAKAO_USER_ID))
                 .isPresent();
     }
 
@@ -100,6 +110,98 @@ class KakaoWebLoginTest {
         assertThat(users.count()).isZero();
     }
 
+    @Test
+    void kakaoUserInfoFailureReturnsBadGatewayWithoutCreatingUser() throws Exception {
+        stubKakaoToken();
+        stubKakao(HttpMethod.GET, USER_INFO, HttpStatus.UNAUTHORIZED, "{\"code\":-401}");
+
+        mvc.perform(callbackRequest())
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.message").value("카카오 사용자 정보 조회에 실패했습니다."));
+        assertThat(users.count()).isZero();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "not-json")
+    void invalidKakaoUserInfoBodyReturnsBadGatewayWithoutCreatingUser(String body) throws Exception {
+        stubKakaoToken();
+        stubKakao(HttpMethod.GET, USER_INFO, HttpStatus.OK, body);
+
+        mvc.perform(callbackRequest())
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.message").value("카카오 사용자 정보 조회에 실패했습니다."));
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void kakaoUserInfoTimeoutIncludesWaitingForHeadersAndBody() throws Exception {
+        stubKakaoToken();
+        stubKakao(HttpMethod.GET, USER_INFO, Mono.delay(Duration.ofSeconds(3))
+                .map(ignored -> ClientResponse.create(HttpStatus.OK)
+                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .body(VALID_USER_INFO)
+                        .body(body -> body.delaySubscription(Duration.ofSeconds(3)))
+                        .build()));
+        var request = callbackRequest();
+
+        assertTimeoutPreemptively(Duration.ofSeconds(7), () -> {
+            long startedAt = System.nanoTime();
+            mvc.perform(request)
+                    .andExpect(status().isBadGateway())
+                    .andExpect(jsonPath("$.message").value("카카오 사용자 정보 조회에 실패했습니다."));
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+            assertThat(elapsed).isGreaterThanOrEqualTo(Duration.ofMillis(4_500));
+        });
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void missingKakaoEmailReturnsBadRequestWithoutCreatingUser() throws Exception {
+        stubKakaoToken();
+        stubKakao(HttpMethod.GET, USER_INFO, HttpStatus.OK, """
+                {"id":%s,"kakao_account":{}}
+                """.formatted(KAKAO_USER_ID));
+
+        mvc.perform(callbackRequest()).andExpect(status().isBadRequest());
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void callbackReusesExistingKakaoUserAndWritesLoginCookies() throws Exception {
+        var existing = users.save(User.createOAuthUser(EMAIL, "학생", User.OAuthProvider.KAKAO, KAKAO_USER_ID));
+        stubKakaoToken();
+        stubKakaoUserInfo();
+
+        mvc.perform(callbackRequest())
+                .andExpect(status().isFound())
+                .andExpect(header().string(HttpHeaders.LOCATION, "https://web.example.com/"))
+                .andExpect(cookie().exists("giut_access_token"))
+                .andExpect(cookie().exists("giut_refresh_token"));
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+    }
+
+    @Test
+    void callbackReturnsConflictWhenAnotherAccountUsesTheSameEmail() throws Exception {
+        var existing = users.save(User.createOAuthUser(EMAIL, "학생", User.OAuthProvider.APPLE, "apple-user"));
+        stubKakaoToken();
+        stubKakaoUserInfo();
+
+        mvc.perform(callbackRequest())
+                .andExpect(status().isConflict())
+                .andExpect(cookie().doesNotExist("giut_access_token"))
+                .andExpect(cookie().doesNotExist("giut_refresh_token"));
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+    }
+
+    private void stubKakaoToken() {
+        stubKakao(HttpMethod.POST, TOKEN_URL, HttpStatus.OK, "{\"access_token\":\"" + KAKAO_TOKEN + "\"}");
+    }
+
+    private void stubKakaoUserInfo() {
+        stubKakao(HttpMethod.GET, USER_INFO, HttpStatus.OK, VALID_USER_INFO);
+    }
+
     private MockHttpServletRequestBuilder callbackRequest() throws Exception {
         Cookie state = mvc.perform(get("/api/oauth/kakao/authorization"))
                 .andExpect(status().isFound())
@@ -109,10 +211,17 @@ class KakaoWebLoginTest {
     }
 
     private void stubKakao(HttpMethod method, String url, HttpStatus status, String body) {
+        var response = ClientResponse.create(status).header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+        if (body != null) {
+            response.body(body);
+        }
+        stubKakao(method, url, Mono.just(response.build()));
+    }
+
+    private void stubKakao(HttpMethod method, String url, Mono<ClientResponse> response) {
         when(exchange.exchange(argThat(request -> request != null && method.equals(request.method())
                 && url.equals(request.url().toString()))))
-                .thenAnswer(invocation -> Mono.just(ClientResponse.create(status)
-                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE).body(body).build()));
+                .thenReturn(response);
     }
 
     @TestConfiguration(proxyBeanMethods = false)
