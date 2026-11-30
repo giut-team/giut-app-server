@@ -1,5 +1,6 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.dto.request.KakaoMobileLoginRequest;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.service.AppleService;
 import com.giut.server.auth.service.KakaoService;
@@ -10,13 +11,16 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -61,6 +65,19 @@ public class OAuthController {
         oauthCookieService.validateAndClearKakaoState(request, response, state);
         LoginResponse loginResponse = kakaoService.login(code);
         return completeLogin(response, loginResponse);
+    }
+
+    @PostMapping(path = "/kakao/mobile", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "모바일 카카오 로그인", description = "카카오 SDK가 발급한 액세스 토큰을 검증하고 기웃 토큰을 JSON으로 반환합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "401", description = "유효하지 않은 카카오 토큰 또는 로그인할 수 없는 계정"),
+            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
+            @ApiResponse(responseCode = "502", description = "카카오 서버 통신 또는 응답 오류"),
+            @ApiResponse(responseCode = "503", description = "모바일 카카오 앱 ID 미설정")
+    })
+    public ResponseEntity<LoginResponse> kakaoMobileLogin(@Valid @RequestBody KakaoMobileLoginRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(kakaoService.loginWithAccessToken(request.kakaoAccessToken()));
     }
 
     @GetMapping("/apple/authorization")

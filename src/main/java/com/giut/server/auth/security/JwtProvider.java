@@ -1,5 +1,6 @@
 package com.giut.server.auth.security;
 
+import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.user.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -68,6 +69,18 @@ public class JwtProvider {
                 .expiration(expiredDate)
                 .signWith(key)
                 .compact();
+    }
+
+    public RefreshTokenClaims readRefreshToken(String token) {
+        try {
+            Claims claims = parseClaims(token);
+            if (!"refresh".equals(claims.get("type", String.class)) || claims.getExpiration() == null) {
+                throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
+            }
+            return new RefreshTokenClaims(Long.parseLong(claims.getSubject()), getTokenVersion(claims));
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
+        }
     }
 
     public Authentication getAuthentication(String token) {
@@ -140,7 +153,11 @@ public class JwtProvider {
 
     /** 클레임이 없는(이 필드 도입 이전에 발급된) 토큰은 버전 0으로 간주해 호환성을 유지한다. */
     public long getTokenVersion(String token) {
-        Long tokenVersion = parseClaims(token).get("tokenVersion", Long.class);
+        return getTokenVersion(parseClaims(token));
+    }
+
+    private long getTokenVersion(Claims claims) {
+        Long tokenVersion = claims.get("tokenVersion", Long.class);
         return tokenVersion == null ? 0L : tokenVersion;
     }
 
@@ -159,4 +176,6 @@ public class JwtProvider {
                 .getPayload();
     }
 
+    public record RefreshTokenClaims(long userId, long tokenVersion) {
+    }
 }

@@ -2,10 +2,12 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.request.LoginRequest;
 import com.giut.server.auth.dto.request.SignUpRequest;
+import com.giut.server.auth.dto.response.AccessTokenResponse;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.dto.response.SignUpResponse;
 import com.giut.server.user.entity.User;
 import com.giut.server.auth.exception.AuthenticationFailedException;
+import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
@@ -84,6 +86,18 @@ public class AuthService {
                 refreshToken,
                 "Bearer"
         );
+    }
+
+    public AccessTokenResponse refreshAccessToken(String refreshToken) {
+        JwtProvider.RefreshTokenClaims claims = jwtProvider.readRefreshToken(refreshToken);
+        User user = userRepository.findById(claims.userId())
+                .filter(candidate -> candidate.getOauthProvider() == User.OAuthProvider.KAKAO
+                        && candidate.getRole() == User.Role.STUDENT
+                        && candidate.getStatus() == User.Status.ACTIVE
+                        && candidate.getTokenVersion() == claims.tokenVersion())
+                .orElseThrow(() -> new InvalidTokenException("유효하지 않은 리프레시 토큰입니다."));
+
+        return new AccessTokenResponse(jwtProvider.generateAccessToken(user), "Bearer");
     }
 
     @Transactional
