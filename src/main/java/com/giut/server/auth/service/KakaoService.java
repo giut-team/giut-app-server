@@ -8,7 +8,9 @@ import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.exception.KakaoApiException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
@@ -60,7 +62,7 @@ public class KakaoService {
     /** 카카오 호출 동안 DB 커넥션을 잡지 않도록 트랜잭션은 회원 처리({@link KakaoAccountService})에서만 연다. */
     public LoginResponse login(String authorizationCode) {
         String kakaoAccessToken = getAccessToken(authorizationCode);
-        return kakaoAccountService.login(getUserInfo(kakaoAccessToken, false));
+        return loginMember(getUserInfo(kakaoAccessToken, false));
     }
 
     /** 모바일 SDK가 받은 카카오 토큰이 우리 앱에서 발급된 것인지 확인한 뒤 로그인한다. */
@@ -82,7 +84,22 @@ public class KakaoService {
         if (!providerId.equals(userInfo.providerId())) {
             throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 사용자 정보가 일치하지 않습니다.");
         }
-        return kakaoAccountService.login(userInfo);
+        return loginMember(userInfo);
+    }
+
+    private LoginResponse loginMember(KakaoUserInfo userInfo) {
+        try {
+            return kakaoAccountService.login(userInfo);
+        } catch (DataIntegrityViolationException e) {
+            if (!(e.getCause() instanceof ConstraintViolationException violation)
+                    || violation.getKind() != ConstraintViolationException.ConstraintKind.UNIQUE) {
+                throw e;
+            }
+            // 같은 회원의 첫 로그인이 동시에 들어와 다른 요청이 먼저 저장했다. 롤백된 뒤 새 트랜잭션에서 다시 조회하면
+            // 같은 카카오 계정은 그 회원으로 로그인되고, 다른 계정과 이메일이 겹친 경우는 409가 된다.
+            log.info("Kakao login retried after unique constraint conflict. constraint={}", violation.getConstraintName());
+            return kakaoAccountService.login(userInfo);
+        }
     }
 
     private String getAccessToken(String authorizationCode) {
