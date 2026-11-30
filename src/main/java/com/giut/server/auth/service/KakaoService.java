@@ -91,8 +91,8 @@ public class KakaoService {
         try {
             return kakaoAccountService.login(userInfo);
         } catch (DataIntegrityViolationException e) {
-            if (!(e.getCause() instanceof ConstraintViolationException violation)
-                    || violation.getKind() != ConstraintViolationException.ConstraintKind.UNIQUE) {
+            ConstraintViolationException violation = findUniqueViolation(e);
+            if (violation == null) {
                 throw e;
             }
             // 같은 회원의 첫 로그인이 동시에 들어와 다른 요청이 먼저 저장했다. 롤백된 뒤 새 트랜잭션에서 다시 조회하면
@@ -100,6 +100,17 @@ public class KakaoService {
             log.info("Kakao login retried after unique constraint conflict. constraint={}", violation.getConstraintName());
             return kakaoAccountService.login(userInfo);
         }
+    }
+
+    /** Spring이 Hibernate 예외를 한 겹 더 감싸 변환하는 경로가 있어 cause 체인 전체에서 찾는다. */
+    private static ConstraintViolationException findUniqueViolation(Throwable t) {
+        for (; t != null; t = t.getCause()) {
+            if (t instanceof ConstraintViolationException violation
+                    && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
+                return violation;
+            }
+        }
+        return null;
     }
 
     private String getAccessToken(String authorizationCode) {
