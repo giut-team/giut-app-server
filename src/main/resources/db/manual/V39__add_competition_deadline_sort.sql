@@ -1,0 +1,28 @@
+-- 수동 적용용(MySQL 8.4 기준). 대상 DB·백업을 확인하고 적용한다. 자동 실행하지 않는다.
+-- 공모전 마감일을 선택 입력으로 바꾸면서, 마감일이 없는 공모전을 "마감되지 않음"으로 판정하고 마감순 맨 뒤에 두는
+-- 생성 컬럼과 인덱스를 추가한다. 운영은 ddl-auto=update라 서버가 시작할 때 같은 변경을 직접 하므로,
+-- 시작이 늦어지지 않게 배포 전에 적용한다. 컬럼과 인덱스가 이미 있으면 서버는 다시 만들지 않는다.
+
+-- 1) 마감 판정·마감순 정렬용 생성 컬럼. 마감일이 없으면 상시 모집(9999-12-31)보다 늦은 값이 된다.
+--    VIRTUAL이라 테이블을 다시 쓰지 않고, 값은 아래 인덱스에만 저장된다.
+ALTER TABLE competitions ADD COLUMN deadline_sort_at DATETIME(6)
+    GENERATED ALWAYS AS (COALESCE(application_end_at, TIMESTAMP '9999-12-31 23:59:59.999999')) VIRTUAL;
+
+-- 2) 공개 목록 마감순(ORDER BY deadline_sort_at, id DESC).
+ALTER TABLE competitions ADD INDEX idx_competitions_status_deadline_sort_id
+    (publication_status, deadline_sort_at, id DESC);
+
+-- 3) 카테고리 + 마감순. V35의 idx_competitions_status_category_app_end_at_id를 대신한다.
+ALTER TABLE competitions ADD INDEX idx_competitions_status_category_deadline_sort_id
+    (publication_status, category, deadline_sort_at, id DESC);
+
+-- 확인: 아래 실행 계획에 "Sort:"가 없고 위 인덱스 이름이 나와야 한다.
+-- EXPLAIN SELECT id FROM competitions WHERE publication_status = 'PUBLISHED' AND deadline_sort_at > NOW(6)
+--   ORDER BY deadline_sort_at, id DESC LIMIT 11;
+-- EXPLAIN SELECT id FROM competitions WHERE publication_status = 'PUBLISHED' AND category = 'ETC'
+--   AND deadline_sort_at > NOW(6) ORDER BY deadline_sort_at, id DESC LIMIT 11;
+
+-- 4) 3)을 적용하고 배포가 끝나면 예전 카테고리 인덱스는 쓰이지 않는다. 실행 계획을 확인한 뒤 따로 지운다.
+-- ALTER TABLE competitions DROP INDEX idx_competitions_status_category_app_end_at_id;
+
+-- 복구: 이전 서버로 되돌려도 컬럼과 인덱스는 사용되지 않을 뿐 영향이 없다. DROP은 별도 승인 없이 하지 않는다.
