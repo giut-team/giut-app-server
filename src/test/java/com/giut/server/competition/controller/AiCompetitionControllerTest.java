@@ -37,6 +37,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -407,13 +408,17 @@ class AiCompetitionControllerTest {
 
     @Test
     void aiDataCategoryPersistsAndCanBeFilteredInPublicList() throws Exception {
-        String aiBody = BODY.replace("WEB_MOBILE_IT", "AI_DATA");
+        Instant now = Instant.now();
+        String openBody = BODY
+                .replace("2026-11-01T00:00:00Z", now.minus(1, ChronoUnit.DAYS).toString())
+                .replace("2026-12-01T00:00:00Z", now.plus(1, ChronoUnit.DAYS).toString());
+        String aiBody = openBody.replace("WEB_MOBILE_IT", "AI_DATA");
         mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(aiBody))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.category").value("AI_DATA"))
                 .andExpect(jsonPath("$.activityType").value("HACKATHON"))
                 .andExpect(jsonPath("$.activityTypeName").value("해커톤"));
         mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON)
-                        .content(BODY.replace("ai-contest", "it-contest")))
+                        .content(openBody.replace("ai-contest", "it-contest")))
                 .andExpect(status().isCreated());
         mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON)
                         .content(aiBody.replace("HACKATHON", "CONTEST").replace("ai-contest", "ai-competition")))
