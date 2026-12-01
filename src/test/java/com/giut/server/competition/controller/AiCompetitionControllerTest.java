@@ -98,23 +98,20 @@ class AiCompetitionControllerTest {
     }
 
     @Test
-    void singleAndBatchRejectMissingOrNullDeadline() throws Exception {
+    void singleAndBatchAcceptMissingOrNullDeadline() throws Exception {
         for (String body : List.of(
                 BODY.replace("\"applicationEndAt\":\"2026-12-01T00:00:00Z\",", ""),
                 BODY.replace("\"applicationEndAt\":\"2026-12-01T00:00:00Z\"", "\"applicationEndAt\":null"))) {
             mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isBadRequest());
-            assertThat(competitions.count()).isZero();
+                    .andExpect(status().isCreated());
+            assertThat(competitions.findAll()).singleElement()
+                    .satisfies(competition -> assertThat(competition.getApplicationEndAt()).isNull());
             mvc.perform(post(PATH + "/batch").header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"competitions\":[" + BODY + "," + body.replace("ai-contest", "no-deadline") + "]}"))
-                    .andExpect(status().isCreated()).andExpect(jsonPath("$.length()").value(1));
-            assertThat(competitions.count()).isEqualTo(1);
-            assertThat(failures.findAll()).singleElement().satisfies(failure -> {
-                assertThat(failure.getFailureType()).isEqualTo(CompetitionIngestionFailure.FailureType.INVALID_FIELD);
-                assertThat(failure.getItemIndex()).isEqualTo(1);
-                assertThat(failure.getErrorMessage()).contains("applicationEndAt");
-            });
-            failures.deleteAll();
+                    .content("{\"competitions\":[" + BODY.replace("ai-contest", "with-deadline") + ","
+                            + body.replace("ai-contest", "no-deadline") + "]}"))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.length()").value(2));
+            assertThat(competitions.count()).isEqualTo(3);
+            assertThat(failures.count()).isZero();
             logs.deleteAll();
             urls.deleteAll();
             competitions.deleteAll();

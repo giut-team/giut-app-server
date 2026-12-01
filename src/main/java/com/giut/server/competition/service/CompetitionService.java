@@ -653,9 +653,6 @@ public class CompetitionService {
     }
 
     private void validateRequest(UpsertCompetitionRequest request) {
-        if (request.applicationEndAt() == null) {
-            throw new IllegalArgumentException("모집 마감 일시는 필수입니다.");
-        }
         if (request.applicationStartAt() != null
                 && request.applicationEndAt() != null
                 && !request.applicationEndAt().isAfter(request.applicationStartAt())) {
