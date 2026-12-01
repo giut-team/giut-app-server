@@ -51,6 +51,7 @@ class CompetitionListVisibilityPersistenceTest {
     @Autowired private CompetitionService competitionService;
     @Autowired private CompetitionScrapRepository scraps;
     @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private MockMvc mvc;
     private User admin;
     private User verified;
@@ -569,6 +570,23 @@ class CompetitionListVisibilityPersistenceTest {
         Competition reloaded = competitions.findById(target.getId()).orElseThrow();
         assertThat(reloaded.getPrizeInfo()).isEqualTo("상금 수정");
         assertThat(reloaded.getScrapCount()).isEqualTo(1);
+    }
+
+    @Test
+    void deadlineSortColumnKeepsDeadlinesAndPutsMissingDeadlineAfterPermanentRecruitment() {
+        Instant now = Instant.now();
+        Competition dated = save("마감 있음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(3600));
+        Competition permanent = save("상시 모집", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, Instant.parse("9999-12-31T14:59:59Z"));
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, null);
+
+        assertThat(jdbc.queryForList("select id from competitions order by deadline_sort_at, id desc", Long.class))
+                .containsExactly(dated.getId(), permanent.getId(), noDeadline.getId());
+        assertThat(jdbc.queryForObject(
+                "select count(*) from competitions where deadline_sort_at = application_end_at", Long.class))
+                .isEqualTo(2);
     }
 
     private Competition competition(Competition.PublicationStatus state) {

@@ -14,12 +14,13 @@ import java.util.Objects;
         @UniqueConstraint(name = "uk_competitions_submission_url_hash", columnNames = "submission_source_url_hash"),
         indexes = {
         @Index(name = "idx_competitions_status_id", columnList = "publication_status, id"),
-        // 마감 임박 순(ORDER BY application_end_at, id DESC)과 마감 임박 목록. 정렬 방향이 섞여 있어 id DESC까지 인덱스에 둔다.
+        // 마감 임박 목록(ORDER BY application_end_at, id DESC). 정렬 방향이 섞여 있어 id DESC까지 인덱스에 둔다.
         // 예전 idx_competitions_status_app_end_at(publication_status, application_end_at)을 대신한다(V35).
         @Index(name = "idx_competitions_status_app_end_at_id", columnList = "publication_status, application_end_at, id DESC"),
-        // 카테고리 + 마감 임박 순.
-        @Index(name = "idx_competitions_status_category_app_end_at_id",
-                columnList = "publication_status, category, application_end_at, id DESC"),
+        // 공개 목록 마감순(ORDER BY deadline_sort_at, id DESC)과 카테고리 + 마감순(V39).
+        @Index(name = "idx_competitions_status_deadline_sort_id", columnList = "publication_status, deadline_sort_at, id DESC"),
+        @Index(name = "idx_competitions_status_category_deadline_sort_id",
+                columnList = "publication_status, category, deadline_sort_at, id DESC"),
         // 조회수 순(ORDER BY view_count DESC, id DESC). 상세 조회마다 view_count가 바뀌어 이 인덱스도 함께 갱신된다.
         @Index(name = "idx_competitions_status_view_count", columnList = "publication_status, view_count"),
         // 스크랩 순 정렬(publication_status = ? ORDER BY scrap_count DESC, id DESC). InnoDB 보조 인덱스 끝에 PK가 붙어 id까지 정렬된다.
@@ -62,6 +63,15 @@ public class Competition extends BaseTimeEntity {
 
     @Column(name = "application_end_at")
     private Instant applicationEndAt;
+
+    /**
+     * 마감 판정과 마감순 정렬에 쓰는 DB 생성 컬럼. 마감일이 없으면 상시 모집(9999-12-31)보다도 늦은 값이 되어
+     * 마감되지 않은 것으로 판정되고 마감순 맨 뒤에 온다. DB가 채우므로 엔티티 값은 조회 조건에만 쓴다.
+     */
+    @Getter(AccessLevel.NONE)
+    @Column(name = "deadline_sort_at", insertable = false, updatable = false, columnDefinition =
+            "datetime(6) generated always as (coalesce(application_end_at, timestamp '9999-12-31 23:59:59.999999'))")
+    private Instant deadlineSortAt;
 
     @Column(name = "is_for_enrolled_only")
     private Boolean isForEnrolledOnly;
