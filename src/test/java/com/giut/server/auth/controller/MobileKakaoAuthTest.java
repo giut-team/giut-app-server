@@ -198,6 +198,15 @@ class MobileKakaoAuthTest {
     }
 
     @Test
+    void refreshesAppleMemberAccessToken() throws Exception {
+        User apple = users.saveAndFlush(User.createOAuthUser(
+                "apple@example.com", "애플", User.OAuthProvider.APPLE, "apple-sub-42"));
+        mvc.perform(refreshRequest(jwt.generateRefreshToken(apple)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"));
+    }
+
+    @Test
     void rejectsAdministratorRefreshToken() throws Exception {
         User admin = users.saveAndFlush(User.createAdmin("admin@example.com", "hash", "관리자"));
         mvc.perform(refreshRequest(jwt.generateRefreshToken(admin))).andExpect(status().isUnauthorized());
