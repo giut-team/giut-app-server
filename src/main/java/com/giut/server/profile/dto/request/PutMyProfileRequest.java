@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -16,6 +17,11 @@ import java.util.List;
 // 제거한 활동 경험 태그·활동 이력을 보내는 예전 클라이언트 입력은 무시한다.
 @JsonIgnoreProperties({"experienceTagIds", "activityHistories"})
 public record PutMyProfileRequest(
+        @Schema(description = "이름. 탭·개행과 앞뒤 공백을 제거한 뒤 제어 문자와 서식 문자를 검사합니다. 생략하거나 null이면 카카오·Apple 로그인 때 받은 이름을 그대로 씁니다.", example = "김민재", nullable = true, maxLength = 50)
+        @Size(min = 1, max = 50, message = "이름은 탭·개행과 앞뒤 공백을 제거한 뒤 1자 이상 50자 이하여야 합니다.")
+        @Pattern(regexp = "[^\\p{Cc}\\p{Cf}]*", message = "이름에는 제어 문자나 서식 문자를 넣을 수 없습니다.")
+        String nickname,
+
         @Schema(description = "학과명. 한글 학과명 또는 Enum 코드 모두 입력할 수 있습니다.", example = "컴퓨터과학부")
         @NotNull(message = "학과는 필수입니다.")
         UserProfile.DepartmentType department,
@@ -62,4 +68,26 @@ public record PutMyProfileRequest(
         @Size(max = 3, message = "관심 분야는 최대 3개까지 선택할 수 있습니다.")
         List<Long> interestTagIds
 ) {
+    public PutMyProfileRequest {
+        if (nickname != null) {
+            // Bean Validation과 저장에 같은 값을 사용한다.
+            nickname = stripNicknameWhitespace(nickname.replace("\t", "").replace("\r", "").replace("\n", ""));
+        }
+    }
+
+    private static String stripNicknameWhitespace(String nickname) {
+        int start = 0;
+        int end = nickname.length();
+        while (start < end && isNicknameWhitespace(nickname.charAt(start))) {
+            start++;
+        }
+        while (start < end && isNicknameWhitespace(nickname.charAt(end - 1))) {
+            end--;
+        }
+        return nickname.substring(start, end);
+    }
+
+    private static boolean isNicknameWhitespace(char character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character);
+    }
 }
