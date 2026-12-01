@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,8 +30,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 
+/** 회원 제출은 보류 중이다. {@code app.ai-extraction.jobs.submission-enabled=true}일 때만 API를 연다. */
 @Tag(name = "Competition Submission")
 @SecurityRequirement(name = "JWT")
+@ConditionalOnProperty(name = "app.ai-extraction.jobs.submission-enabled", havingValue = "true")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/competitions")
