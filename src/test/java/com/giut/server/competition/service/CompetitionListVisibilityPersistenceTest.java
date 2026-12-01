@@ -368,7 +368,7 @@ class CompetitionListVisibilityPersistenceTest {
     }
 
     @Test
-    void hidesExpiredAndMissingDeadlinesFromListsButKeepsPublishedDetails() throws Exception {
+    void hidesExpiredDeadlinesFromListsButKeepsPublishedDetails() throws Exception {
         Instant now = Instant.now();
         Competition active = save("진행", "주최", Competition.Category.WEB_MOBILE_IT,
                 Competition.PublicationStatus.PUBLISHED, now.minusSeconds(3600), now.plusSeconds(7200));
@@ -378,8 +378,9 @@ class CompetitionListVisibilityPersistenceTest {
                 Competition.PublicationStatus.PUBLISHED, now.minusSeconds(7200), null);
         top5Cache.refresh();
         mvc.perform(as(verified, get("/api/competitions"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.competitions[0].id").value(active.getId()));
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.competitions[0].id").value(missing.getId()))
+                .andExpect(jsonPath("$.competitions[1].id").value(active.getId()));
         mvc.perform(as(verified, get("/api/competitions").param("status", "CLOSED")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(as(verified, get("/api/competitions/top5"))).andExpect(status().isOk())
@@ -570,6 +571,24 @@ class CompetitionListVisibilityPersistenceTest {
         Competition reloaded = competitions.findById(target.getId()).orElseThrow();
         assertThat(reloaded.getPrizeInfo()).isEqualTo("상금 수정");
         assertThat(reloaded.getScrapCount()).isEqualTo(1);
+    }
+
+    @Test
+    void publishedCompetitionWithoutDeadlineIsListedAsOpenAndNeverClosed() throws Exception {
+        Instant now = Instant.now();
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, now.minusSeconds(3600), null);
+        save("지난 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, now.minusSeconds(7200), now.minusSeconds(3600));
+
+        for (String status : List.of("", "OPEN")) {
+            mvc.perform(as(verified, get("/api/competitions").param("status", status)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.competitions[0].id").value(noDeadline.getId()))
+                    .andExpect(jsonPath("$.competitions[0].recruitmentStatus").value("OPEN"));
+        }
+        mvc.perform(as(verified, get("/api/competitions").param("status", "CLOSED")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
     }
 
     @Test

@@ -529,9 +529,9 @@ class AdminCompetitionListPersistenceTest {
                 .andExpect(jsonPath("$.competitions[2].registrationSource").value("AI"))
                 .andExpect(jsonPath("$.competitions[3].id").value(byAdmin.id()))
                 .andExpect(jsonPath("$.competitions[3].registrationSource").value("ADMIN"));
-        // AI 등록은 승인 전이라 공개 목록에 없다(관리자 즉시 공개 건만 보인다. 레거시는 마감일이 없어 숨김).
+        // AI 등록은 승인 전이라 공개 목록에 없다(관리자 즉시 공개 건과 마감일 없는 레거시 공개 건만 보인다).
         mvc.perform(as(verified, get("/api/competitions"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.totalElements").value(2));
     }
 
     @Test
