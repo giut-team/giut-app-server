@@ -16,10 +16,11 @@ ALTER TABLE competitions ADD INDEX idx_competitions_status_deadline_sort_id
 ALTER TABLE competitions ADD INDEX idx_competitions_status_category_deadline_sort_id
     (publication_status, category, deadline_sort_at, id DESC);
 
--- 확인: 아래 실행 계획에 "Sort:"가 없고 위 인덱스 이름이 나와야 한다.
--- EXPLAIN SELECT id FROM competitions WHERE publication_status = 'PUBLISHED' AND deadline_sort_at > NOW(6)
+-- 확인: 아래 실행 계획에 "Sort:"가 없고 위 인덱스 이름이 나와야 한다. 서비스처럼 모든 컬럼을 조회한다.
+--   id만 조회하면 카테고리 인덱스만으로 답할 수 있어 옵티마이저가 그쪽을 고르고 "Sort:"가 나올 수 있다.
+-- EXPLAIN FORMAT=TREE SELECT * FROM competitions WHERE publication_status = 'PUBLISHED' AND deadline_sort_at > NOW(6)
 --   ORDER BY deadline_sort_at, id DESC LIMIT 11;
--- EXPLAIN SELECT id FROM competitions WHERE publication_status = 'PUBLISHED' AND category = 'ETC'
+-- EXPLAIN FORMAT=TREE SELECT * FROM competitions WHERE publication_status = 'PUBLISHED' AND category = 'ETC'
 --   AND deadline_sort_at > NOW(6) ORDER BY deadline_sort_at, id DESC LIMIT 11;
 
 -- 4) 3)을 적용하고 배포가 끝나면 예전 카테고리 인덱스는 쓰이지 않는다. 실행 계획을 확인한 뒤 따로 지운다.
