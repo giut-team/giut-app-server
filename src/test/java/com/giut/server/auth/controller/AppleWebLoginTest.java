@@ -1,14 +1,20 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.security.AppleJwkSourceConfig;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.zaxxer.hikari.HikariDataSource;
@@ -76,6 +82,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
         "DISCORD_PROFILE_REPORT_ENABLED=false",
+        // 2초마다 DB를 읽는 작업자가 측정 순간 커넥션을 잡으면 active 커넥션 수가 흔들린다.
+        "app.ai-extraction.jobs.worker-enabled=false", "app.push.worker-enabled=false",
         "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
 })
 class AppleWebLoginTest {
@@ -93,6 +101,7 @@ class AppleWebLoginTest {
     @Autowired private DataSource dataSource;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
+    @Autowired private FreshAppleJwkSource appleJwkSource;
 
     private final List<AppleCall> appleCalls = new CopyOnWriteArrayList<>();
     private MockMvc mvc;
@@ -107,9 +116,10 @@ class AppleWebLoginTest {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         when(clientSecretProvider.createClientSecret()).thenReturn("test-client-secret");
+        appleJwkSource.reset();
     }
 
     @AfterEach
@@ -246,8 +256,8 @@ class AppleWebLoginTest {
 
         mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isFound());
 
-        // 콜백 토큰 검증(JWKS) → 인가 코드 교환 → 교환 토큰 검증(JWKS) 순서로 Apple을 부른다.
-        assertThat(appleCalls).extracting(AppleCall::url).containsExactly(KEYS_URL, TOKEN_URL, KEYS_URL);
+        // 콜백 토큰 검증(JWKS) → 인가 코드 교환 순서로 Apple을 부른다. 교환 토큰 검증은 캐시한 공개키를 쓴다.
+        assertThat(appleCalls).extracting(AppleCall::url).containsExactly(KEYS_URL, TOKEN_URL);
         assertThat(appleCalls).allSatisfy(call -> {
             assertThat(call.transactionActive()).as("%s 호출 중 트랜잭션", call.url()).isFalse();
             assertThat(call.activeConnections()).as("%s 호출 중 active 커넥션", call.url()).isZero();
@@ -256,24 +266,52 @@ class AppleWebLoginTest {
         assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID)).isPresent();
     }
 
+    @Test
+    void applePublicKeysAreFetchedOnceAcrossLogins() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isFound());
+        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isFound());
+
+        assertThat(appleCalls).extracting(AppleCall::url).containsExactly(KEYS_URL, TOKEN_URL, TOKEN_URL);
+    }
+
+    @Test
+    void unknownKeyIdsAreUnauthorizedWithoutFetchingKeysEveryTime() throws Exception {
+        stubAppleKeys();
+        RSAKey forgedKey = new RSAKeyGenerator(2048).keyID("forged-kid").generate();
+
+        for (int i = 0; i < 3; i++) {
+            mvc.perform(callbackRequest(APPLE_USER_ID, forgedKey)).andExpect(status().isUnauthorized());
+        }
+
+        assertThat(appleCalls).extracting(AppleCall::url).containsOnly(KEYS_URL).hasSizeLessThanOrEqualTo(2);
+        assertThat(users.count()).isZero();
+    }
+
     /** 인가 요청이 남기는 state·nonce 쿠키를 그대로 실어 Apple의 form_post 콜백을 흉내 낸다. */
     private MockHttpServletRequestBuilder callbackRequest(String callbackAppleUserId) throws Exception {
+        return callbackRequest(callbackAppleUserId, signingKey);
+    }
+
+    private MockHttpServletRequestBuilder callbackRequest(String callbackAppleUserId, RSAKey key) throws Exception {
         Cookie state = new Cookie("giut_apple_oauth_state", "test-state");
         Cookie nonce = new Cookie("giut_apple_oauth_nonce", "test-nonce");
         return post("/api/oauth/apple/callback")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .param("code", "apple-code")
-                .param("id_token", identityToken(callbackAppleUserId, nonce.getValue()))
+                .param("id_token", identityToken(callbackAppleUserId, nonce.getValue(), key))
                 .param("state", state.getValue())
                 .param("user", USER_JSON)
                 .cookie(state, nonce);
     }
 
     private String tokenResponse(String appleUserId) throws Exception {
-        return "{\"id_token\":\"" + identityToken(appleUserId, null) + "\"}";
+        return "{\"id_token\":\"" + identityToken(appleUserId, null, signingKey) + "\"}";
     }
 
-    private String identityToken(String appleUserId, String nonce) throws Exception {
+    private String identityToken(String appleUserId, String nonce, RSAKey key) throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .issuer("https://appleid.apple.com")
                 .audience("store.giut.test")
@@ -284,8 +322,8 @@ class AppleWebLoginTest {
             claims.claim("nonce", nonce);
         }
         SignedJWT jwt = new SignedJWT(
-                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), claims.build());
-        jwt.sign(new RSASSASigner(signingKey));
+                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims.build());
+        jwt.sign(new RSASSASigner(key));
         return jwt.serialize();
     }
 
@@ -330,6 +368,32 @@ class AppleWebLoginTest {
         @Primary
         WebClient appleTestWebClient(ExchangeFunction exchange) {
             return WebClient.builder().exchangeFunction(exchange).build();
+        }
+
+        @Bean
+        @Primary
+        FreshAppleJwkSource freshAppleJwkSource(WebClient webClient) throws Exception {
+            return new FreshAppleJwkSource(webClient);
+        }
+    }
+
+    /** 운영과 같은 캐시 설정을 쓰되, 테스트마다 빈 캐시에서 시작하도록 새로 만든다. */
+    static class FreshAppleJwkSource implements JWKSource<SecurityContext> {
+        private final WebClient webClient;
+        private volatile JWKSource<SecurityContext> delegate;
+
+        FreshAppleJwkSource(WebClient webClient) throws Exception {
+            this.webClient = webClient;
+            reset();
+        }
+
+        void reset() throws Exception {
+            delegate = AppleJwkSourceConfig.create(webClient);
+        }
+
+        @Override
+        public List<JWK> get(JWKSelector selector, SecurityContext context) throws KeySourceException {
+            return delegate.get(selector, context);
         }
     }
 }
