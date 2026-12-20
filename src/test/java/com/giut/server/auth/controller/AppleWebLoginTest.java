@@ -11,6 +11,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -29,15 +30,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import javax.sql.DataSource;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -80,10 +85,16 @@ class AppleWebLoginTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private DataSource dataSource;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
 
+    private final List<AppleCall> appleCalls = new CopyOnWriteArrayList<>();
     private MockMvc mvc;
+
+    /** Apple 호출 순간의 트랜잭션·커넥션 상태. */
+    private record AppleCall(String url, boolean transactionActive, int activeConnections) {
+    }
 
     @BeforeAll
     static void createSigningKey() throws Exception {
@@ -185,6 +196,22 @@ class AppleWebLoginTest {
         assertThat(users.count()).isZero();
     }
 
+    @Test
+    void appleCallsRunWithoutTransactionOrDatabaseConnection() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isFound());
+
+        // 콜백 토큰 검증(JWKS) → 인가 코드 교환 → 교환 토큰 검증(JWKS) 순서로 Apple을 부른다.
+        assertThat(appleCalls).extracting(AppleCall::url).containsExactly(KEYS_URL, TOKEN_URL, KEYS_URL);
+        assertThat(appleCalls).allSatisfy(call -> {
+            assertThat(call.transactionActive()).as("%s 호출 중 트랜잭션", call.url()).isFalse();
+            assertThat(call.activeConnections()).as("%s 호출 중 active 커넥션", call.url()).isZero();
+        });
+        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID)).isPresent();
+    }
+
     /** 인가 요청이 남기는 state·nonce 쿠키를 그대로 실어 Apple의 form_post 콜백을 흉내 낸다. */
     private MockHttpServletRequestBuilder callbackRequest(String callbackAppleUserId) throws Exception {
         Cookie state = new Cookie("giut_apple_oauth_state", "test-state");
@@ -227,12 +254,25 @@ class AppleWebLoginTest {
     }
 
     private void stubApple(HttpMethod method, String url, HttpStatus status, String body) {
+        HikariDataSource hikari = unwrapHikari();
         when(exchange.exchange(argThat(request -> request != null && method.equals(request.method())
                 && url.equals(request.url().toString()))))
-                .thenReturn(Mono.just(ClientResponse.create(status)
-                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                        .body(body)
-                        .build()));
+                .thenAnswer(invocation -> {
+                    appleCalls.add(new AppleCall(url, TransactionSynchronizationManager.isActualTransactionActive(),
+                            hikari.getHikariPoolMXBean().getActiveConnections()));
+                    return Mono.just(ClientResponse.create(status)
+                            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                            .body(body)
+                            .build());
+                });
+    }
+
+    private HikariDataSource unwrapHikari() {
+        try {
+            return dataSource.unwrap(HikariDataSource.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @TestConfiguration(proxyBeanMethods = false)

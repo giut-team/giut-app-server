@@ -1,0 +1,63 @@
+package com.giut.server.auth.service;
+
+import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.exception.AuthenticationFailedException;
+import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.global.exception.ConflictException;
+import com.giut.server.user.entity.User;
+import com.giut.server.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Apple에서 검증한 사용자로 기웃 회원을 찾거나 만들고 기웃 토큰을 발급한다. 검증 없이 부를 수 없도록 {@link AppleService}에서만 쓴다. */
+@Service
+@RequiredArgsConstructor
+class AppleAccountService {
+
+    private final UserRepository userRepository;
+    private final JwtProvider jwtProvider;
+
+    @Transactional
+    LoginResponse login(String appleUserId, String email, String fullName) {
+        User user = userRepository.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, appleUserId)
+                .orElseGet(() -> {
+                    if (email == null || email.isBlank()) {
+                        throw new AuthenticationFailedException("Apple 계정 이메일 정보를 확인할 수 없습니다.");
+                    }
+                    return createAppleUser(appleUserId, email, fullName);
+                });
+
+        if (user.getStatus() != User.Status.ACTIVE) {
+            throw new AuthenticationFailedException("로그인할 수 없는 사용자 상태입니다.");
+        }
+
+        return new LoginResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getNickname(),
+                user.getRole(),
+                jwtProvider.generateAccessToken(user),
+                jwtProvider.generateRefreshToken(user),
+                "Bearer"
+        );
+    }
+
+    private User createAppleUser(String appleUserId, String email, String fullName) {
+        if (userRepository.existsByEmail(email)) {
+            throw new ConflictException("이미 동일한 이메일로 가입된 계정이 있습니다.");
+        }
+
+        // Apple은 사용자 이름을 최초 1회 인가 응답에서만 내려주므로, 재시도·이후 로그인에서는 null일 수 있다.
+        String nickname = fullName != null && !fullName.isBlank()
+                ? fullName
+                : "기웃 사용자";
+
+        return userRepository.save(User.createOAuthUser(
+                email,
+                nickname,
+                User.OAuthProvider.APPLE,
+                appleUserId
+        ));
+    }
+}
