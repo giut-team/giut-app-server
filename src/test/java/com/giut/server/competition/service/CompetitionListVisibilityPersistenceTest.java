@@ -592,6 +592,28 @@ class CompetitionListVisibilityPersistenceTest {
     }
 
     @Test
+    void deadlineSortListsDatedThenPermanentThenMissingDeadlines() throws Exception {
+        Instant now = Instant.now();
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, null);
+        Competition permanent = save("상시 모집", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, Instant.parse("9999-12-31T14:59:59Z"));
+        Competition later = save("나중 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(7200));
+        Competition sooner = save("먼저 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(3600));
+
+        for (String category : List.of("", "ETC")) {
+            mvc.perform(as(verified, get("/api/competitions").param("sort", "DEADLINE").param("category", category)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.competitions[0].id").value(sooner.getId()))
+                    .andExpect(jsonPath("$.competitions[1].id").value(later.getId()))
+                    .andExpect(jsonPath("$.competitions[2].id").value(permanent.getId()))
+                    .andExpect(jsonPath("$.competitions[3].id").value(noDeadline.getId()));
+        }
+    }
+
+    @Test
     void deadlineSortColumnKeepsDeadlinesAndPutsMissingDeadlineAfterPermanentRecruitment() {
         Instant now = Instant.now();
         Competition dated = save("마감 있음", "주최", Competition.Category.ETC,
