@@ -28,7 +28,8 @@ public record AiCompetitionRequest(
         @Schema(description = "모집 시작일. null 또는 생략 가능. 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 자정으로 저장)", example = "2026-11-10", nullable = true)
         @JsonDeserialize(using = AiFlexibleInstantDeserializer.Start.class)
         Instant applicationStartAt,
-        @Schema(description = "모집 마감일. 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 23:59:59로 저장)", example = "2026-12-10")
+        @Schema(description = "모집 마감일(선택). 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 23:59:59로 저장). "
+                + "생략하거나 null이면 마감일 없는 공모전으로 저장합니다.", example = "2026-12-10")
         @JsonDeserialize(using = AiFlexibleInstantDeserializer.End.class)
         Instant applicationEndAt,
         @Schema(description = "공모전 URL 목록. primary를 생략하면 첫 번째 URL을 대표로 지정합니다.")

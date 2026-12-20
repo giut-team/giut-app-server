@@ -13,7 +13,7 @@ import org.springframework.data.domain.Sort;
  * deadline_sort_at은 마감일이 없으면 가장 늦은 시각이라 DEADLINE은 마감일 있음 → 상시 모집(9999-12-31) → 마감일 없음 순이다.
  * SCRAPS는 competitions.scrap_count(스크랩 추가·취소 트랜잭션에서 함께 갱신하는 비정규화 값)로 정렬한다.
  */
-@Schema(description = "정렬 기준. DEADLINE: 마감 임박 순, LATEST: 최근 등록 순(기본), VIEWS: 조회수 순, SCRAPS: 스크랩 순")
+@Schema(description = "정렬 기준. DEADLINE: 마감 임박 순(마감 일시가 없는 공모전은 맨 뒤), LATEST: 최근 등록 순(기본), VIEWS: 조회수 순, SCRAPS: 스크랩 순")
 public enum CompetitionSort {
     DEADLINE(Sort.by(Sort.Direction.ASC, "deadlineSortAt").and(Sort.by(Sort.Direction.DESC, "id"))),
     LATEST(Sort.by(Sort.Direction.DESC, "id")),

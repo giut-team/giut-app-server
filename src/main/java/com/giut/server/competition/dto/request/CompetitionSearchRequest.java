@@ -29,8 +29,8 @@ public record CompetitionSearchRequest(
         @Schema(description = "활동 유형. 분야 category와 독립적으로 적용합니다.", example = "HACKATHON")
         Competition.ActivityType activityType,
 
-        @Schema(description = "정렬 기준. DEADLINE(마감 임박 순), LATEST(최근 등록 순, 기본), VIEWS(조회수 순), "
-                + "SCRAPS(스크랩 순). 동률이면 최근 등록 순입니다.", example = "DEADLINE", defaultValue = "LATEST")
+        @Schema(description = "정렬 기준. DEADLINE(마감 임박 순, 마감 일시가 없는 공모전은 맨 뒤), "
+                + "LATEST(최근 등록 순, 기본), VIEWS(조회수 순), SCRAPS(스크랩 순). 동률이면 최근 등록 순입니다.", example = "DEADLINE", defaultValue = "LATEST")
         CompetitionSort sort
 ) {
 
