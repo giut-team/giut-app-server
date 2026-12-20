@@ -17,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -39,12 +41,14 @@ import reactor.core.publisher.Mono;
 
 import javax.sql.DataSource;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -93,7 +97,7 @@ class AppleWebLoginTest {
     private MockMvc mvc;
 
     /** Apple 호출 순간의 트랜잭션·커넥션 상태. */
-    private record AppleCall(String url, boolean transactionActive, int activeConnections) {
+    private record AppleCall(String url, boolean transactionActive, int activeConnections, int pendingConnections) {
     }
 
     @BeforeAll
@@ -196,6 +200,31 @@ class AppleWebLoginTest {
         assertThat(users.count()).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {KEYS_URL, TOKEN_URL})
+    void unresponsiveAppleTimesOutWithBadGatewayWithoutHoldingConnection(String hangingUrl) throws Exception {
+        if (hangingUrl.equals(KEYS_URL)) {
+            stubApple(HttpMethod.GET, KEYS_URL, Mono.never());
+        } else {
+            stubAppleKeys();
+            stubApple(HttpMethod.POST, TOKEN_URL, Mono.never());
+        }
+        var request = callbackRequest(APPLE_USER_ID);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(7), () -> {
+            long startedAt = System.nanoTime();
+            mvc.perform(request).andExpect(status().isBadGateway());
+            assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isGreaterThanOrEqualTo(Duration.ofMillis(4_500));
+        });
+        assertThat(appleCalls).last().satisfies(call -> {
+            assertThat(call.url()).isEqualTo(hangingUrl);
+            assertThat(call.transactionActive()).isFalse();
+            assertThat(call.activeConnections()).isZero();
+            assertThat(call.pendingConnections()).isZero();
+        });
+        assertThat(users.count()).isZero();
+    }
+
     @Test
     void appleCallsRunWithoutTransactionOrDatabaseConnection() throws Exception {
         stubAppleKeys();
@@ -208,6 +237,7 @@ class AppleWebLoginTest {
         assertThat(appleCalls).allSatisfy(call -> {
             assertThat(call.transactionActive()).as("%s 호출 중 트랜잭션", call.url()).isFalse();
             assertThat(call.activeConnections()).as("%s 호출 중 active 커넥션", call.url()).isZero();
+            assertThat(call.pendingConnections()).as("%s 호출 중 pending 커넥션", call.url()).isZero();
         });
         assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID)).isPresent();
     }
@@ -254,16 +284,21 @@ class AppleWebLoginTest {
     }
 
     private void stubApple(HttpMethod method, String url, HttpStatus status, String body) {
+        stubApple(method, url, Mono.just(ClientResponse.create(status)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .body(body)
+                .build()));
+    }
+
+    private void stubApple(HttpMethod method, String url, Mono<ClientResponse> response) {
         HikariDataSource hikari = unwrapHikari();
         when(exchange.exchange(argThat(request -> request != null && method.equals(request.method())
                 && url.equals(request.url().toString()))))
                 .thenAnswer(invocation -> {
+                    var pool = hikari.getHikariPoolMXBean();
                     appleCalls.add(new AppleCall(url, TransactionSynchronizationManager.isActualTransactionActive(),
-                            hikari.getHikariPoolMXBean().getActiveConnections()));
-                    return Mono.just(ClientResponse.create(status)
-                            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                            .body(body)
-                            .build());
+                            pool.getActiveConnections(), pool.getThreadsAwaitingConnection()));
+                    return response;
                 });
     }
 

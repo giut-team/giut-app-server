@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import java.util.Map;
 @Component
 public class AppleJwtValidator {
     private static final String APPLE_PUBLIC_KEYS_URL = "https://appleid.apple.com/auth/keys";
+    private static final Duration APPLE_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     @Value("${apple.client-id}")
     private String appleClientId;
@@ -95,7 +97,7 @@ public class AppleJwtValidator {
                 .uri(APPLE_PUBLIC_KEYS_URL)
                 .retrieve()
                 .bodyToMono(String.class)
-                .block();
+                .block(APPLE_REQUEST_TIMEOUT);
 
         if (jwksJson == null) {
             throw new IllegalStateException("Failed to fetch Apple public keys");
