@@ -49,6 +49,7 @@ public class AppleService {
                 .queryParam("scope", "name email")
                 .queryParam("state", state)
                 .queryParam("nonce", nonce)
+                .encode()
                 .build()
                 .toUriString();
     }

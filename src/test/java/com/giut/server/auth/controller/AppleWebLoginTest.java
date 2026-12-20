@@ -1,0 +1,246 @@
+package com.giut.server.auth.controller;
+
+import com.giut.server.auth.service.AppleClientSecretProvider;
+import com.giut.server.user.entity.User;
+import com.giut.server.user.repository.UserRepository;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+import java.net.URI;
+import java.time.Instant;
+import java.util.Date;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 웹 Apple 로그인: 콜백 토큰과 인가 코드로 교환한 토큰을 모두 검증하고 기웃 JWT 쿠키를 발급한다.
+ * Apple 서버 대신 WebClient의 ExchangeFunction을 바꿔 끼우고, 테스트에서 만든 RSA 키로 토큰에 서명한다.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:giut_apple_web_login;MODE=MySQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false",
+        "spring.jpa.show-sql=false", "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "jwt.expiration-time=3600000", "jwt.refresh-expiration-time=1209600000",
+        "app.oauth.success-redirect-uri=https://web.example.com/",
+        "apple.client-id=store.giut.test", "apple.redirect-uri=https://api.example.com/api/oauth/apple/callback",
+        "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
+        "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
+        "DISCORD_PROFILE_REPORT_ENABLED=false",
+        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
+})
+class AppleWebLoginTest {
+
+    private static final String KEYS_URL = "https://appleid.apple.com/auth/keys";
+    private static final String TOKEN_URL = "https://appleid.apple.com/auth/token";
+    private static final String APPLE_USER_ID = "001234.apple-user.0001";
+    private static final String EMAIL = "student@privaterelay.appleid.com";
+    private static final String USER_JSON = "{\"name\":{\"firstName\":\"길동\",\"lastName\":\"홍\"}}";
+
+    private static RSAKey signingKey;
+
+    @Autowired private WebApplicationContext context;
+    @Autowired private UserRepository users;
+    @MockitoBean private ExchangeFunction exchange;
+    @MockitoBean private AppleClientSecretProvider clientSecretProvider;
+
+    private MockMvc mvc;
+
+    @BeforeAll
+    static void createSigningKey() throws Exception {
+        signingKey = new RSAKeyGenerator(2048).keyID("test-kid").generate();
+    }
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        when(clientSecretProvider.createClientSecret()).thenReturn("test-client-secret");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        users.deleteAll();
+    }
+
+    @Test
+    void authorizationRedirectsToAppleWithEncodedQueryAndMatchingStateAndNonce() throws Exception {
+        var response = mvc.perform(get("/api/oauth/apple/authorization"))
+                .andExpect(status().isFound())
+                .andReturn().getResponse();
+
+        Cookie state = response.getCookie("giut_apple_oauth_state");
+        Cookie nonce = response.getCookie("giut_apple_oauth_nonce");
+        assertThat(state).isNotNull();
+        assertThat(nonce).isNotNull();
+        URI location = URI.create(response.getHeader(HttpHeaders.LOCATION));
+        assertThat(location).hasScheme("https").hasHost("appleid.apple.com").hasPath("/auth/authorize");
+        assertThat(location.getRawQuery().split("&")).containsExactlyInAnyOrder(
+                "client_id=store.giut.test",
+                "redirect_uri=https://api.example.com/api/oauth/apple/callback",
+                "response_type=code%20id_token",
+                "response_mode=form_post",
+                "scope=name%20email",
+                "state=" + state.getValue(),
+                "nonce=" + nonce.getValue());
+    }
+
+    @Test
+    void callbackCreatesAppleUserAndWritesLoginCookies() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isFound())
+                .andExpect(header().string(HttpHeaders.LOCATION, "https://web.example.com/"))
+                .andExpect(cookie().exists("giut_access_token"))
+                .andExpect(cookie().exists("giut_refresh_token"));
+
+        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID))
+                .get().satisfies(user -> {
+                    assertThat(user.getEmail()).isEqualTo(EMAIL);
+                    assertThat(user.getNickname()).isEqualTo("홍길동");
+                });
+    }
+
+    @Test
+    void callbackReusesExistingAppleUser() throws Exception {
+        User existing = users.save(User.createOAuthUser(EMAIL, "기존", User.OAuthProvider.APPLE, APPLE_USER_ID));
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isFound())
+                .andExpect(cookie().exists("giut_access_token"));
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+    }
+
+    @Test
+    void mismatchedAppleUserBetweenCallbackAndExchangedTokenIsUnauthorized() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse("001234.other-user.0002"));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void callbackReturnsConflictWhenAnotherAccountUsesTheSameEmail() throws Exception {
+        User existing = users.save(User.createOAuthUser(EMAIL, "학생", User.OAuthProvider.KAKAO, "kakao-user"));
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isConflict())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+    }
+
+    @Test
+    void appleTokenFailureReturnsBadGatewayWithoutCreatingUser() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
+
+        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isBadGateway());
+        assertThat(users.count()).isZero();
+    }
+
+    /** 인가 요청이 남기는 state·nonce 쿠키를 그대로 실어 Apple의 form_post 콜백을 흉내 낸다. */
+    private MockHttpServletRequestBuilder callbackRequest(String callbackAppleUserId) throws Exception {
+        Cookie state = new Cookie("giut_apple_oauth_state", "test-state");
+        Cookie nonce = new Cookie("giut_apple_oauth_nonce", "test-nonce");
+        return post("/api/oauth/apple/callback")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("code", "apple-code")
+                .param("id_token", identityToken(callbackAppleUserId, nonce.getValue()))
+                .param("state", state.getValue())
+                .param("user", USER_JSON)
+                .cookie(state, nonce);
+    }
+
+    private String tokenResponse(String appleUserId) throws Exception {
+        return "{\"id_token\":\"" + identityToken(appleUserId, null) + "\"}";
+    }
+
+    private String identityToken(String appleUserId, String nonce) throws Exception {
+        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+                .issuer("https://appleid.apple.com")
+                .audience("store.giut.test")
+                .subject(appleUserId)
+                .claim("email", EMAIL)
+                .expirationTime(Date.from(Instant.now().plusSeconds(600)));
+        if (nonce != null) {
+            claims.claim("nonce", nonce);
+        }
+        SignedJWT jwt = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), claims.build());
+        jwt.sign(new RSASSASigner(signingKey));
+        return jwt.serialize();
+    }
+
+    private void stubAppleKeys() {
+        stubApple(HttpMethod.GET, KEYS_URL, HttpStatus.OK, new JWKSet(signingKey.toPublicJWK()).toString());
+    }
+
+    private void stubAppleToken(HttpStatus status, String body) {
+        stubApple(HttpMethod.POST, TOKEN_URL, status, body);
+    }
+
+    private void stubApple(HttpMethod method, String url, HttpStatus status, String body) {
+        when(exchange.exchange(argThat(request -> request != null && method.equals(request.method())
+                && url.equals(request.url().toString()))))
+                .thenReturn(Mono.just(ClientResponse.create(status)
+                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .body(body)
+                        .build()));
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class AppleClientConfiguration {
+        @Bean
+        @Primary
+        WebClient appleTestWebClient(ExchangeFunction exchange) {
+            return WebClient.builder().exchangeFunction(exchange).build();
+        }
+    }
+}
