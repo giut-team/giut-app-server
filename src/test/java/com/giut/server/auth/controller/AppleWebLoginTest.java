@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -191,12 +192,25 @@ class AppleWebLoginTest {
         assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
     }
 
-    @Test
-    void appleTokenFailureReturnsBadGatewayWithoutCreatingUser() throws Exception {
-        stubAppleKeys();
-        stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
+    @ParameterizedTest(name = "{0} 응답 {1}, 본문 [{2}]")
+    @CsvSource(delimiter = '|', value = {
+            "https://appleid.apple.com/auth/token | 400 | {\"error\":\"invalid_grant\"}",
+            "https://appleid.apple.com/auth/token | 503 | {\"error\":\"server_error\"}",
+            "https://appleid.apple.com/auth/token | 200 | ''",
+            "https://appleid.apple.com/auth/token | 200 | {}",
+            "https://appleid.apple.com/auth/keys  | 500 | {\"error\":\"server_error\"}",
+    })
+    void appleFailureReturnsBadGatewayWithoutCreatingUser(String failingUrl, int status, String body) throws Exception {
+        if (failingUrl.equals(KEYS_URL)) {
+            stubApple(HttpMethod.GET, KEYS_URL, HttpStatus.valueOf(status), body);
+        } else {
+            stubAppleKeys();
+            stubAppleToken(HttpStatus.valueOf(status), body);
+        }
 
-        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isBadGateway());
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isBadGateway())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
         assertThat(users.count()).isZero();
     }
 
