@@ -362,9 +362,9 @@ class CompetitionListVisibilityPersistenceTest {
         Competition noDeadline = save("없음", "주최", Competition.Category.ETC, Competition.PublicationStatus.PUBLISHED,
                 null, null);
         assertThat(competitions.findPublishedIds(List.of(before.getId(), at.getId(), after.getId(), noDeadline.getId()),
-                Competition.PublicationStatus.PUBLISHED, now)).containsExactly(after.getId());
+                Competition.PublicationStatus.PUBLISHED, now)).containsExactlyInAnyOrder(after.getId(), noDeadline.getId());
         assertThat(competitions.findTop10ByPopularity(Competition.PublicationStatus.PUBLISHED.name(), now))
-                .extracting(Competition::getId).containsExactly(after.getId());
+                .extracting(Competition::getId).containsExactly(noDeadline.getId(), after.getId());
     }
 
     @Test
@@ -384,15 +384,17 @@ class CompetitionListVisibilityPersistenceTest {
         mvc.perform(as(verified, get("/api/competitions").param("status", "CLOSED")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(as(verified, get("/api/competitions/top5"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(active.getId()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(missing.getId()))
+                .andExpect(jsonPath("$[1].id").value(active.getId()));
         mvc.perform(as(verified, get("/api/competitions/" + expired.getId())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.recruitmentStatus").value("CLOSED"));
         mvc.perform(as(verified, get("/api/competitions/" + missing.getId()))).andExpect(status().isOk());
 
         org.springframework.test.util.ReflectionTestUtils.setField(active, "applicationEndAt", now.minusSeconds(1));
         competitions.saveAndFlush(active);
-        mvc.perform(as(verified, get("/api/competitions/top5")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(as(verified, get("/api/competitions/top5"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(missing.getId()));
     }
 
     @Test
