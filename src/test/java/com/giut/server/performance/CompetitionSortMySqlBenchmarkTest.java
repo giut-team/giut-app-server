@@ -250,10 +250,11 @@ class CompetitionSortMySqlBenchmarkTest {
         Competition template = competitions.saveAndFlush(Competition.create("벤치 공모전", Competition.Category.WEB_MOBILE_IT,
                 "주최", "대학생", "소개", now.minusSeconds(86_400), now.plusSeconds(86_400),
                 Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.MANUALLY_VERIFIED, null));
-        // 스키마에 맞춰 같은 행을 두 배씩 복제한다(컬럼 목록은 실제 테이블에서 읽는다).
+        // 스키마에 맞춰 같은 행을 두 배씩 복제한다(컬럼 목록은 실제 테이블에서 읽고, 값을 넣을 수 없는 생성 컬럼은 뺀다).
         String columns = String.join(", ", jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'competitions' AND COLUMN_NAME <> 'id'
+                  AND GENERATION_EXPRESSION = ''
                 ORDER BY ORDINAL_POSITION
                 """, String.class));
         while (jdbc.queryForObject("SELECT COUNT(*) FROM competitions", Integer.class) < COMPETITIONS) {
