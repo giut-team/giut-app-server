@@ -1,15 +1,19 @@
 package com.giut.server.auth.security;
 
 import com.nimbusds.jose.JWSVerifier;
+import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.JWKMatcher;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.RateLimitReachedException;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import java.util.Date;
 import java.util.List;
@@ -18,15 +22,13 @@ import java.util.Map;
 @Slf4j
 @Component
 public class AppleJwtValidator {
-    private static final String APPLE_PUBLIC_KEYS_URL = "https://appleid.apple.com/auth/keys";
-
     @Value("${apple.client-id}")
     private String appleClientId;
 
-    private final WebClient webClient;
+    private final JWKSource<SecurityContext> appleJwkSource;
 
-    public AppleJwtValidator(WebClient webClient) {
-        this.webClient = webClient;
+    public AppleJwtValidator(JWKSource<SecurityContext> appleJwkSource) {
+        this.appleJwkSource = appleJwkSource;
     }
 
     public Map<String, Object> validateAndGetClaims(String identityToken) throws Exception {
@@ -91,27 +93,27 @@ public class AppleJwtValidator {
     }
 
     private boolean verifySignature(SignedJWT signedJWT) throws Exception {
-        String jwksJson = webClient.get()
-                .uri(APPLE_PUBLIC_KEYS_URL)
-                .retrieve()
-                .bodyToMono(String.class)
-                .block();
-
-        if (jwksJson == null) {
-            throw new IllegalStateException("Failed to fetch Apple public keys");
-        }
-
-        JWKSet jwkSet = JWKSet.parse(jwksJson);
-        JWK jwk = jwkSet.getKeyByKeyId(signedJWT.getHeader().getKeyID());
-
-        if (jwk == null) {
+        List<JWK> keys = findApplePublicKeys(signedJWT.getHeader().getKeyID());
+        if (keys.isEmpty()) {
             throw new IllegalArgumentException("Public key not found for kid");
         }
 
-        RSAKey rsaKey = jwk.toRSAKey();
+        RSAKey rsaKey = keys.getFirst().toRSAKey();
         JWSVerifier verifier = new RSASSAVerifier(rsaKey);
 
         return signedJWT.verify(verifier);
+    }
+
+    /** 30초 안에 이미 다시 받아 본 뒤라 다시 받기가 막혔다면, Apple에도 그 kid가 없다고 보고 서명 오류(401)로 처리한다. */
+    private List<JWK> findApplePublicKeys(String keyId) throws KeySourceException {
+        if (keyId == null) {
+            return List.of();
+        }
+        try {
+            return appleJwkSource.get(new JWKSelector(new JWKMatcher.Builder().keyID(keyId).build()), null);
+        } catch (RateLimitReachedException e) {
+            return List.of();
+        }
     }
 
     public String extractAppleUserId(Map<String, Object> claims) {

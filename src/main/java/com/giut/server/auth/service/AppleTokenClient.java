@@ -13,11 +13,14 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
+
 @Service
 @RequiredArgsConstructor
 public class AppleTokenClient {
 
     private static final String APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token";
+    private static final Duration APPLE_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final WebClient webClient;
     private final AppleClientSecretProvider appleClientSecretProvider;
@@ -43,7 +46,7 @@ public class AppleTokenClient {
                     .body(BodyInserters.fromFormData(form))
                     .retrieve()
                     .bodyToMono(String.class)
-                    .block();
+                    .block(APPLE_REQUEST_TIMEOUT);
 
             if (responseBody == null) {
                 throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 응답이 비어 있습니다.");
