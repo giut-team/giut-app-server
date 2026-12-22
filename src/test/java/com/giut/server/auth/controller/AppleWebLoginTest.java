@@ -176,6 +176,20 @@ class AppleWebLoginTest {
     }
 
     @Test
+    void newMemberWithLongAppleNameIsCreatedWithNicknameCutToColumnLength() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+        String longName = "{\"name\":{\"firstName\":\"" + "가".repeat(50) + "\",\"lastName\":\"홍\"}}";
+
+        mvc.perform(callbackRequest(APPLE_USER_ID).with(request -> {
+            request.setParameter("user", longName);
+            return request;
+        })).andExpect(status().isFound());
+
+        assertThat(users.findAll()).extracting(User::getNickname).containsExactly("홍" + "가".repeat(49));
+    }
+
+    @Test
     void callbackReusesExistingAppleUser() throws Exception {
         User existing = users.save(User.createOAuthUser(EMAIL, "기존", User.OAuthProvider.APPLE, APPLE_USER_ID));
         stubAppleKeys();
