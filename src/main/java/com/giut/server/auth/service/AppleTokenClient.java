@@ -28,13 +28,16 @@ public class AppleTokenClient {
     private final WebClient webClient;
     private final AppleClientSecretProvider appleClientSecretProvider;
 
+    /** @param redirectUri 인가 요청에 쓴 값. 네이티브 앱 인증처럼 쓰지 않았으면 null */
     public AppleTokenResponse exchangeAuthorizationCode(String authorizationCode, String clientId, String redirectUri) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "authorization_code");
         form.add("client_id", clientId);
         form.add("client_secret", appleClientSecretProvider.createClientSecret(clientId));
         form.add("code", authorizationCode);
-        form.add("redirect_uri", redirectUri);
+        if (redirectUri != null) {
+            form.add("redirect_uri", redirectUri);
+        }
 
         try {
             String responseBody = webClient.post()
