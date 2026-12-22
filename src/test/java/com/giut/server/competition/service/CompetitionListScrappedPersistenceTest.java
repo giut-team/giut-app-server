@@ -11,6 +11,7 @@ import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +42,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false",
         "spring.jpa.show-sql=false", "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
-        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
+        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF",
+        // 워커가 주기적으로 보내는 SQL이 쿼리 수 측정에 섞이지 않게 끈다.
+        "app.ai-extraction.jobs.worker-enabled=false", "app.push.worker-enabled=false"
 })
 class CompetitionListScrappedPersistenceTest {
     @Autowired private WebApplicationContext context;
@@ -109,13 +112,42 @@ class CompetitionListScrappedPersistenceTest {
             stats.clear();
             list(endpoint, 5);
             assertThat(stats.getPrepareStatementCount()).isEqualTo(statementsForOne);
-            assertThat(Arrays.stream(stats.getQueries())
-                    .filter(query -> query.contains("CompetitionScrap") && query.contains(":userId"))
-                    .mapToLong(query -> stats.getQueryStatistics(query).getExecutionCount())
-                    .sum()).isEqualTo(1);
+            assertThat(scrapLookups(stats)).isEqualTo(1);
         } finally {
             stats.setStatisticsEnabled(false);
         }
+    }
+
+    @Test
+    void top5ScrapLookupRunsOnceRegardlessOfCompetitionCount() throws Exception {
+        Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            scrap(me, competition());
+            long statementsForOne = top5Statements(stats, 1);
+            for (int i = 0; i < 5; i++) {
+                scrap(me, competition());
+            }
+            assertThat(top5Statements(stats, 5)).isEqualTo(statementsForOne);
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+    }
+
+    private long top5Statements(Statistics stats, int expectedSize) throws Exception {
+        top5Cache.refresh();
+        stats.clear();
+        mvc.perform(as(me, get("/api/competitions/top5"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(expectedSize));
+        assertThat(scrapLookups(stats)).isEqualTo(1);
+        return stats.getPrepareStatementCount();
+    }
+
+    private long scrapLookups(Statistics stats) {
+        return Arrays.stream(stats.getQueries())
+                .filter(query -> query.contains("CompetitionScrap") && query.contains(":userId"))
+                .mapToLong(query -> stats.getQueryStatistics(query).getExecutionCount())
+                .sum();
     }
 
     private void list(String endpoint, int size) throws Exception {
