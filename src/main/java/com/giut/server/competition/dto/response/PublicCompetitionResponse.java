@@ -22,6 +22,7 @@ public record PublicCompetitionResponse(
         String recruitmentStatusName,
         long viewCount,
         long scrapCount,
+        @Schema(description = "요청한 사용자가 스크랩했는지 여부", example = "true")
         boolean scrapped,
         @Schema(description = "RECRUITING 상태의 팀 수. 공모전 마감일과 무관하게 팀 상태만 확인합니다.", example = "2")
         long teamCount,
