@@ -196,7 +196,10 @@ class MyTeamDashboardPersistenceTest {
             ReflectionTestUtils.setField(entry, "appliedAt", timestamp);
             applications.saveAndFlush(entry);
         }
-        applications.save(invitation(team, applicant));
+        TeamApplication older = application(team, applicant);
+        ReflectionTestUtils.setField(older, "appliedAt", timestamp.minusSeconds(1));
+        applications.saveAndFlush(older);
+        TeamApplication receivedInvitation = applications.saveAndFlush(invitation(team, applicant));
         applications.save(application(team, teammate));
 
         var page1 = teamService.getMyApplicationPage(
@@ -206,7 +209,8 @@ class MyTeamDashboardPersistenceTest {
         assertThat(page1.hasNext()).isTrue();
         var page2 = teamService.getMyApplicationPage(
                 applicant.getId(), TeamApplication.Type.APPLICATION, 2, page1.nextCursorAt(), page1.nextCursorId());
-        assertThat(page2.applications()).extracting(item -> item.applicationId()).containsExactly(first.getId());
+        assertThat(page2.applications()).extracting(item -> item.applicationId())
+                .containsExactly(first.getId(), older.getId());
         assertThat(page2.hasNext()).isFalse();
         assertThat(page2.nextCursorAt()).isNull();
         assertThat(teamService.getMyApplicationPage(
@@ -215,6 +219,9 @@ class MyTeamDashboardPersistenceTest {
                 .andExpect(jsonPath("$.applications.length()").value(2))
                 .andExpect(jsonPath("$.hasNext").value(true))
                 .andExpect(jsonPath("$.nextCursorId").value(second.getId()));
+        readAs(applicant, "/invitations/me/page").andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications.length()").value(1))
+                .andExpect(jsonPath("$.applications[0].applicationId").value(receivedInvitation.getId()));
         readAs(applicant, "/applications/me/page?size=0").andExpect(status().isBadRequest());
         readAs(applicant, "/applications/me/page?cursorId=1").andExpect(status().isBadRequest());
     }
