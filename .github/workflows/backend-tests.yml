@@ -40,6 +40,7 @@ jobs:
           MYSQL_ROOT_HOST: "%"
         ports:
           - 33399:3306
+          - 33397:3306
         options: >-
           --health-cmd "mysql --protocol=TCP -h 127.0.0.1 -uroot -pgiut-local-test -e 'SELECT 1'"
           --health-interval 5s
@@ -49,6 +50,7 @@ jobs:
       GIUT_PORTFOLIO_MYSQL_TEST: "true"
       GIUT_AUTH_MYSQL_TEST: "true"
       GIUT_MIGRATION_MYSQL_TEST: "true"
+      GIUT_EXTRACTION_MYSQL_TEST: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,7 +69,9 @@ jobs:
           ./gradlew test --rerun \
             --tests '*.PortfolioItemConcurrencyMySqlTest' \
             --tests '*.KakaoFirstLoginRaceMySqlTest' \
-            --tests '*.SchemaMigrationMySqlTest'
+            --tests '*.SchemaMigrationMySqlTest' \
+            --tests '*.CompetitionExtractionJobMySqlTest' \
+            --tests '*.NotificationMySqlTest'
 
       - name: Verify that MySQL tests actually ran
         run: |
@@ -80,6 +84,8 @@ jobs:
               "com.giut.server.profile.service.PortfolioItemConcurrencyMySqlTest",
               "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
+              "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
+              "com.giut.server.notification.NotificationMySqlTest",
           ]
           for name in suites:
               report = results / f"TEST-{name}.xml"
