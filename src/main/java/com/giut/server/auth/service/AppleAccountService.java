@@ -62,6 +62,11 @@ class AppleAccountService {
     }
 
     private static String truncate(String value, int max) {
-        return value.length() <= max ? value : value.substring(0, max);
+        if (value.length() <= max) {
+            return value;
+        }
+        // 이모지처럼 두 칸을 쓰는 문자가 경계에 걸리면 반쪽만 남기지 않고 통째로 뺀다.
+        int end = Character.isHighSurrogate(value.charAt(max - 1)) ? max - 1 : max;
+        return value.substring(0, end);
     }
 }

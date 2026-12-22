@@ -24,7 +24,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +62,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
@@ -175,18 +178,26 @@ class AppleWebLoginTest {
                 });
     }
 
-    @Test
-    void newMemberWithLongAppleNameIsCreatedWithNicknameCutToColumnLength() throws Exception {
+    @ParameterizedTest
+    @MethodSource("longAppleFirstNames")
+    void newMemberWithLongAppleNameIsCreatedWithNicknameCutToColumnLength(String firstName, String nickname) throws Exception {
         stubAppleKeys();
         stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
-        String longName = "{\"name\":{\"firstName\":\"" + "가".repeat(50) + "\",\"lastName\":\"홍\"}}";
+        String longName = "{\"name\":{\"firstName\":\"" + firstName + "\",\"lastName\":\"홍\"}}";
 
         mvc.perform(callbackRequest(APPLE_USER_ID).with(request -> {
             request.setParameter("user", longName);
             return request;
         })).andExpect(status().isFound());
 
-        assertThat(users.findAll()).extracting(User::getNickname).containsExactly("홍" + "가".repeat(49));
+        assertThat(users.findAll()).extracting(User::getNickname).containsExactly(nickname);
+    }
+
+    /** 두 번째 이름은 이모지가 50자 경계에 걸린다. 반쪽만 남기지 않고 통째로 뺀다. */
+    private static List<Arguments> longAppleFirstNames() {
+        return List.of(
+                arguments("가".repeat(50), "홍" + "가".repeat(49)),
+                arguments("가".repeat(48) + "😀", "홍" + "가".repeat(48)));
     }
 
     @Test
