@@ -12,7 +12,6 @@ import com.nimbusds.jose.jwk.source.RateLimitReachedException;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -22,20 +21,17 @@ import java.util.Map;
 @Slf4j
 @Component
 public class AppleJwtValidator {
-    @Value("${apple.client-id}")
-    private String appleClientId;
-
     private final JWKSource<SecurityContext> appleJwkSource;
 
     public AppleJwtValidator(JWKSource<SecurityContext> appleJwkSource) {
         this.appleJwkSource = appleJwkSource;
     }
 
-    public Map<String, Object> validateAndGetClaims(String identityToken) throws Exception {
-        return validateAndGetClaims(identityToken, null);
+    public Map<String, Object> validateAndGetClaims(String identityToken, String clientId) throws Exception {
+        return validateAndGetClaims(identityToken, clientId, null);
     }
 
-    public Map<String, Object> validateAndGetClaims(String identityToken, String expectedNonce) throws Exception {
+    public Map<String, Object> validateAndGetClaims(String identityToken, String clientId, String expectedNonce) throws Exception {
         SignedJWT signedJWT = SignedJWT.parse(identityToken);
 
         if (!verifySignature(signedJWT)) {
@@ -44,7 +40,7 @@ public class AppleJwtValidator {
 
         Map<String, Object> claims = signedJWT.getJWTClaimsSet().getClaims();
 
-        validateAudience(claims);
+        validateAudience(claims, clientId);
         validateExpiration(signedJWT);
         validateIssuer(claims);
         validateNonce(claims, expectedNonce);
@@ -52,14 +48,14 @@ public class AppleJwtValidator {
         return claims;
     }
 
-    private void validateAudience(Map<String, Object> claims) {
+    private void validateAudience(Map<String, Object> claims, String clientId) {
         Object audClaim = claims.get("aud");
         boolean valid = false;
 
         if (audClaim instanceof String) {
-            valid = appleClientId.equals(audClaim);
+            valid = clientId.equals(audClaim);
         } else if (audClaim instanceof List) {
-            valid = ((List<?>) audClaim).contains(appleClientId);
+            valid = ((List<?>) audClaim).contains(clientId);
         }
 
         if (!valid) {

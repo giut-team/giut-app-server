@@ -22,9 +22,6 @@ public class AppleClientSecretProvider {
 
     private static final String APPLE_ISSUER = "https://appleid.apple.com";
 
-    @Value("${apple.client-id}")
-    private String appleClientId;
-
     @Value("${apple.team-id:}")
     private String appleTeamId;
 
@@ -34,14 +31,14 @@ public class AppleClientSecretProvider {
     @Value("${apple.private-key-path:}")
     private String applePrivateKeyPath;
 
-    public String createClientSecret() {
+    public String createClientSecret(String clientId) {
         validateConfiguration();
 
         try {
             Instant now = Instant.now();
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .issuer(appleTeamId)
-                    .subject(appleClientId)
+                    .subject(clientId)
                     .audience(APPLE_ISSUER)
                     .issueTime(Date.from(now))
                     // Apple이 client secret JWT에 허용하는 최대 유효기간이 6개월(180일)이다.

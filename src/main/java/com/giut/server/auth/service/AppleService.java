@@ -54,9 +54,10 @@ public class AppleService {
             // 프런트가 전달한 콜백 identity token은 nonce로 재전송 공격을 막을 수 있지만 위조된 값일 수 있다.
             // authorizationCode를 Apple 서버와 직접 교환해 받은 두 번째 identity token은 nonce는 없지만
             // 신뢰할 수 있는 채널에서 왔으므로, 두 토큰의 sub(Apple 사용자 ID)가 같은지 교차 검증한다.
-            Map<String, Object> callbackClaims = appleJwtValidator.validateAndGetClaims(identityToken, expectedNonce);
-            AppleTokenClient.AppleTokenResponse tokenResponse = appleTokenClient.exchangeAuthorizationCode(authorizationCode);
-            Map<String, Object> claims = appleJwtValidator.validateAndGetClaims(tokenResponse.identityToken());
+            Map<String, Object> callbackClaims = appleJwtValidator.validateAndGetClaims(identityToken, appleClientId, expectedNonce);
+            AppleTokenClient.AppleTokenResponse tokenResponse = appleTokenClient.exchangeAuthorizationCode(
+                    authorizationCode, appleClientId, appleRedirectUri);
+            Map<String, Object> claims = appleJwtValidator.validateAndGetClaims(tokenResponse.identityToken(), appleClientId);
 
             String callbackAppleUserId = appleJwtValidator.extractAppleUserId(callbackClaims);
             String appleUserId = appleJwtValidator.extractAppleUserId(claims);

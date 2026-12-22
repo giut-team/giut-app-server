@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.exception.AppleApiException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -25,19 +24,13 @@ public class AppleTokenClient {
     private final WebClient webClient;
     private final AppleClientSecretProvider appleClientSecretProvider;
 
-    @Value("${apple.client-id}")
-    private String appleClientId;
-
-    @Value("${apple.redirect-uri}")
-    private String appleRedirectUri;
-
-    public AppleTokenResponse exchangeAuthorizationCode(String authorizationCode) {
+    public AppleTokenResponse exchangeAuthorizationCode(String authorizationCode, String clientId, String redirectUri) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "authorization_code");
-        form.add("client_id", appleClientId);
-        form.add("client_secret", appleClientSecretProvider.createClientSecret());
+        form.add("client_id", clientId);
+        form.add("client_secret", appleClientSecretProvider.createClientSecret(clientId));
         form.add("code", authorizationCode);
-        form.add("redirect_uri", appleRedirectUri);
+        form.add("redirect_uri", redirectUri);
 
         try {
             String responseBody = webClient.post()
