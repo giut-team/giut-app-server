@@ -10,12 +10,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 공개 목록 개수 캐시를 실제 JPA·H2로 확인한다. 다른 테스트는 캐시를 끄지만(test config) 이 클래스는 TTL을 켠다.
- * 캐시는 컨텍스트에 하나라 테스트 메서드끼리 키가 겹치지 않게 한 메서드에서 순서대로 확인한다.
+ * 캐시는 컨텍스트에 하나라 테스트 메서드끼리 키(필터 조합)가 겹치지 않게 한다.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:giut_competition_list_count_cache;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -67,9 +68,33 @@ class CompetitionListCountCachePersistenceTest {
         assertPage(list(0, null, Competition.Category.WEB_MOBILE_IT), 5, 3, true, 2);
     }
 
+    @Test
+    void keepsTotalsOfDifferentApplicationPeriodsSeparately() {
+        // i번째 공모전은 2099-03-0i에 시작해 2099-03-1i에 마감한다(한국 시간 정오).
+        for (int i = 1; i <= 6; i++) {
+            competitions.saveAndFlush(Competition.create("기간 " + i, Competition.Category.ETC, "Giut 주최", "대학생",
+                    "목록 소개", Instant.parse("2099-03-0" + i + "T03:00:00Z"), Instant.parse("2099-03-1" + i + "T03:00:00Z"),
+                    Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null));
+        }
+
+        assertThat(periodTotal(null, null)).isEqualTo(6);
+        assertThat(periodTotal("2099-03-02", null)).isEqualTo(5);
+        assertThat(periodTotal("2099-03-03", null)).isEqualTo(4);
+        assertThat(periodTotal(null, "2099-03-13")).isEqualTo(3);
+        assertThat(periodTotal(null, "2099-03-14")).isEqualTo(4);
+        assertThat(periodTotal("2099-03-02", "2099-03-14")).isEqualTo(3);
+    }
+
+    /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
+    private long periodTotal(String from, String to) {
+        return competitionService.getCompetitions(new CompetitionSearchRequest(0, 2, null, Competition.Category.ETC,
+                null, null, null, from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to)))
+                .totalElements();
+    }
+
     private PublicCompetitionListResponse list(int page, String keyword, Competition.Category category) {
         return competitionService.getCompetitions(
-                new CompetitionSearchRequest(page, 2, keyword, category, null, null, null));
+                new CompetitionSearchRequest(page, 2, keyword, category, null));
     }
 
     private static void assertPage(PublicCompetitionListResponse response, long totalElements, int totalPages,

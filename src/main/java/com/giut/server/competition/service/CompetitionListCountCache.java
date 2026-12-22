@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 
@@ -36,7 +37,7 @@ import java.util.function.LongSupplier;
 @Component
 public class CompetitionListCountCache {
 
-    // 검색어 없는 필터 조합(카테고리 × 활동 유형 × 모집 상태, 각각 null 포함 최대 720개)에 자주 찾는 검색어를 더한 상한이다.
+    // 검색어 없는 필터 조합(카테고리 × 활동 유형 × 모집 상태, 각각 null 포함 최대 720개)에 자주 찾는 검색어와 날짜를 더한 상한이다.
     // 항목 하나는 검색어(최대 100자)를 포함해 수백 바이트라 상한까지 차도 수 MB 수준이다(예상).
     private static final long MAXIMUM_SIZE = 10_000;
 
@@ -79,7 +80,9 @@ public class CompetitionListCountCache {
             Competition.Category category,
             Competition.ActivityType activityType,
             CompetitionRecruitmentStatus status,
-            String keyword
+            String keyword,
+            LocalDate from,
+            LocalDate to
     ) {
         public Key {
             keyword = keyword == null ? null : keyword.toLowerCase(Locale.ROOT);

@@ -51,6 +51,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,6 +65,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CompetitionService {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final CompetitionRepository competitionRepository;
     private final CompetitionScrapRepository competitionScrapRepository;
@@ -90,6 +94,7 @@ public class CompetitionService {
         if (request.status() != null) {
             specification = specification.and(hasRecruitmentStatus(request.status(), now));
         }
+        specification = specification.and(applicationPeriodWithin(request.from(), request.to()));
 
         // 목록은 COUNT 없이 size + 1건만 읽고(Slice), 전체 개수는 따로 구한다.
         Specification<Competition> listSpecification = specification;
@@ -99,7 +104,7 @@ public class CompetitionService {
 
         LongSupplier totalCounter = () -> competitionListCountCache.get(
                 new CompetitionListCountCache.Key(request.category(), request.activityType(), request.status(),
-                        request.normalizedKeyword()),
+                        request.normalizedKeyword(), request.from(), request.to()),
                 () -> competitionRepository.count(listSpecification));
         Page<Competition> competitionPage = new PageImpl<>(
                 slice.getContent(), pageable, totalElements(slice, pageable, totalCounter));
@@ -534,6 +539,32 @@ public class CompetitionService {
     /** 마감이 지나지 않았거나 마감일이 없다. deadlineSortAt은 마감일이 없으면 가장 늦은 시각이다. */
     private Specification<Competition> deadlineNotPassed(Instant now) {
         return (root, query, criteriaBuilder) -> criteriaBuilder.greaterThan(root.get("deadlineSortAt"), now);
+    }
+
+    /** 신청 시작일부터 마감일까지 전체가 고른 날짜 안에 있는지 본다. 고르지 않은 쪽은 비교하지 않는다. */
+    private Specification<Competition> applicationPeriodWithin(LocalDate from, LocalDate to) {
+        requireSupportedYear(from);
+        requireSupportedYear(to);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("from은 to보다 늦을 수 없습니다.");
+        }
+        Specification<Competition> period = Specification.unrestricted();
+        if (from != null) {
+            period = period.and((root, query, criteriaBuilder) -> criteriaBuilder.greaterThanOrEqualTo(
+                    root.get("applicationStartAt"), from.atStartOfDay(SEOUL).toInstant()));
+        }
+        if (to != null) {
+            period = period.and((root, query, criteriaBuilder) -> criteriaBuilder.lessThan(
+                    root.get("applicationEndAt"), to.plusDays(1).atStartOfDay(SEOUL).toInstant()));
+        }
+        return period;
+    }
+
+    /** MySQL DATETIME으로 비교할 수 없는 연도를 조회 전에 거절한다. */
+    private static void requireSupportedYear(LocalDate date) {
+        if (date != null && (date.getYear() < 1 || date.getYear() > 9999)) {
+            throw new IllegalArgumentException("날짜의 연도는 1년부터 9999년까지 입력할 수 있습니다.");
+        }
     }
 
     private Specification<Competition> keywordContains(String keyword) {
