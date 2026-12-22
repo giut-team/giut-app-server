@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UserProfileResponseExampleTest {
 
     @Test
-    void myProfileExampleContainsPortfolioActivityAndCountsWithoutRemovedCodes() throws Exception {
+    void myProfileExampleContainsActivityStatusCodeAndDisplayName() throws Exception {
         ApiResponses responses = UserProfileController.class
                 .getMethod("getMyProfile", Authentication.class)
                 .getAnnotation(ApiResponses.class);
@@ -38,7 +38,8 @@ class UserProfileResponseExampleTest {
         assertThat(profile.path("activityHistories").size()).isGreaterThan(0);
         assertThat(profile.has("department")).isFalse();
         assertThat(profile.has("gender")).isFalse();
-        assertThat(profile.has("activityStatus")).isFalse();
+        assertThat(profile.path("activityStatus").asText()).isEqualTo("LOOKING_FOR_TEAM");
+        assertThat(profile.path("activityStatusName").asText()).isEqualTo("팀 찾는 중");
         assertThat(root.path("summary").path("scrapCount").asLong())
                 .isEqualTo(root.path("summary").path("competitionScrapCount").asLong()
                         + root.path("summary").path("teamScrapCount").asLong());
