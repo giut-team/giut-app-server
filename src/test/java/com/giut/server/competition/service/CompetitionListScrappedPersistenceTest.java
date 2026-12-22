@@ -49,6 +49,7 @@ class CompetitionListScrappedPersistenceTest {
     @Autowired private UserRepository users;
     @Autowired private CompetitionRepository competitions;
     @Autowired private CompetitionScrapRepository scraps;
+    @Autowired private CompetitionTop5Cache top5Cache;
     @Autowired private EntityManagerFactory entityManagerFactory;
     private MockMvc mvc;
     private User me;
@@ -69,12 +70,13 @@ class CompetitionListScrappedPersistenceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/competitions", "/api/competitions/closing-soon"})
+    @ValueSource(strings = {"/api/competitions", "/api/competitions/closing-soon", "/api/competitions/top5"})
     void scrappedReflectsOnlyTheCallersOwnScraps(String endpoint) throws Exception {
         Competition mine = competition();
         Competition others = competition();
         Competition both = competition();
         Competition nobody = competition();
+        top5Cache.refresh(); // 이후 스크랩 변경은 Top5 캐시를 갱신하지 않아도 보여야 한다.
         scrap(me, mine);
         scrap(other, others);
         scrap(me, both);
@@ -124,11 +126,12 @@ class CompetitionListScrappedPersistenceTest {
 
     /** 공모전 4개를 id 오름차순으로 만들었으므로, 응답 순서와 무관하게 id별 값을 모두 비교한다. */
     private void expectScrapped(String endpoint, User caller, Competition... scrapped) throws Exception {
+        String list = endpoint.endsWith("/top5") ? "$" : "$.competitions";
         var result = mvc.perform(as(caller, get(endpoint))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.competitions.length()").value(4));
+                .andExpect(jsonPath(list + ".length()").value(4));
         for (Competition competition : competitions.findAll()) {
             boolean expected = Arrays.stream(scrapped).anyMatch(s -> s.getId().equals(competition.getId()));
-            result.andExpect(jsonPath("$.competitions[?(@.id == " + competition.getId() + ")].scrapped",
+            result.andExpect(jsonPath(list + "[?(@.id == " + competition.getId() + ")].scrapped",
                     contains(expected)));
         }
     }

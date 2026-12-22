@@ -3,6 +3,7 @@ package com.giut.server.competition.service;
 import com.giut.server.competition.dto.response.PublicCompetitionResponse;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
+import com.giut.server.competition.repository.CompetitionScrapRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -15,13 +16,15 @@ import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class CompetitionTop5CacheTest {
     private final CompetitionService loader = mock(CompetitionService.class);
     private final CompetitionRepository repository = mock(CompetitionRepository.class);
-    private final CompetitionTop5Cache cache = new CompetitionTop5Cache(loader, repository);
+    private final CompetitionTop5Cache cache = new CompetitionTop5Cache(
+            loader, repository, mock(CompetitionScrapRepository.class));
 
     @Test
     void replacesUnavailableTopFiveFromCachedCandidatesWithoutRecalculating() {
@@ -32,11 +35,11 @@ class CompetitionTop5CacheTest {
                         List.of(10L, 9L, 8L, 7L, 6L, 5L, 4L, 3L),
                         List.of(10L, 9L, 8L, 7L));
 
-        assertThat(cache.getPublishedTop5()).extracting(PublicCompetitionResponse::id)
+        assertThat(cache.getPublishedTop5(1L)).extracting(PublicCompetitionResponse::id)
                 .containsExactly(1L, 2L, 3L, 4L, 5L);
-        assertThat(cache.getPublishedTop5()).extracting(PublicCompetitionResponse::id)
+        assertThat(cache.getPublishedTop5(1L)).extracting(PublicCompetitionResponse::id)
                 .containsExactly(3L, 4L, 5L, 6L, 7L);
-        assertThat(cache.getPublishedTop5()).extracting(PublicCompetitionResponse::id)
+        assertThat(cache.getPublishedTop5(1L)).extracting(PublicCompetitionResponse::id)
                 .containsExactly(7L, 8L, 9L, 10L);
         verify(loader, times(1)).getTop10Candidates();
     }
@@ -49,8 +52,8 @@ class CompetitionTop5CacheTest {
         when(repository.findPublishedIds(eq(List.of(1L, 2L)), eq(Competition.PublicationStatus.PUBLISHED), any()))
                 .thenReturn(List.of(1L, 2L), List.of(2L));
         cache.warmUp();
-        assertThat(cache.getPublishedTop5()).containsExactly(first, second);
-        assertThat(cache.getPublishedTop5()).containsExactly(second);
+        assertThat(cache.getPublishedTop5(1L)).containsExactly(first, second);
+        assertThat(cache.getPublishedTop5(1L)).containsExactly(second);
         verify(loader, times(1)).getTop10Candidates();
     }
 
@@ -64,9 +67,9 @@ class CompetitionTop5CacheTest {
                 .thenAnswer(call -> call.getArgument(0));
         cache.refresh();
         cache.refresh();
-        assertThat(cache.getPublishedTop5()).containsExactly(first);
+        assertThat(cache.getPublishedTop5(1L)).containsExactly(first);
         cache.refresh();
-        assertThat(cache.getPublishedTop5()).containsExactly(second);
+        assertThat(cache.getPublishedTop5(1L)).containsExactly(second);
     }
 
     @Test
@@ -77,7 +80,7 @@ class CompetitionTop5CacheTest {
         when(repository.findPublishedIds(any(), eq(Competition.PublicationStatus.PUBLISHED), any()))
                 .thenThrow(new IllegalStateException("status unavailable"));
         cache.warmUp();
-        assertThatThrownBy(cache::getPublishedTop5).hasMessage("status unavailable");
+        assertThatThrownBy(() -> cache.getPublishedTop5(1L)).hasMessage("status unavailable");
         verify(loader, times(2)).getTop10Candidates();
     }
 
@@ -85,7 +88,7 @@ class CompetitionTop5CacheTest {
     void emptyResultIsAValidSnapshot() {
         when(loader.getTop10Candidates()).thenReturn(List.of());
         cache.warmUp();
-        assertThat(cache.getPublishedTop5()).isEmpty();
+        assertThat(cache.getPublishedTop5(1L)).isEmpty();
         verifyNoInteractions(repository);
         verify(loader, times(1)).getTop10Candidates();
     }
@@ -103,9 +106,9 @@ class CompetitionTop5CacheTest {
         when(repository.findPublishedIds(any(), eq(Competition.PublicationStatus.PUBLISHED), any()))
                 .thenReturn(List.of(1L));
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var one = pool.submit(cache::getPublishedTop5);
+            var one = pool.submit(() -> cache.getPublishedTop5(1L));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-            var two = pool.submit(cache::getPublishedTop5);
+            var two = pool.submit(() -> cache.getPublishedTop5(1L));
             release.countDown();
             assertThat(one.get(5, TimeUnit.SECONDS)).containsExactly(first);
             assertThat(two.get(5, TimeUnit.SECONDS)).containsExactly(first);
@@ -116,6 +119,7 @@ class CompetitionTop5CacheTest {
     private static PublicCompetitionResponse item(long id) {
         var item = Mockito.mock(PublicCompetitionResponse.class);
         when(item.id()).thenReturn(id);
+        when(item.withScrapped(anyBoolean())).thenReturn(item);
         return item;
     }
 }

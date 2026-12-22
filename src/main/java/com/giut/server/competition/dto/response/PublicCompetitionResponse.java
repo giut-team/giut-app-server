@@ -61,4 +61,11 @@ public record PublicCompetitionResponse(
                 competition.isVerified()
         );
     }
+
+    public PublicCompetitionResponse withScrapped(boolean scrapped) {
+        return new PublicCompetitionResponse(
+                id, title, activityType, activityTypeName, category, categoryName, hostOrganization, summary,
+                prizeInfo, totalPrizeAmount, applicationStartAt, applicationEndAt, recruitmentStatus,
+                recruitmentStatusName, viewCount, scrapCount, scrapped, teamCount, primaryUrl, verified);
+    }
 }

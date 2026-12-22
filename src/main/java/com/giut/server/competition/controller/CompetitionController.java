@@ -75,8 +75,9 @@ public class CompetitionController {
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
-    public ResponseEntity<java.util.List<PublicCompetitionResponse>> getTop5Competitions() {
-        return ResponseEntity.ok(top5Cache.getPublishedTop5());
+    public ResponseEntity<java.util.List<PublicCompetitionResponse>> getTop5Competitions(
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(top5Cache.getPublishedTop5(Long.valueOf(authentication.getName())));
     }
 
     @GetMapping("/closing-soon")

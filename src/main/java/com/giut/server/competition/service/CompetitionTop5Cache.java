@@ -3,6 +3,7 @@ package com.giut.server.competition.service;
 import com.giut.server.competition.dto.response.PublicCompetitionResponse;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
+import com.giut.server.competition.repository.CompetitionScrapRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -23,6 +24,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class CompetitionTop5Cache {
     private final CompetitionService competitionService;
     private final CompetitionRepository competitionRepository;
+    private final CompetitionScrapRepository competitionScrapRepository;
     private final AtomicReference<List<PublicCompetitionResponse>> snapshot = new AtomicReference<>();
     private final ReentrantLock refreshLock = new ReentrantLock();
 
@@ -46,7 +48,7 @@ public class CompetitionTop5Cache {
         }
     }
 
-    public List<PublicCompetitionResponse> getPublishedTop5() {
+    public List<PublicCompetitionResponse> getPublishedTop5(Long userId) {
         List<PublicCompetitionResponse> cached = snapshot.get();
         if (cached == null) cached = loadInitialSnapshot();
         if (cached.isEmpty()) return cached;
@@ -55,7 +57,14 @@ public class CompetitionTop5Cache {
         Set<Long> published = Set.copyOf(competitionRepository.findPublishedIds(
                 cached.stream().map(PublicCompetitionResponse::id).toList(),
                 Competition.PublicationStatus.PUBLISHED, Instant.now()));
-        return cached.stream().filter(item -> published.contains(item.id())).limit(5).toList();
+        List<PublicCompetitionResponse> top5 = cached.stream()
+                .filter(item -> published.contains(item.id())).limit(5).toList();
+        if (top5.isEmpty()) return top5;
+
+        // 캐시는 모든 사용자가 공유하므로 스크랩 여부는 캐시에 넣지 않고 요청마다 채운다.
+        Set<Long> scrapped = Set.copyOf(competitionScrapRepository.findScrappedCompetitionIds(
+                userId, top5.stream().map(PublicCompetitionResponse::id).toList()));
+        return top5.stream().map(item -> item.withScrapped(scrapped.contains(item.id()))).toList();
     }
 
     private List<PublicCompetitionResponse> loadInitialSnapshot() {
