@@ -4,6 +4,7 @@ import com.giut.server.global.dto.ResultDto;
 import com.giut.server.chat.dto.request.CreatePersonalChatRoomRequest;
 import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.dto.response.ChatMessageListResponse;
+import com.giut.server.chat.dto.response.ChatSyncResponse;
 import com.giut.server.chat.dto.response.ChatMessageResponse;
 import com.giut.server.chat.dto.response.ChatRoomResponse;
 import com.giut.server.chat.dto.response.ChatRoomListResponse;
@@ -310,6 +311,20 @@ public class ChatController {
                         size
                 )
         );
+    }
+
+    @GetMapping("/{chatRoomId}/messages/sync")
+    @Operation(summary = "채팅 메시지 동기화",
+            description = "서버 동기화 커서 이후의 활성 메시지를 오래된 순서로 조회합니다. "
+                    + "처음에는 afterMessageId=0을 사용하고 이후 응답의 syncCursor를 사용합니다. "
+                    + "WebSocket으로 받은 messageId는 동기화 커서로 사용하지 않습니다.")
+    @SecurityRequirement(name = "JWT")
+    public ResponseEntity<ChatSyncResponse> syncMessages(
+            Authentication authentication, @PathVariable Long chatRoomId,
+            @RequestParam(defaultValue = "0") Long afterMessageId,
+            @RequestParam(defaultValue = "30") int size) {
+        return ResponseEntity.ok(chatService.syncMessages(
+                Long.valueOf(authentication.getName()), chatRoomId, afterMessageId, size));
     }
 
     @DeleteMapping("/{chatRoomId}/messages/{messageId}")

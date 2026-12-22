@@ -2,11 +2,13 @@ package com.giut.server.chat.event;
 
 import com.giut.server.chat.dto.response.ChatMessageResponse;
 import com.giut.server.chat.entity.ChatMessage;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.connection.DefaultMessage;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 class RedisChatMessageRelayTest {
 
+    private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final ChannelTopic channel = new ChannelTopic("giut:chat:test:messages:v1");
@@ -61,7 +64,21 @@ class RedisChatMessageRelayTest {
         assertThatCode(() -> publisher.publish(event)).doesNotThrowAnyException();
 
         verify(redis).convertAndSend(eq(channel.getTopic()), anyString());
+        org.assertj.core.api.Assertions.assertThat(metrics.counter("giut.chat.redis.publish.failed").count()).isEqualTo(1);
         verifyNoInteractions(local);
+    }
+
+    @Test
+    void rejectedPublishIsCountedAndPropagatedToTheEventListener() {
+        RedisChatMessageRelay rejectingRelay = new RedisChatMessageRelay(
+                redis, mapper, channel, local,
+                task -> { throw new TaskRejectedException("queue full"); }, metrics);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> rejectingRelay.publish(event))
+                .isInstanceOf(TaskRejectedException.class);
+        org.assertj.core.api.Assertions.assertThat(metrics.counter("giut.chat.redis.publish.rejected").count())
+                .isEqualTo(1);
+        verifyNoInteractions(redis);
     }
 
     @Test
@@ -75,6 +92,7 @@ class RedisChatMessageRelayTest {
         receiver.onMessage(incoming, null);
 
         verify(remote, times(2)).broadcast(event);
+        org.assertj.core.api.Assertions.assertThat(metrics.counter("giut.chat.redis.receive.failed").count()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -86,7 +104,7 @@ class RedisChatMessageRelayTest {
     }
 
     private RedisChatMessageRelay relay(ChatMessageBroadcaster broadcaster) {
-        return new RedisChatMessageRelay(redis, mapper, channel, broadcaster, new SyncTaskExecutor());
+        return new RedisChatMessageRelay(redis, mapper, channel, broadcaster, new SyncTaskExecutor(), metrics);
     }
 
     private DefaultMessage message(String json) {

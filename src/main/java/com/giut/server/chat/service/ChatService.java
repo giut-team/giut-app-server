@@ -5,6 +5,7 @@ import com.giut.server.chat.event.ChatMessageEvent;
 import com.giut.server.chat.dto.request.CreatePersonalChatRoomRequest;
 import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.dto.response.ChatMessageListResponse;
+import com.giut.server.chat.dto.response.ChatSyncResponse;
 import com.giut.server.chat.dto.response.ChatMessageResponse;
 import com.giut.server.chat.dto.response.ChatRoomResponse;
 import com.giut.server.chat.dto.response.ChatRoomListResponse;
@@ -29,6 +30,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.util.List;
 import java.util.Objects;
@@ -193,6 +195,27 @@ public class ChatService {
         }
 
         return ChatMessageResponse.from(message);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChatSyncResponse syncMessages(Long userId, Long chatRoomId, Long afterMessageId, int size) {
+        if (afterMessageId == null || afterMessageId < 0) {
+            throw new IllegalArgumentException("동기화 커서는 0 이상이어야 합니다.");
+        }
+        ChatRoom room = findActiveChatRoom(chatRoomId);
+        validateActiveParticipant(room.getId(), userId);
+        chatBlockPolicy.requireRoomCanBeUsed(room, userId);
+
+        // Lock before reading: writers hold the same room lock until their message is committed.
+        chatRoomRepository.findByIdForUpdate(chatRoomId)
+                .filter(candidate -> candidate.getStatus() == ChatRoom.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
+        Slice<ChatMessage> page = chatMessageRepository.findByChatRoomIdAndStatusAndIdGreaterThanOrderByIdAsc(
+                chatRoomId, ChatMessage.Status.ACTIVE, afterMessageId, PageRequest.of(0, normalizeSize(size)));
+        List<ChatMessage> messages = page.getContent();
+        Long syncCursor = messages.isEmpty() ? afterMessageId : messages.getLast().getId();
+        return new ChatSyncResponse(chatRoomId, messages.stream().map(ChatMessageResponse::from).toList(),
+                page.hasNext(), syncCursor);
     }
 
     @Transactional(readOnly = true)

@@ -2,6 +2,7 @@ package com.giut.server.chat.service;
 
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.chat.dto.response.ChatMessageListResponse;
+import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.entity.ChatMessage;
 import com.giut.server.chat.entity.ChatRoom;
 import com.giut.server.chat.entity.ChatRoomMember;
@@ -15,6 +16,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.concurrent.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -65,6 +69,8 @@ class ChatMessageCursorPersistenceTest {
 
     @Autowired
     private JwtProvider jwt;
+
+    @Autowired private PlatformTransactionManager transactionManager;
 
     private User firstUser;
     private User secondUser;
@@ -291,6 +297,99 @@ class ChatMessageCursorPersistenceTest {
         ))
                 .isInstanceOf(ForbiddenException.class)
                 .hasMessage("채팅방 참여자만 메시지를 이용할 수 있습니다.");
+    }
+
+    @Test
+    void syncKeepsServerCursorOnFinalAndEmptyPagesAndRejectsOutsiders() throws Exception {
+        long cursor = savedMessages.get(96).getId();
+        var first = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), cursor, 2);
+        assertThat(first.messages()).extracting(message -> message.messageId())
+                .containsExactly(savedMessages.get(97).getId(), savedMessages.get(98).getId());
+        assertThat(first.hasNext()).isTrue();
+        var last = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), first.syncCursor(), 2);
+        assertThat(last.messages()).extracting(message -> message.messageId())
+                .containsExactly(savedMessages.getLast().getId());
+        assertThat(last.hasNext()).isFalse();
+        var empty = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), last.syncCursor(), 2);
+        assertThat(empty.messages()).isEmpty();
+        assertThat(empty.syncCursor()).isEqualTo(last.syncCursor());
+        assertThatThrownBy(() -> chatService.syncMessages(outsider.getId(), chatRoom.getId(), 0L, 2))
+                .isInstanceOf(ForbiddenException.class);
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity()).build();
+        mvc.perform(get("/api/chat-rooms/" + chatRoom.getId() + "/messages/sync")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(firstUser))
+                        .param("afterMessageId", cursor + "").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.syncCursor").value(savedMessages.get(98).getId().intValue()));
+    }
+
+    @Test
+    void syncWaitsForAnInFlightRoomWriterBeforeAdvancingCursor() throws Exception {
+        long prior = savedMessages.getLast().getId();
+        CountDownLatch inserted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Long> writer = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
+                chatRoomRepository.findByIdForUpdate(chatRoom.getId()).orElseThrow();
+                ChatMessage message = chatMessageRepository.saveAndFlush(
+                        ChatMessage.createText(chatRoom.getId(), secondUser.getId(), "커밋 대기"));
+                inserted.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+                return message.getId();
+            }));
+            assertThat(inserted.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<com.giut.server.chat.dto.response.ChatSyncResponse> sync = executor.submit(
+                    () -> chatService.syncMessages(firstUser.getId(), chatRoom.getId(), prior, 30));
+            assertThatThrownBy(() -> sync.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+            long committedId = writer.get(5, TimeUnit.SECONDS);
+            var result = sync.get(5, TimeUnit.SECONDS);
+            assertThat(result.syncCursor()).isEqualTo(committedId);
+            assertThat(result.messages()).extracting(message -> message.messageId()).containsExactly(committedId);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void messageSendWaitsForRoomLockBeforeGeneratingItsId() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
+                chatRoomRepository.findByIdForUpdate(chatRoom.getId()).orElseThrow();
+                locked.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+                return null;
+            }));
+            assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<com.giut.server.chat.dto.response.ChatMessageResponse> sender = executor.submit(
+                    () -> chatService.sendMessage(firstUser.getId(), chatRoom.getId(),
+                            new SendChatMessageRequest(java.util.UUID.randomUUID().toString(), "새 메시지")));
+            assertThatThrownBy(() -> sender.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+            holder.get(5, TimeUnit.SECONDS);
+            var message = sender.get(5, TimeUnit.SECONDS);
+            var sync = chatService.syncMessages(secondUser.getId(), chatRoom.getId(), savedMessages.getLast().getId(), 30);
+            assertThat(sync.messages()).extracting(item -> item.messageId()).containsExactly(message.messageId());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
