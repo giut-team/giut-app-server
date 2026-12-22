@@ -37,8 +37,7 @@ public record UpsertCompetitionRequest(
         @Schema(description = "모집 시작 일시", example = "2026-09-15T00:00:00Z")
         Instant applicationStartAt,
 
-        @Schema(description = "모집 마감 일시", example = "2026-10-15T14:59:59Z")
-        @NotNull(message = "모집 마감 일시는 필수입니다.")
+        @Schema(description = "모집 마감 일시(선택). 생략하거나 null이면 마감일 없는 공모전으로 저장합니다.", example = "2026-10-15T14:59:59Z")
         Instant applicationEndAt,
 
         @Schema(description = "게시 상태", example = "PUBLISHED")

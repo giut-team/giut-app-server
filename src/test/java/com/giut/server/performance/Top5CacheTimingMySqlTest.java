@@ -60,7 +60,7 @@ class Top5CacheTimingMySqlTest {
             FROM competitions competition
             LEFT JOIN competition_scraps scrap ON scrap.competition_id = competition.id
             WHERE competition.publication_status = ?
-              AND competition.application_end_at > ?
+              AND competition.deadline_sort_at > ?
             GROUP BY competition.id
             ORDER BY (0.3 * LOG(1 + competition.view_count)
                      + 0.7 * LOG(1 + COUNT(scrap.id))) DESC,
@@ -147,6 +147,7 @@ class Top5CacheTimingMySqlTest {
         List<String> columns = jdbc.queryForList("""
                 SELECT column_name FROM information_schema.columns
                 WHERE table_schema = DATABASE() AND table_name = 'competitions' AND column_name <> 'id'
+                  AND generation_expression = ''
                 ORDER BY ordinal_position
                 """, String.class);
         String copiedValues = columns.stream().map(column -> switch (column) {

@@ -31,7 +31,7 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long>,
             FROM competitions competition
             LEFT JOIN competition_scraps scrap ON scrap.competition_id = competition.id
             WHERE competition.publication_status = :publicationStatus
-              AND competition.application_end_at > :now
+              AND competition.deadline_sort_at > :now
             GROUP BY competition.id
             ORDER BY (0.3 * LOG(1 + competition.view_count)
                      + 0.7 * LOG(1 + COUNT(scrap.id))) DESC,
@@ -42,7 +42,7 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long>,
             """, nativeQuery = true)
     List<Competition> findTop10ByPopularity(@Param("publicationStatus") String publicationStatus, @Param("now") Instant now);
 
-    @Query("select c.id from Competition c where c.id in :ids and c.publicationStatus = :status and c.applicationEndAt > :now")
+    @Query("select c.id from Competition c where c.id in :ids and c.publicationStatus = :status and c.deadlineSortAt > :now")
     List<Long> findPublishedIds(@Param("ids") List<Long> ids,
                                 @Param("status") Competition.PublicationStatus status, @Param("now") Instant now);
 

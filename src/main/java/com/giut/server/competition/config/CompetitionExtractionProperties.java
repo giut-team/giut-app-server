@@ -8,6 +8,7 @@ import java.time.Duration;
 /**
  * 회원 URL 추출 작업자 설정. 기본값은 단일 서버·소규모 요청을 가정한 보수적인 값이며 실제 부하를 측정한 값이 아니다.
  * 근거와 대가는 docs/competition-extraction-jobs.md에 정리한다.
+ * 회원 제출 API는 이 record 밖의 {@code submission-enabled=true}일 때만 열린다({@code CompetitionSubmissionController}).
  *
  * @param workerEnabled            false면 이 서버는 접수·조회만 하고 작업을 실행하지 않는다.
  * @param concurrency              동시에 실행할 AI 호출 수(전용 스레드 수). 이보다 많이 선점하지 않는다.

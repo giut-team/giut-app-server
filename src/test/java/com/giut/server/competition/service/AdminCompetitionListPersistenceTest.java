@@ -238,24 +238,21 @@ class AdminCompetitionListPersistenceTest {
     }
 
     @Test
-    void creationAndUpdateRequireDeadlineWithoutChangingStoredDataOnFailure() throws Exception {
+    void creationAndUpdateAcceptMissingDeadline() throws Exception {
         String valid = creationBody("DRAFT", "null");
         String missing = valid.replace("\"applicationEndAt\":\"2099-01-01T00:00:00Z\",", "");
         String nullDeadline = valid.replace("\"applicationEndAt\":\"2099-01-01T00:00:00Z\"", "\"applicationEndAt\":null");
-        for (String invalid : List.of(missing, nullDeadline)) {
-            mvc.perform(as(admin, post(PATH)).contentType(MediaType.APPLICATION_JSON).content(invalid))
-                    .andExpect(status().isBadRequest());
-        }
-        assertThat(competitions.count()).isZero();
-        mvc.perform(as(admin, post(PATH)).contentType(MediaType.APPLICATION_JSON).content(valid))
-                .andExpect(status().isCreated());
-        Competition saved = competitions.findAll().getFirst();
-        for (String invalid : List.of(missing, nullDeadline)) {
-            mvc.perform(as(admin, put(PATH + "/" + saved.getId())).contentType(MediaType.APPLICATION_JSON).content(invalid))
-                    .andExpect(status().isBadRequest());
-        }
-        assertThat(competitions.findById(saved.getId()).orElseThrow().getApplicationEndAt())
+        mvc.perform(as(admin, post(PATH)).contentType(MediaType.APPLICATION_JSON).content(missing))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.applicationEndAt").value(nullValue()));
+        Long id = competitions.findAll().getFirst().getId();
+
+        mvc.perform(as(admin, put(PATH + "/" + id)).contentType(MediaType.APPLICATION_JSON).content(valid))
+                .andExpect(status().isOk());
+        assertThat(competitions.findById(id).orElseThrow().getApplicationEndAt())
                 .isEqualTo(Instant.parse("2099-01-01T00:00:00Z"));
+        mvc.perform(as(admin, put(PATH + "/" + id)).contentType(MediaType.APPLICATION_JSON).content(nullDeadline))
+                .andExpect(status().isOk());
+        assertThat(competitions.findById(id).orElseThrow().getApplicationEndAt()).isNull();
     }
 
     @Test
@@ -532,9 +529,9 @@ class AdminCompetitionListPersistenceTest {
                 .andExpect(jsonPath("$.competitions[2].registrationSource").value("AI"))
                 .andExpect(jsonPath("$.competitions[3].id").value(byAdmin.id()))
                 .andExpect(jsonPath("$.competitions[3].registrationSource").value("ADMIN"));
-        // AI 등록은 승인 전이라 공개 목록에 없다(관리자 즉시 공개 건만 보인다. 레거시는 마감일이 없어 숨김).
+        // AI 등록은 승인 전이라 공개 목록에 없다(관리자 즉시 공개 건과 마감일 없는 레거시 공개 건만 보인다).
         mvc.perform(as(verified, get("/api/competitions"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.totalElements").value(2));
     }
 
     @Test

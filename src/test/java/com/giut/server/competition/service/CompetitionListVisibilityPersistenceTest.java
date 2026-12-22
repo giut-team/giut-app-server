@@ -51,6 +51,7 @@ class CompetitionListVisibilityPersistenceTest {
     @Autowired private CompetitionService competitionService;
     @Autowired private CompetitionScrapRepository scraps;
     @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private MockMvc mvc;
     private User admin;
     private User verified;
@@ -361,13 +362,13 @@ class CompetitionListVisibilityPersistenceTest {
         Competition noDeadline = save("없음", "주최", Competition.Category.ETC, Competition.PublicationStatus.PUBLISHED,
                 null, null);
         assertThat(competitions.findPublishedIds(List.of(before.getId(), at.getId(), after.getId(), noDeadline.getId()),
-                Competition.PublicationStatus.PUBLISHED, now)).containsExactly(after.getId());
+                Competition.PublicationStatus.PUBLISHED, now)).containsExactlyInAnyOrder(after.getId(), noDeadline.getId());
         assertThat(competitions.findTop10ByPopularity(Competition.PublicationStatus.PUBLISHED.name(), now))
-                .extracting(Competition::getId).containsExactly(after.getId());
+                .extracting(Competition::getId).containsExactly(noDeadline.getId(), after.getId());
     }
 
     @Test
-    void hidesExpiredAndMissingDeadlinesFromListsButKeepsPublishedDetails() throws Exception {
+    void hidesExpiredDeadlinesFromListsButKeepsPublishedDetails() throws Exception {
         Instant now = Instant.now();
         Competition active = save("진행", "주최", Competition.Category.WEB_MOBILE_IT,
                 Competition.PublicationStatus.PUBLISHED, now.minusSeconds(3600), now.plusSeconds(7200));
@@ -377,20 +378,23 @@ class CompetitionListVisibilityPersistenceTest {
                 Competition.PublicationStatus.PUBLISHED, now.minusSeconds(7200), null);
         top5Cache.refresh();
         mvc.perform(as(verified, get("/api/competitions"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.competitions[0].id").value(active.getId()));
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.competitions[0].id").value(missing.getId()))
+                .andExpect(jsonPath("$.competitions[1].id").value(active.getId()));
         mvc.perform(as(verified, get("/api/competitions").param("status", "CLOSED")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(as(verified, get("/api/competitions/top5"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(active.getId()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(missing.getId()))
+                .andExpect(jsonPath("$[1].id").value(active.getId()));
         mvc.perform(as(verified, get("/api/competitions/" + expired.getId())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.recruitmentStatus").value("CLOSED"));
         mvc.perform(as(verified, get("/api/competitions/" + missing.getId()))).andExpect(status().isOk());
 
         org.springframework.test.util.ReflectionTestUtils.setField(active, "applicationEndAt", now.minusSeconds(1));
         competitions.saveAndFlush(active);
-        mvc.perform(as(verified, get("/api/competitions/top5")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(as(verified, get("/api/competitions/top5"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(missing.getId()));
     }
 
     @Test
@@ -569,6 +573,63 @@ class CompetitionListVisibilityPersistenceTest {
         Competition reloaded = competitions.findById(target.getId()).orElseThrow();
         assertThat(reloaded.getPrizeInfo()).isEqualTo("상금 수정");
         assertThat(reloaded.getScrapCount()).isEqualTo(1);
+    }
+
+    @Test
+    void publishedCompetitionWithoutDeadlineIsListedAsOpenAndNeverClosed() throws Exception {
+        Instant now = Instant.now();
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, now.minusSeconds(3600), null);
+        save("지난 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, now.minusSeconds(7200), now.minusSeconds(3600));
+
+        for (String status : List.of("", "OPEN")) {
+            mvc.perform(as(verified, get("/api/competitions").param("status", status)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.competitions[0].id").value(noDeadline.getId()))
+                    .andExpect(jsonPath("$.competitions[0].recruitmentStatus").value("OPEN"));
+        }
+        mvc.perform(as(verified, get("/api/competitions").param("status", "CLOSED")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void deadlineSortListsDatedThenPermanentThenMissingDeadlines() throws Exception {
+        Instant now = Instant.now();
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, null);
+        Competition permanent = save("상시 모집", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, Instant.parse("9999-12-31T14:59:59Z"));
+        Competition later = save("나중 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(7200));
+        Competition sooner = save("먼저 마감", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(3600));
+
+        for (String category : List.of("", "ETC")) {
+            mvc.perform(as(verified, get("/api/competitions").param("sort", "DEADLINE").param("category", category)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.competitions[0].id").value(sooner.getId()))
+                    .andExpect(jsonPath("$.competitions[1].id").value(later.getId()))
+                    .andExpect(jsonPath("$.competitions[2].id").value(permanent.getId()))
+                    .andExpect(jsonPath("$.competitions[3].id").value(noDeadline.getId()));
+        }
+    }
+
+    @Test
+    void deadlineSortColumnKeepsDeadlinesAndPutsMissingDeadlineAfterPermanentRecruitment() {
+        Instant now = Instant.now();
+        Competition dated = save("마감 있음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(3600));
+        Competition permanent = save("상시 모집", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, Instant.parse("9999-12-31T14:59:59Z"));
+        Competition noDeadline = save("마감 없음", "주최", Competition.Category.ETC,
+                Competition.PublicationStatus.PUBLISHED, null, null);
+
+        assertThat(jdbc.queryForList("select id from competitions order by deadline_sort_at, id desc", Long.class))
+                .containsExactly(dated.getId(), permanent.getId(), noDeadline.getId());
+        assertThat(jdbc.queryForObject(
+                "select count(*) from competitions where deadline_sort_at = application_end_at", Long.class))
+                .isEqualTo(2);
     }
 
     private Competition competition(Competition.PublicationStatus state) {

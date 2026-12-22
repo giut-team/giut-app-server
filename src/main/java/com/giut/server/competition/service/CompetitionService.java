@@ -76,8 +76,7 @@ public class CompetitionService {
     @Transactional(Transactional.TxType.SUPPORTS)
     public PublicCompetitionListResponse getCompetitions(CompetitionSearchRequest request) {
         Instant now = Instant.now();
-        Specification<Competition> specification = publishedCompetition().and(
-                (root, query, builder) -> builder.greaterThan(root.get("applicationEndAt"), now));
+        Specification<Competition> specification = publishedCompetition().and(deadlineNotPassed(now));
 
         if (request.normalizedKeyword() != null) {
             specification = specification.and(keywordContains(request.normalizedKeyword()));
@@ -532,6 +531,11 @@ public class CompetitionService {
         );
     }
 
+    /** 마감이 지나지 않았거나 마감일이 없다. deadlineSortAt은 마감일이 없으면 가장 늦은 시각이다. */
+    private Specification<Competition> deadlineNotPassed(Instant now) {
+        return (root, query, criteriaBuilder) -> criteriaBuilder.greaterThan(root.get("deadlineSortAt"), now);
+    }
+
     private Specification<Competition> keywordContains(String keyword) {
         // LOWER() 적용 + 선행 와일드카드(%...)라 인덱스를 못 타는 전체 테이블 스캔이다.
         // 데이터가 늘수록 느려짐이 측정으로 확인된 지점(실측: 5만건 28ms → 20만건 101ms).
@@ -570,15 +574,9 @@ public class CompetitionService {
                             criteriaBuilder.isNull(root.get("applicationStartAt")),
                             criteriaBuilder.lessThanOrEqualTo(root.get("applicationStartAt"), now)
                     ),
-                    criteriaBuilder.or(
-                            criteriaBuilder.isNull(root.get("applicationEndAt")),
-                            criteriaBuilder.greaterThan(root.get("applicationEndAt"), now)
-                    )
+                    deadlineNotPassed(now).toPredicate(root, query, criteriaBuilder)
             );
-            case CLOSED -> criteriaBuilder.and(
-                    criteriaBuilder.isNotNull(root.get("applicationEndAt")),
-                    criteriaBuilder.lessThanOrEqualTo(root.get("applicationEndAt"), now)
-            );
+            case CLOSED -> criteriaBuilder.lessThanOrEqualTo(root.get("deadlineSortAt"), now);
         };
     }
 
@@ -653,9 +651,6 @@ public class CompetitionService {
     }
 
     private void validateRequest(UpsertCompetitionRequest request) {
-        if (request.applicationEndAt() == null) {
-            throw new IllegalArgumentException("모집 마감 일시는 필수입니다.");
-        }
         if (request.applicationStartAt() != null
                 && request.applicationEndAt() != null
                 && !request.applicationEndAt().isAfter(request.applicationStartAt())) {

@@ -28,9 +28,10 @@ public record AiCompetitionRequest(
         @Schema(description = "모집 시작일. null 또는 생략 가능. 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 자정으로 저장)", example = "2026-11-10", nullable = true)
         @JsonDeserialize(using = AiFlexibleInstantDeserializer.Start.class)
         Instant applicationStartAt,
-        @Schema(description = "모집 마감일. 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 23:59:59로 저장)", example = "2026-12-10")
+        @Schema(description = "모집 마감일(선택). 전체 ISO-8601 일시 또는 날짜만(yyyy-MM-dd, Asia/Seoul 23:59:59로 저장). "
+                + "생략하거나 null이면 마감일 없는 공모전으로 저장합니다.", example = "2026-12-10")
         @JsonDeserialize(using = AiFlexibleInstantDeserializer.End.class)
-        @NotNull Instant applicationEndAt,
+        Instant applicationEndAt,
         @Schema(description = "공모전 URL 목록. primary를 생략하면 첫 번째 URL을 대표로 지정합니다.")
         @NotEmpty @Size(max = 10, message = "공모전 URL은 최대 10개까지 등록할 수 있습니다.") List<@NotNull @Valid CompetitionUrlRequest> urls,
         @Schema(description = "AI 코드 사용: CONTEST=공모전, COMPETITION=경진대회. INVALID_ACTIVITY는 부적합 활동으로 등록되지 않으며 INTERNSHIP은 미지원입니다.", example = "HACKATHON")

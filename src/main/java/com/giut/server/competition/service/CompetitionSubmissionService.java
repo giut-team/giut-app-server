@@ -246,6 +246,10 @@ public class CompetitionSubmissionService {
             issues.put("urls", issue("urls", "INVALID_VALUE",
                     "공모전 URL은 원본 링크를 포함해 최대 " + CreateCompetitionRequest.MAX_URLS + "개까지 등록할 수 있습니다."));
         }
+        // 관리자·AI 등록과 달리 회원 제출은 마감일이 필수다(DTO에는 제약이 없다).
+        if (form.applicationEndAt() == null) {
+            issues.put("applicationEndAt", issue("applicationEndAt", "MISSING_DEADLINE", "모집 마감 일시는 필수입니다."));
+        }
         validator.validate(form.toRegistrationRequest()).stream()
                 .filter(violation -> !isUrlCountViolation(violation))
                 .sorted(Comparator.comparing(violation -> violation.getPropertyPath().toString()))
@@ -293,8 +297,7 @@ public class CompetitionSubmissionService {
         String field = path.startsWith("urls") ? "urls" : path;
         boolean missing = violation.getInvalidValue() == null
                 || violation.getInvalidValue() instanceof String text && text.isBlank();
-        String reason = missing && field.equals("applicationEndAt") ? "MISSING_DEADLINE"
-                : missing ? "REQUIRED" : "INVALID_VALUE";
+        String reason = missing ? "REQUIRED" : "INVALID_VALUE";
         issues.putIfAbsent(field, issue(field, reason, violation.getMessage()));
     }
 
