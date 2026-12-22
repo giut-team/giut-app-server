@@ -8,9 +8,11 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIfEnvironmentVariable(named = "GIUT_MIGRATION_MYSQL_TEST", matches = "true")
 class SchemaMigrationMySqlTest {
@@ -77,6 +79,36 @@ class SchemaMigrationMySqlTest {
                       AND INDEX_NAME IN ('idx_competitions_status_deadline_sort_id',
                                          'idx_competitions_status_category_deadline_sort_id')
                     """)).isEqualTo("2");
+        });
+    }
+
+    @Test
+    void v41KeepsOneAppleTokenPerClientAndBlocksDeletingItsUser() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(255) NOT NULL)");
+            execute(connection, "INSERT INTO users VALUES (1, 'first@example.invalid'), (2, 'second@example.invalid')");
+
+            applyMigration(connection, "V41__create_apple_refresh_tokens.sql");
+
+            assertThat(read(connection, "SELECT COUNT(*) FROM apple_refresh_tokens")).isEqualTo("0");
+            assertThat(read(connection, "SELECT GROUP_CONCAT(id, ':', email ORDER BY id) FROM users"))
+                    .isEqualTo("1:first@example.invalid,2:second@example.invalid");
+            String insertWebToken = """
+                    INSERT INTO apple_refresh_tokens (user_id, client_id, encrypted_token, created_at, updated_at)
+                    VALUES (1, 'web', 'encrypted', NOW(6), NOW(6))
+                    """;
+            execute(connection, insertWebToken);
+            execute(connection, insertWebToken.replace("'web'", "'app'"));
+            assertThatThrownBy(() -> execute(connection, insertWebToken))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("uk_apple_refresh_tokens_user_client");
+            assertThatThrownBy(() -> execute(connection, "DELETE FROM users WHERE id = 1"))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("fk_apple_refresh_tokens_user");
+            assertThat(read(connection, "SELECT COUNT(*) FROM users WHERE id = 1")).isEqualTo("1");
+            assertThat(read(connection, """
+                    SELECT GROUP_CONCAT(client_id ORDER BY client_id) FROM apple_refresh_tokens WHERE user_id = 1
+                    """)).isEqualTo("app,web");
         });
     }
 
