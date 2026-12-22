@@ -34,4 +34,9 @@ public class AppleRefreshToken extends BaseTimeEntity {
         token.encryptedToken = encryptedToken;
         return token;
     }
+
+    /** 다시 로그인하면 새로 받은 토큰으로 바꾼다. */
+    public void replace(String encryptedToken) {
+        this.encryptedToken = encryptedToken;
+    }
 }

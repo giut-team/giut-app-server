@@ -1,7 +1,9 @@
 package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.exception.AuthenticationFailedException;
+import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.user.entity.User;
@@ -17,9 +19,12 @@ class AppleAccountService {
 
     private final UserRepository userRepository;
     private final JwtProvider jwtProvider;
+    private final AppleRefreshTokenRepository appleRefreshTokenRepository;
+    private final AppleTokenEncryptor appleTokenEncryptor;
 
+    /** @param refreshToken Apple이 주지 않았으면 null. 이미 저장한 토큰은 그대로 둔다. */
     @Transactional
-    LoginResponse login(String appleUserId, String email, String fullName) {
+    LoginResponse login(String appleUserId, String email, String fullName, String clientId, String refreshToken) {
         User user = userRepository.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, appleUserId)
                 .orElseGet(() -> {
                     if (email == null || email.isBlank()) {
@@ -31,6 +36,9 @@ class AppleAccountService {
         if (user.getStatus() != User.Status.ACTIVE) {
             throw new AuthenticationFailedException("로그인할 수 없는 사용자 상태입니다.");
         }
+        if (refreshToken != null) {
+            saveRefreshToken(user, clientId, refreshToken);
+        }
 
         return new LoginResponse(
                 user.getId(),
@@ -41,6 +49,13 @@ class AppleAccountService {
                 jwtProvider.generateRefreshToken(user),
                 "Bearer"
         );
+    }
+
+    private void saveRefreshToken(User user, String clientId, String refreshToken) {
+        String encryptedToken = appleTokenEncryptor.encrypt(refreshToken);
+        appleRefreshTokenRepository.findByUser_IdAndClientId(user.getId(), clientId).ifPresentOrElse(
+                saved -> saved.replace(encryptedToken),
+                () -> appleRefreshTokenRepository.save(AppleRefreshToken.create(user, clientId, encryptedToken)));
     }
 
     private User createAppleUser(String appleUserId, String email, String fullName) {

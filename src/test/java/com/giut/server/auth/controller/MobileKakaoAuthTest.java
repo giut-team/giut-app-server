@@ -57,6 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "KAKAO_APP_ID=1234", "app.oauth.success-redirect-uri=https://web.example.com/",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
+        // Apple 토큰 암호화 키가 없어도 카카오 로그인은 된다.
+        "apple.token-encryption-key=",
         "DISCORD_PROFILE_REPORT_ENABLED=false",
         "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
 })
