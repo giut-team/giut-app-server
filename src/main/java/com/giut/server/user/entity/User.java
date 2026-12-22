@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
 
+    public static final int MAX_NICKNAME_LENGTH = 50;
+
     public enum Role {
         STUDENT,
         ADMIN
@@ -41,7 +43,7 @@ public class User {
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
-    @Column(nullable = false, length = 50)
+    @Column(nullable = false, length = MAX_NICKNAME_LENGTH)
     private String nickname;
 
     @Enumerated(EnumType.STRING)
