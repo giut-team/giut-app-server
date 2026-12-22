@@ -118,7 +118,7 @@ class CompetitionServiceTeamTest {
                 .thenReturn(List.of(count));
 
         var response = competitionService.getCompetitions(
-                new CompetitionSearchRequest(null, null, null, null, null)
+                1L, new CompetitionSearchRequest(null, null, null, null, null)
         );
 
         assertThat(response.competitions()).hasSize(1);

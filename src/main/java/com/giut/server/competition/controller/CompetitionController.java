@@ -61,9 +61,10 @@ public class CompetitionController {
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
     public ResponseEntity<PublicCompetitionListResponse> getCompetitions(
-            @Valid @ParameterObject @ModelAttribute CompetitionSearchRequest request
+            @Valid @ParameterObject @ModelAttribute CompetitionSearchRequest request,
+            org.springframework.security.core.Authentication authentication
     ) {
-        return ResponseEntity.ok(competitionService.getCompetitions(request));
+        return ResponseEntity.ok(competitionService.getCompetitions(Long.valueOf(authentication.getName()), request));
     }
 
     @GetMapping("/top5")
@@ -88,8 +89,10 @@ public class CompetitionController {
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
     public ResponseEntity<PublicCompetitionListResponse> getClosingSoonCompetitions(
-            @Valid @ParameterObject @ModelAttribute CompetitionPageRequest request) {
-        return ResponseEntity.ok(competitionService.getClosingSoonCompetitions(request));
+            @Valid @ParameterObject @ModelAttribute CompetitionPageRequest request,
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(competitionService.getClosingSoonCompetitions(
+                Long.valueOf(authentication.getName()), request));
     }
 
     @GetMapping("/{competitionId}")

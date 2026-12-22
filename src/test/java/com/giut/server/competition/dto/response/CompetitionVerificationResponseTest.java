@@ -27,7 +27,7 @@ class CompetitionVerificationResponseTest {
                 "주최", "대학생", "소개", Instant.parse("2026-10-26T00:00:00Z"),
                 Instant.parse("2026-11-25T00:00:00Z"), publication, verification, null);
 
-        var list = PublicCompetitionResponse.from(competition, CompetitionRecruitmentStatus.OPEN, null, 0, 0);
+        var list = PublicCompetitionResponse.from(competition, CompetitionRecruitmentStatus.OPEN, null, 0, false, 0);
         var detail = PublicCompetitionDetailResponse.from(competition, CompetitionRecruitmentStatus.OPEN,
                 0, false, List.of(), 0, 0, List.of());
 

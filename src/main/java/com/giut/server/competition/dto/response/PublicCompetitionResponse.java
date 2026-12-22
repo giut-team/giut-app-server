@@ -22,6 +22,7 @@ public record PublicCompetitionResponse(
         String recruitmentStatusName,
         long viewCount,
         long scrapCount,
+        boolean scrapped,
         @Schema(description = "RECRUITING 상태의 팀 수. 공모전 마감일과 무관하게 팀 상태만 확인합니다.", example = "2")
         long teamCount,
         String primaryUrl,
@@ -34,6 +35,7 @@ public record PublicCompetitionResponse(
             CompetitionRecruitmentStatus recruitmentStatus,
             String primaryUrl,
             long scrapCount,
+            boolean scrapped,
             long teamCount
     ) {
         return new PublicCompetitionResponse(
@@ -53,6 +55,7 @@ public record PublicCompetitionResponse(
                 recruitmentStatus.getDisplayName(),
                 competition.getViewCount(),
                 scrapCount,
+                scrapped,
                 teamCount,
                 primaryUrl,
                 competition.isVerified()

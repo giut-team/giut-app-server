@@ -78,7 +78,7 @@ public class CompetitionService {
     private final CompetitionListCountCache competitionListCountCache;
 
     @Transactional(Transactional.TxType.SUPPORTS)
-    public PublicCompetitionListResponse getCompetitions(CompetitionSearchRequest request) {
+    public PublicCompetitionListResponse getCompetitions(Long userId, CompetitionSearchRequest request) {
         Instant now = Instant.now();
         Specification<Competition> specification = publishedCompetition().and(deadlineNotPassed(now));
 
@@ -108,7 +108,8 @@ public class CompetitionService {
                 () -> competitionRepository.count(listSpecification));
         Page<Competition> competitionPage = new PageImpl<>(
                 slice.getContent(), pageable, totalElements(slice, pageable, totalCounter));
-        List<PublicCompetitionResponse> responses = toPublicResponses(slice.getContent(), now);
+        List<PublicCompetitionResponse> responses = toPublicResponses(
+                slice.getContent(), now, findScrappedIds(userId, slice.getContent()));
 
         return new PublicCompetitionListResponse(
                 responses,
@@ -140,11 +141,11 @@ public class CompetitionService {
         Instant now = Instant.now();
         List<Competition> competitions = competitionRepository
                 .findTop10ByPopularity(Competition.PublicationStatus.PUBLISHED.name(), now);
-        return toPublicResponses(competitions, now);
+        return toPublicResponses(competitions, now, Set.of());
     }
 
     @Transactional(Transactional.TxType.SUPPORTS)
-    public PublicCompetitionListResponse getClosingSoonCompetitions(CompetitionPageRequest request) {
+    public PublicCompetitionListResponse getClosingSoonCompetitions(Long userId, CompetitionPageRequest request) {
         Instant now = Instant.now();
         Instant deadline = now.plus(7, ChronoUnit.DAYS);
         Specification<Competition> specification = publishedCompetition().and((root, query, criteriaBuilder) ->
@@ -168,7 +169,8 @@ public class CompetitionService {
                 PageRequest.of(request.pageOrDefault(), request.sizeOrDefault(),
                         Sort.by(Sort.Direction.ASC, "applicationEndAt").and(Sort.by(Sort.Direction.DESC, "id")))
         );
-        return new PublicCompetitionListResponse(toPublicResponses(competitions.getContent(), now),
+        return new PublicCompetitionListResponse(
+                toPublicResponses(competitions.getContent(), now, findScrappedIds(userId, competitions.getContent())),
                 competitions.getNumber(), competitions.getSize(), competitions.getTotalElements(),
                 competitions.getTotalPages(), competitions.hasNext());
     }
@@ -624,7 +626,8 @@ public class CompetitionService {
         return primaryUrlByCompetitionId;
     }
 
-    private List<PublicCompetitionResponse> toPublicResponses(List<Competition> competitions, Instant now) {
+    private List<PublicCompetitionResponse> toPublicResponses(
+            List<Competition> competitions, Instant now, Set<Long> scrappedIds) {
         Map<Long, String> primaryUrlByCompetitionId = findPrimaryUrls(competitions);
         Map<Long, Long> scrapCountByCompetitionId = findScrapCounts(competitions);
         Map<Long, Long> teamCountByCompetitionId = findTeamCounts(competitions);
@@ -634,9 +637,18 @@ public class CompetitionService {
                         recruitmentStatusOf(competition, now),
                         primaryUrlByCompetitionId.get(competition.getId()),
                         scrapCountByCompetitionId.getOrDefault(competition.getId(), 0L),
+                        scrappedIds.contains(competition.getId()),
                         teamCountByCompetitionId.getOrDefault(competition.getId(), 0L)
                 ))
                 .toList();
+    }
+
+    private Set<Long> findScrappedIds(Long userId, List<Competition> competitions) {
+        if (competitions.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(competitionScrapRepository.findScrappedCompetitionIds(
+                userId, competitions.stream().map(Competition::getId).toList()));
     }
 
     private Map<Long, Long> findScrapCounts(List<Competition> competitions) {

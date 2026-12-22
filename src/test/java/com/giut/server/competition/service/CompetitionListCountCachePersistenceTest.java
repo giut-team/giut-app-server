@@ -87,14 +87,14 @@ class CompetitionListCountCachePersistenceTest {
 
     /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
     private long periodTotal(String from, String to) {
-        return competitionService.getCompetitions(new CompetitionSearchRequest(0, 2, null, Competition.Category.ETC,
+        return competitionService.getCompetitions(1L, new CompetitionSearchRequest(0, 2, null, Competition.Category.ETC,
                 null, null, null, from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to)))
                 .totalElements();
     }
 
     private PublicCompetitionListResponse list(int page, String keyword, Competition.Category category) {
         return competitionService.getCompetitions(
-                new CompetitionSearchRequest(page, 2, keyword, category, null));
+                1L, new CompetitionSearchRequest(page, 2, keyword, category, null));
     }
 
     private static void assertPage(PublicCompetitionListResponse response, long totalElements, int totalPages,
