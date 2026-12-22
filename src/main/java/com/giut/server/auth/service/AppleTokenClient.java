@@ -24,6 +24,7 @@ import java.time.Duration;
 public class AppleTokenClient {
 
     private static final String APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token";
+    private static final String APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke";
     private static final Duration APPLE_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final WebClient webClient;
@@ -41,11 +42,7 @@ public class AppleTokenClient {
         }
 
         try {
-            String responseBody = webClient.post()
-                    .uri(APPLE_TOKEN_URL)
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(BodyInserters.fromFormData(form))
-                    .retrieve()
+            String responseBody = post(APPLE_TOKEN_URL, form)
                     .bodyToMono(String.class)
                     .block(APPLE_REQUEST_TIMEOUT);
 
@@ -80,6 +77,38 @@ public class AppleTokenClient {
         } catch (Exception e) {
             throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
         }
+    }
+
+    /**
+     * 회원의 Apple 계정과 기웃의 연결을 끊는다. 이미 무효가 된 토큰이어도 Apple은 성공으로 응답한다.
+     *
+     * @param clientId 토큰을 발급받을 때 쓴 값이어야 한다.
+     */
+    public void revokeRefreshToken(String refreshToken, String clientId) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("client_id", clientId);
+        form.add("client_secret", appleClientSecretProvider.createClientSecret(clientId));
+        form.add("token", refreshToken);
+        form.add("token_type_hint", "refresh_token");
+
+        try {
+            post(APPLE_REVOKE_URL, form).toBodilessEntity().block(APPLE_REQUEST_TIMEOUT);
+        } catch (WebClientResponseException e) {
+            log.warn("Apple token revocation failed. status={}, error={}, description={}",
+                    e.getStatusCode().value(), errorField(e, "error"), errorField(e, "error_description"));
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 폐기에 실패했습니다.");
+        } catch (RuntimeException e) {
+            log.warn("Apple token revocation failed. reason={}", e.getMessage());
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 폐기에 실패했습니다.");
+        }
+    }
+
+    private WebClient.ResponseSpec post(String url, MultiValueMap<String, String> form) {
+        return webClient.post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(BodyInserters.fromFormData(form))
+                .retrieve();
     }
 
     /** 오류 본문의 값. 본문이 JSON이 아니거나 값이 없으면 null */
