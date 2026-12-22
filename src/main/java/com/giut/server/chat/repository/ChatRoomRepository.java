@@ -15,6 +15,10 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
     @Query("select room from ChatRoom room where room.id = :roomId")
     Optional<ChatRoom> findByIdForUpdate(@Param("roomId") Long roomId);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select room from ChatRoom room where room.id = :roomId")
+    Optional<ChatRoom> findByIdForSync(@Param("roomId") Long roomId);
+
     Optional<ChatRoom> findByTeamIdAndType(Long teamId, ChatRoom.Type type);
 
     Optional<ChatRoom> findByPersonalChatKey(String personalChatKey);

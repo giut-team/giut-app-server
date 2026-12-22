@@ -325,6 +325,44 @@ class ChatMessageCursorPersistenceTest {
     }
 
     @Test
+    void syncRejectsNegativeCursorAndSkipsDeletedMessages() throws Exception {
+        long cursor = savedMessages.get(96).getId();
+        ChatMessage deleted = savedMessages.get(98);
+        deleted.delete();
+        chatMessageRepository.saveAndFlush(deleted);
+        var response = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), cursor, 1000);
+        assertThat(response.messages()).extracting(message -> message.messageId())
+                .containsExactly(savedMessages.get(97).getId(), savedMessages.getLast().getId());
+        assertThat(response.syncCursor()).isEqualTo(savedMessages.getLast().getId());
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity()).build();
+        mvc.perform(get("/api/chat-rooms/" + chatRoom.getId() + "/messages/sync")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(firstUser))
+                        .param("afterMessageId", "-1"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void syncRejectsClosedChatRoom() {
+        chatRoom.close();
+        chatRoomRepository.saveAndFlush(chatRoom);
+        assertThatThrownBy(() -> chatService.syncMessages(firstUser.getId(), chatRoom.getId(), 0L, 30))
+                .isInstanceOf(com.giut.server.global.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void syncAppliesMaximumPageSize() {
+        ChatMessage extra = chatMessageRepository.saveAndFlush(
+                ChatMessage.createText(chatRoom.getId(), secondUser.getId(), "101번째 메시지"));
+        var response = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), 0L, 1000);
+        assertThat(response.messages()).hasSize(100);
+        assertThat(response.hasNext()).isTrue();
+        assertThat(response.syncCursor()).isEqualTo(savedMessages.getLast().getId());
+        var next = chatService.syncMessages(firstUser.getId(), chatRoom.getId(), response.syncCursor(), 1000);
+        assertThat(next.messages()).extracting(message -> message.messageId()).containsExactly(extra.getId());
+        assertThat(next.hasNext()).isFalse();
+    }
+
+    @Test
     void syncWaitsForAnInFlightRoomWriterBeforeAdvancingCursor() throws Exception {
         long prior = savedMessages.getLast().getId();
         CountDownLatch inserted = new CountDownLatch(1);

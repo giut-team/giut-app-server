@@ -207,7 +207,7 @@ public class ChatService {
         chatBlockPolicy.requireRoomCanBeUsed(room, userId);
 
         // Lock before reading: writers hold the same room lock until their message is committed.
-        chatRoomRepository.findByIdForUpdate(chatRoomId)
+        chatRoomRepository.findByIdForSync(chatRoomId)
                 .filter(candidate -> candidate.getStatus() == ChatRoom.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
         Slice<ChatMessage> page = chatMessageRepository.findByChatRoomIdAndStatusAndIdGreaterThanOrderByIdAsc(

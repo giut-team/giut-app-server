@@ -20,6 +20,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.PessimisticLockException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -137,6 +142,8 @@ public class ChatController {
                     description = "채팅방을 찾을 수 없음",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Resource not Found : 채팅방을 찾을 수 없습니다.\",\"code\":404}"))
             ),
+            @ApiResponse(responseCode = "503",
+                    description = "잠금 경합으로 일시적으로 처리할 수 없음. 동일 clientMessageId로 재시도"),
             @ApiResponse(
                     responseCode = "409",
                     description = "동일한 clientMessageId를 다른 채팅방 또는 내용에 재사용함",
@@ -313,7 +320,20 @@ public class ChatController {
         );
     }
 
+    @ExceptionHandler({
+            PessimisticLockingFailureException.class,
+            LockTimeoutException.class,
+            PessimisticLockException.class
+    })
+    public ResponseEntity<ResultDto> handleChatLockFailure(Exception exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "1")
+                .body(ResultDto.builder().success(false)
+                        .message("채팅 요청이 잠시 지연되고 있습니다. 잠시 후 다시 시도해 주세요.")
+                        .code(503).build());
+    }
+
     @GetMapping("/{chatRoomId}/messages/sync")
+    @ApiResponse(responseCode = "503", description = "잠금 경합으로 일시적으로 처리할 수 없음. Retry-After를 참고해 재시도")
     @Operation(summary = "채팅 메시지 동기화",
             description = "서버 동기화 커서 이후의 활성 메시지를 오래된 순서로 조회합니다. "
                     + "처음에는 afterMessageId=0을 사용하고 이후 응답의 syncCursor를 사용합니다. "

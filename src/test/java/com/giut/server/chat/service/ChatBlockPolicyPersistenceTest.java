@@ -86,6 +86,8 @@ class ChatBlockPolicyPersistenceTest {
         assertBlocked(() -> chatService.getChatRoom(firstUser.getId(), chatRoomId));
         assertBlocked(() -> chatService.getMessages(secondUser.getId(), chatRoomId, null, null, 30));
         assertBlocked(() -> chatService.getMessages(secondUser.getId(), chatRoomId, null, 0L, 30));
+        assertBlocked(() -> chatService.syncMessages(secondUser.getId(), chatRoomId, 0L, 30));
+        assertBlocked(() -> chatService.syncMessages(firstUser.getId(), chatRoomId, 0L, 30));
         assertBlocked(() -> chatService.getUnreadMessageCount(firstUser.getId(), chatRoomId));
         assertBlocked(() -> chatService.markChatRoomAsRead(
                 secondUser.getId(), chatRoomId, existingMessage.getId()));
