@@ -272,10 +272,10 @@ class CompetitionExtractionJobMySqlTest {
 
     @Test
     void restartRecoveryRequeuesAbandonedRunAndExhaustedRunFails() {
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Long id = enqueue("https://example.com/restart", now);
         // 실행 중 서버가 죽었다고 가정: RUNNING만 남고 결과 저장은 오지 않는다.
-        store.claim(5, now);
+        assertThat(store.claim(5, now)).extracting(ClaimedJob::id).containsExactly(id);
         Instant t = now;
         for (int attempt = 1; attempt <= 3; attempt++) {
             t = t.plus(Duration.ofSeconds(181));
