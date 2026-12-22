@@ -1,5 +1,6 @@
 package com.giut.server.auth.service;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.exception.AppleApiException;
@@ -61,24 +62,28 @@ public class AppleTokenClient {
         } catch (AppleApiException e) {
             throw e;
         } catch (WebClientResponseException e) {
-            log.warn("Apple token exchange failed. status={}, response={}",
-                    e.getStatusCode().value(), e.getResponseBodyAsString());
-            if (isRejectedCode(e)) {
+            // Apple은 서버 설정 오류(invalid_client 등)에도 400을 주므로 본문의 error로 구분한다.
+            String error = errorField(e, "error");
+            String description = errorField(e, "error_description");
+            if ("invalid_grant".equals(error)) {
+                log.info("Apple authorization code rejected. description={}", description);
                 throw new AuthenticationFailedException("만료되었거나 유효하지 않은 Apple 인가 코드입니다.");
             }
+            log.warn("Apple token exchange failed. status={}, error={}, description={}",
+                    e.getStatusCode().value(), error, description);
             throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
         } catch (Exception e) {
             throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
         }
     }
 
-    /** Apple은 서버 설정 오류(invalid_client 등)에도 400을 주므로 본문의 error로 구분한다. */
-    private boolean isRejectedCode(WebClientResponseException e) {
+    /** 오류 본문의 값. 본문이 JSON이 아니거나 값이 없으면 null */
+    private String errorField(WebClientResponseException e, String name) {
         try {
-            JsonObject body = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject();
-            return body.has("error") && "invalid_grant".equals(body.get("error").getAsString());
+            JsonElement value = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject().get(name);
+            return value == null ? null : value.getAsString();
         } catch (RuntimeException parseFailure) {
-            return false;
+            return null;
         }
     }
 

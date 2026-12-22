@@ -91,6 +91,7 @@ public class AppleService {
         } catch (AuthenticationFailedException | ConflictException e) {
             throw e;
         } catch (IllegalArgumentException | ParseException e) {
+            log.info("Apple identity token rejected. reason={}", e.getMessage());
             throw new AuthenticationFailedException("유효하지 않은 Apple identity token입니다.");
         } catch (Exception e) {
             log.error("Apple login failed", e);
