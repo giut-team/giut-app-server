@@ -234,9 +234,20 @@ class AppleWebLoginTest {
         assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
     }
 
+    @Test
+    void authorizationCodeRejectedByAppleIsUnauthorized() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.count()).isZero();
+    }
+
     @ParameterizedTest(name = "{0} 응답 {1}, 본문 [{2}]")
     @CsvSource(delimiter = '|', value = {
-            "https://appleid.apple.com/auth/token | 400 | {\"error\":\"invalid_grant\"}",
+            "https://appleid.apple.com/auth/token | 400 | {\"error\":\"invalid_client\"}",
             "https://appleid.apple.com/auth/token | 503 | {\"error\":\"server_error\"}",
             "https://appleid.apple.com/auth/token | 200 | ''",
             "https://appleid.apple.com/auth/token | 200 | {}",

@@ -3,7 +3,9 @@ package com.giut.server.auth.service;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.exception.AppleApiException;
+import com.giut.server.auth.exception.AuthenticationFailedException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -11,9 +13,11 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.time.Duration;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AppleTokenClient {
@@ -53,8 +57,25 @@ public class AppleTokenClient {
             return new AppleTokenResponse(response.get("id_token").getAsString());
         } catch (AppleApiException e) {
             throw e;
+        } catch (WebClientResponseException e) {
+            log.warn("Apple token exchange failed. status={}, response={}",
+                    e.getStatusCode().value(), e.getResponseBodyAsString());
+            if (isRejectedCode(e)) {
+                throw new AuthenticationFailedException("만료되었거나 유효하지 않은 Apple 인가 코드입니다.");
+            }
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
         } catch (Exception e) {
             throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
+        }
+    }
+
+    /** Apple은 서버 설정 오류(invalid_client 등)에도 400을 주므로 본문의 error로 구분한다. */
+    private boolean isRejectedCode(WebClientResponseException e) {
+        try {
+            JsonObject body = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject();
+            return body.has("error") && "invalid_grant".equals(body.get("error").getAsString());
+        } catch (RuntimeException parseFailure) {
+            return false;
         }
     }
 

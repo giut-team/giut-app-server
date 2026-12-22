@@ -93,7 +93,7 @@ public class OAuthController {
     @ApiResponses({
             @ApiResponse(responseCode = "302", description = "로그인 성공 후 프론트 페이지로 이동"),
             @ApiResponse(responseCode = "400", description = "Apple callback 값 또는 OAuth state가 올바르지 않음"),
-            @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료된 Apple identity token"),
+            @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료된 Apple identity token 또는 인가 코드"),
             @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
             @ApiResponse(responseCode = "502", description = "Apple 토큰 교환 또는 공개키 조회 실패")
     })
