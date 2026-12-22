@@ -25,6 +25,7 @@ import java.util.List;
         indexes = {
                 @Index(name = "idx_team_applications_team_id", columnList = "team_id"),
                 @Index(name = "idx_team_applications_user_id", columnList = "user_id"),
+                @Index(name = "idx_team_applications_history", columnList = "user_id, type, applied_at, id"),
                 @Index(name = "idx_team_applications_team_status", columnList = "team_id, status")
         }
 )

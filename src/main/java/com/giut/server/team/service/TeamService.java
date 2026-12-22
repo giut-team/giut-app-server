@@ -24,6 +24,7 @@ import com.giut.server.team.dto.response.TeamMemberResponse;
 import com.giut.server.team.dto.response.TeamRecruitmentResponse;
 import com.giut.server.team.dto.response.TeamRecruitmentListResponse;
 import com.giut.server.team.dto.response.MyTeamApplicationListResponse;
+import com.giut.server.team.dto.response.MyTeamApplicationPageResponse;
 import com.giut.server.team.dto.response.MyTeamListResponse;
 import com.giut.server.team.dto.response.MyTeamResponse;
 import com.giut.server.team.dto.response.TeamPageResponse;
@@ -532,8 +533,31 @@ public class TeamService {
     private MyTeamApplicationListResponse getMyApplicationHistory(Long userId, TeamApplication.Type type) {
         List<TeamApplication> applications =
                 teamApplicationRepository.findAllByUserIdAndTypeOrderByAppliedAtDesc(userId, type);
+        return new MyTeamApplicationListResponse(toMyApplicationResponses(applications));
+    }
+
+    @Transactional(readOnly = true)
+    public MyTeamApplicationPageResponse getMyApplicationPage(
+            Long userId, TeamApplication.Type type, int size, Instant cursorAt, Long cursorId) {
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("size는 1 이상 100 이하여야 합니다.");
+        }
+        if ((cursorAt == null) != (cursorId == null) || (cursorId != null && cursorId <= 0)) {
+            throw new IllegalArgumentException("cursorAt과 양수 cursorId를 함께 전달해야 합니다.");
+        }
+        List<TeamApplication> fetched = teamApplicationRepository.findHistoryPage(
+                userId, type, cursorAt, cursorId, PageRequest.of(0, size + 1));
+        boolean hasNext = fetched.size() > size;
+        List<TeamApplication> page = hasNext ? fetched.subList(0, size) : fetched;
+        TeamApplication last = hasNext ? page.get(page.size() - 1) : null;
+        return new MyTeamApplicationPageResponse(
+                toMyApplicationResponses(page), hasNext,
+                last == null ? null : last.getAppliedAt(), last == null ? null : last.getId());
+    }
+
+    private List<TeamApplicationResponse> toMyApplicationResponses(List<TeamApplication> applications) {
         if (applications.isEmpty()) {
-            return new MyTeamApplicationListResponse(List.of());
+            return List.of();
         }
         List<Long> teamIds = applications.stream().map(TeamApplication::getTeamId).distinct().toList();
         Map<Long, Long> memberCountByTeamId = countActiveMembersByTeamId(teamIds);
@@ -558,7 +582,7 @@ public class TeamService {
                         null
                 ))
                 .toList();
-        return new MyTeamApplicationListResponse(responses);
+        return responses;
     }
 
     private Map<Long, List<TeamApplicationAnswer>> findAnswersByApplicationId(List<Long> applicationIds) {

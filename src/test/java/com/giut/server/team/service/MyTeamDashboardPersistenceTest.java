@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -185,6 +186,67 @@ class MyTeamDashboardPersistenceTest {
     }
 
     @Test
+    void historyPagesKeepSameTimestampEntriesAndSeparateUsersAndTypes() throws Exception {
+        Instant timestamp = Instant.parse("2026-01-01T00:00:00Z");
+        Team team = team("커서 팀");
+        TeamApplication first = application(team, applicant);
+        TeamApplication second = application(team, applicant);
+        TeamApplication third = application(team, applicant);
+        for (TeamApplication entry : java.util.List.of(first, second, third)) {
+            ReflectionTestUtils.setField(entry, "appliedAt", timestamp);
+            applications.saveAndFlush(entry);
+        }
+        applications.save(invitation(team, applicant));
+        applications.save(application(team, teammate));
+
+        var page1 = teamService.getMyApplicationPage(
+                applicant.getId(), TeamApplication.Type.APPLICATION, 2, null, null);
+        assertThat(page1.applications()).extracting(item -> item.applicationId())
+                .containsExactly(third.getId(), second.getId());
+        assertThat(page1.hasNext()).isTrue();
+        var page2 = teamService.getMyApplicationPage(
+                applicant.getId(), TeamApplication.Type.APPLICATION, 2, page1.nextCursorAt(), page1.nextCursorId());
+        assertThat(page2.applications()).extracting(item -> item.applicationId()).containsExactly(first.getId());
+        assertThat(page2.hasNext()).isFalse();
+        assertThat(page2.nextCursorAt()).isNull();
+        assertThat(teamService.getMyApplicationPage(
+                applicant.getId(), TeamApplication.Type.INVITATION, 2, null, null).applications()).hasSize(1);
+        readAs(applicant, "/applications/me/page?size=2").andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications.length()").value(2))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.nextCursorId").value(second.getId()));
+        readAs(applicant, "/applications/me/page?size=0").andExpect(status().isBadRequest());
+        readAs(applicant, "/applications/me/page?cursorId=1").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void historyPagesCoverMoreThanOneThousandRecordsWithoutDuplicates() {
+        Team team = team("많은 지원 이력");
+        Instant timestamp = Instant.parse("2026-02-01T00:00:00Z");
+        for (int i = 0; i < 1001; i++) {
+            TeamApplication entry = application(team, applicant);
+            ReflectionTestUtils.setField(entry, "appliedAt", timestamp);
+            applications.save(entry);
+        }
+        applications.flush();
+
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        Instant cursorAt = null;
+        Long cursorId = null;
+        boolean hasNext;
+        do {
+            var page = teamService.getMyApplicationPage(
+                    applicant.getId(), TeamApplication.Type.APPLICATION, 100, cursorAt, cursorId);
+            assertThat(page.applications()).hasSizeLessThanOrEqualTo(100);
+            page.applications().forEach(entry -> assertThat(ids.add(entry.applicationId())).isTrue());
+            hasNext = page.hasNext();
+            cursorAt = page.nextCursorAt();
+            cursorId = page.nextCursorId();
+        } while (hasNext);
+        assertThat(ids).hasSize(1001);
+    }
+
+    @Test
     void moreTeamsAndApplicationsDoNotIncreaseQueryCountPerList() {
         saveApplicationWithAnswer(team("첫 번째 팀"), "첫 번째 답변");
         Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
@@ -239,7 +301,7 @@ class MyTeamDashboardPersistenceTest {
     }
 
     private ResultActions readAs(User user, String path) throws Exception {
-        return mvc.perform(get(ROOT + path).servletPath(ROOT + path)
+        return mvc.perform(get(ROOT + path).servletPath(ROOT + path.split("\\?", 2)[0])
                 .header("Authorization", "Bearer " + jwt.generateAccessToken(user)));
     }
 }

@@ -6,6 +6,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+import org.springframework.data.domain.Pageable;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -67,6 +70,21 @@ public interface TeamApplicationRepository extends JpaRepository<TeamApplication
     List<TeamApplication> findAllByUserIdAndTypeOrderByAppliedAtDesc(
             Long userId,
             TeamApplication.Type type
+    );
+
+    @Query("""
+            select application from TeamApplication application
+            where application.userId = :userId and application.type = :type
+              and (:cursorAt is null or application.appliedAt < :cursorAt
+                   or (application.appliedAt = :cursorAt and application.id < :cursorId))
+            order by application.appliedAt desc, application.id desc
+            """)
+    List<TeamApplication> findHistoryPage(
+            @Param("userId") Long userId,
+            @Param("type") TeamApplication.Type type,
+            @Param("cursorAt") Instant cursorAt,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable
     );
 
     long countByUserIdAndTypeAndStatus(
