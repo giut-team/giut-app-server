@@ -27,3 +27,74 @@ jobs:
 
       - name: Run backend regression tests
         run: ./gradlew test
+
+  mysql-regression:
+    name: MySQL regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: giut-local-test
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 33399:3306
+          - 33397:3306
+        options: >-
+          --health-cmd "mysql --protocol=TCP -h 127.0.0.1 -uroot -pgiut-local-test -e 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GIUT_PORTFOLIO_MYSQL_TEST: "true"
+      GIUT_AUTH_MYSQL_TEST: "true"
+      GIUT_MIGRATION_MYSQL_TEST: "true"
+      GIUT_EXTRACTION_MYSQL_TEST: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run selected MySQL tests
+        run: |
+          ./gradlew test --rerun \
+            --tests '*.PortfolioItemConcurrencyMySqlTest' \
+            --tests '*.KakaoFirstLoginRaceMySqlTest' \
+            --tests '*.SchemaMigrationMySqlTest' \
+            --tests '*.CompetitionExtractionJobMySqlTest' \
+            --tests '*.NotificationMySqlTest'
+
+      - name: Verify that MySQL tests actually ran
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          results = Path("build/test-results/test")
+          suites = [
+              "com.giut.server.profile.service.PortfolioItemConcurrencyMySqlTest",
+              "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
+              "com.giut.server.global.config.SchemaMigrationMySqlTest",
+              "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
+              "com.giut.server.notification.NotificationMySqlTest",
+          ]
+          for name in suites:
+              report = results / f"TEST-{name}.xml"
+              if not report.is_file():
+                  raise SystemExit(f"Missing MySQL test report for {name}")
+              suite = ElementTree.parse(report).getroot()
+              tests = int(suite.attrib["tests"])
+              skipped = int(suite.attrib["skipped"])
+              if tests == 0 or skipped:
+                  raise SystemExit(f"{name}: {tests} tests, {skipped} skipped")
+              print(f"{name}: {tests} tests, {skipped} skipped")
+          PY
