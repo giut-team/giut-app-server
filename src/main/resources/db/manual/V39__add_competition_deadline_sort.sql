@@ -26,4 +26,8 @@ ALTER TABLE competitions ADD INDEX idx_competitions_status_category_deadline_sor
 -- 4) 3)을 적용하고 배포가 끝나면 예전 카테고리 인덱스는 쓰이지 않는다. 실행 계획을 확인한 뒤 따로 지운다.
 -- ALTER TABLE competitions DROP INDEX idx_competitions_status_category_app_end_at_id;
 
--- 복구: 이전 서버로 되돌려도 컬럼과 인덱스는 사용되지 않을 뿐 영향이 없다. DROP은 별도 승인 없이 하지 않는다.
+-- 복구: 이전 서버로 되돌려도 컬럼과 인덱스는 쓰이지 않을 뿐 서버는 그대로 뜬다. DROP은 별도 승인 없이 하지 않는다.
+--   다만 이전 서버는 application_end_at > now로 거르므로, 마감일 없는 PUBLISHED 공모전이 공개 목록(상태 필터 포함)·
+--   Top5·마감 임박에서 빠진다. 상세는 200(모집 중)으로 열리고, 관리자 수정은 마감일을 넣어야 저장된다(400).
+--   롤백 중 이 차이는 허용한다. 롤백 전에 영향 건수를 확인한다.
+-- SELECT COUNT(*) FROM competitions WHERE publication_status = 'PUBLISHED' AND application_end_at IS NULL;
