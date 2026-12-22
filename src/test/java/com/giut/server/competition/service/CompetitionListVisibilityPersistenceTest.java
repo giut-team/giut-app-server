@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -630,6 +631,56 @@ class CompetitionListVisibilityPersistenceTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from competitions where deadline_sort_at = application_end_at", Long.class))
                 .isEqualTo(2);
+    }
+
+    @Test
+    void applicationPeriodFilterComparesOnlyChosenDatesInSeoulTime() throws Exception {
+        // 2099-03-10 00:00 KST = 2099-03-09T15:00Z, 2099-03-21 00:00 KST = 2099-03-20T15:00Z
+        Instant fromStart = Instant.parse("2099-03-09T15:00:00Z");
+        Instant toEnd = Instant.parse("2099-03-20T15:00:00Z");
+        Instant middle = Instant.parse("2099-03-15T00:00:00Z");
+        savePeriod("전날 시작", fromStart.minusMillis(1), middle);
+        savePeriod("당일 시작·당일 마감", fromStart, toEnd.minusMillis(1));
+        savePeriod("다음 날 0시 마감", fromStart, toEnd);
+        savePeriod("시작일 없음", null, middle);
+        savePeriod("마감일 없음", middle, null);
+        savePeriod("날짜 없음", null, null);
+        Instant now = Instant.now();
+        savePeriod("이미 마감", now.minusSeconds(7200), now.minusSeconds(3600));
+
+        assertPeriodTitles("2099-03-10", "2099-03-20", "당일 시작·당일 마감");
+        assertPeriodTitles("2099-03-10", "", "당일 시작·당일 마감", "다음 날 0시 마감", "마감일 없음");
+        assertPeriodTitles("", "2099-03-20", "전날 시작", "당일 시작·당일 마감", "시작일 없음");
+        assertPeriodTitles("2000-01-01", "2099-03-20", "전날 시작", "당일 시작·당일 마감");
+        assertPeriodTitles("", "", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감", "시작일 없음", "마감일 없음", "날짜 없음");
+    }
+
+    @Test
+    void applicationPeriodFilterRejectsReversedOrMalformedDatesButAllowsSingleDay() throws Exception {
+        savePeriod("하루짜리", Instant.parse("2099-03-09T15:00:00Z"), Instant.parse("2099-03-10T14:59:59Z"));
+
+        assertPeriodTitles("2099-03-10", "2099-03-10", "하루짜리");
+        mvc.perform(as(verified, get("/api/competitions").param("from", "2099-03-11").param("to", "2099-03-10")))
+                .andExpect(status().isBadRequest());
+        // 연도가 1~9999를 벗어난 날짜는 형식은 맞지만 MySQL이 비교를 거절하거나 날짜 계산이 넘친다.
+        for (String invalid : List.of("2099-02-30", "2099/03/10", "내일",
+                "+10000-01-01", "+999999999-12-31", "-999999999-01-01")) {
+            mvc.perform(as(verified, get("/api/competitions").param("from", invalid))).andExpect(status().isBadRequest());
+            mvc.perform(as(verified, get("/api/competitions").param("to", invalid))).andExpect(status().isBadRequest());
+        }
+        assertPeriodTitles("0001-01-01", "9999-12-31", "하루짜리");
+    }
+
+    private void savePeriod(String title, Instant start, Instant end) {
+        save(title, "주최", Competition.Category.ETC, Competition.PublicationStatus.PUBLISHED, start, end);
+    }
+
+    /** 빈 문자열은 날짜를 고르지 않은 것과 같다. */
+    private void assertPeriodTitles(String from, String to, String... titles) throws Exception {
+        mvc.perform(as(verified, get("/api/competitions").param("from", from).param("to", to)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(titles.length))
+                .andExpect(jsonPath("$.competitions[*].title").value(containsInAnyOrder(titles)));
     }
 
     private Competition competition(Competition.PublicationStatus state) {
