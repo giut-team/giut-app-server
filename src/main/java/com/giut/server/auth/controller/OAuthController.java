@@ -1,5 +1,6 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.dto.request.AppleMobileLoginRequest;
 import com.giut.server.auth.dto.request.KakaoMobileLoginRequest;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.service.AppleService;
@@ -113,6 +114,25 @@ public class OAuthController {
                 nonce
         );
         return completeLogin(response, loginResponse);
+    }
+
+    @PostMapping(path = "/apple/mobile", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "모바일 Apple 로그인", description = "iOS 앱이 받은 identity token과 인가 코드를 검증하고 기웃 토큰을 JSON으로 반환합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "400", description = "필수 값 누락 또는 잘못된 요청 형식"),
+            @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료된 Apple identity token·nonce·인가 코드 또는 로그인할 수 없는 계정"),
+            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
+            @ApiResponse(responseCode = "502", description = "Apple 토큰 교환 또는 공개키 조회 실패")
+    })
+    public ResponseEntity<LoginResponse> appleMobileLogin(@Valid @RequestBody AppleMobileLoginRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(appleService.loginWithAppleMobile(
+                        request.authorizationCode(),
+                        request.identityToken(),
+                        request.givenName(),
+                        request.familyName(),
+                        request.nonce()
+                ));
     }
 
     private ResponseEntity<Void> completeLogin(HttpServletResponse response, LoginResponse loginResponse) {
