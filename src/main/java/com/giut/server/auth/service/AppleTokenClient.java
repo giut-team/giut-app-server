@@ -54,11 +54,16 @@ public class AppleTokenClient {
             }
 
             JsonObject response = JsonParser.parseString(responseBody).getAsJsonObject();
-            if (!response.has("id_token") || response.get("id_token").isJsonNull()) {
+            String identityToken = stringField(response, "id_token");
+            if (identityToken == null) {
                 throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple identity token이 없습니다.");
             }
+            String refreshToken = stringField(response, "refresh_token");
+            if (refreshToken == null) {
+                log.warn("Apple token response has no refresh_token. clientId={}", clientId);
+            }
 
-            return new AppleTokenResponse(response.get("id_token").getAsString());
+            return new AppleTokenResponse(identityToken, refreshToken);
         } catch (AppleApiException e) {
             throw e;
         } catch (WebClientResponseException e) {
@@ -80,13 +85,19 @@ public class AppleTokenClient {
     /** 오류 본문의 값. 본문이 JSON이 아니거나 값이 없으면 null */
     private String errorField(WebClientResponseException e, String name) {
         try {
-            JsonElement value = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject().get(name);
-            return value == null ? null : value.getAsString();
+            return stringField(JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject(), name);
         } catch (RuntimeException parseFailure) {
             return null;
         }
     }
 
-    public record AppleTokenResponse(String identityToken) {
+    /** 값이 없거나 비어 있으면 null */
+    private static String stringField(JsonObject json, String name) {
+        JsonElement value = json.get(name);
+        return value == null || value.isJsonNull() || value.getAsString().isBlank() ? null : value.getAsString();
+    }
+
+    /** @param refreshToken 탈퇴할 때 Apple 연결을 끊는 데 쓴다. Apple이 주지 않았으면 null */
+    public record AppleTokenResponse(String identityToken, String refreshToken) {
     }
 }
