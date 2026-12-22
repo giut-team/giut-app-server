@@ -1,6 +1,13 @@
 package com.giut.server.chat.service;
 
 import com.giut.server.chat.entity.ChatRoom;
+import com.giut.server.chat.entity.ChatRoomMember;
+import com.giut.server.chat.dto.request.SendChatMessageRequest;
+import com.giut.server.chat.repository.ChatRoomMemberRepository;
+import com.giut.server.user.entity.User;
+import com.giut.server.user.repository.UserRepository;
+import com.giut.server.global.exception.ResourceNotFoundException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import com.giut.server.chat.repository.ChatRoomRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIfEnvironmentVariable(named = "GIUT_CHAT_SYNC_MYSQL_TEST", matches = "true")
 @SpringBootTest(properties = {
@@ -37,17 +45,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ChatSyncLockMySqlTest {
     @Autowired DataSource dataSource;
     @Autowired ChatRoomRepository rooms;
+    @Autowired ChatRoomMemberRepository members;
+    @Autowired UserRepository users;
+    @Autowired ChatService chatService;
     private Long roomId;
+    private User user;
 
     @BeforeEach
     void setUp() {
-        roomId = rooms.saveAndFlush(ChatRoom.createPersonalRoom(
-                Math.abs(UUID.randomUUID().getMostSignificantBits()), 1L)).getId();
+        String unique = UUID.randomUUID().toString();
+        user = users.saveAndFlush(User.createOAuthUser(unique + "@example.com", "테스트",
+                User.OAuthProvider.KAKAO, unique));
+        roomId = rooms.saveAndFlush(ChatRoom.createPersonalRoom(user.getId(), user.getId() + 1)).getId();
+        members.saveAndFlush(ChatRoomMember.join(roomId, user.getId()));
     }
 
     @AfterEach
     void cleanUp() {
+        members.deleteAll();
         rooms.deleteAll();
+        users.deleteAll();
     }
 
     @Test
@@ -100,6 +117,42 @@ class ChatSyncLockMySqlTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void syncFailsFastDuringClosureAndRejectsClosedRoomAfterCommit() throws Exception {
+        try (Connection writer = dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try (PreparedStatement statement = writer.prepareStatement(
+                    "UPDATE chat_rooms SET status = 'CLOSED' WHERE id = ?")) {
+                statement.setLong(1, roomId);
+                assertThat(statement.executeUpdate()).isEqualTo(1);
+            }
+            long start = System.nanoTime();
+            assertThatThrownBy(() -> chatService.syncMessages(user.getId(), roomId, 0L, 30))
+                    .isInstanceOf(PessimisticLockingFailureException.class);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+            writer.commit();
+            assertThatThrownBy(() -> chatService.syncMessages(user.getId(), roomId, 0L, 30))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+    }
+
+    @Test
+    void messageSendFailsFastAndSameRequestSucceedsAfterLockRelease() throws Exception {
+        SendChatMessageRequest request = new SendChatMessageRequest(UUID.randomUUID().toString(), "재시도");
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockRoom(holder, "UPDATE");
+            long start = System.nanoTime();
+            assertThatThrownBy(() -> chatService.sendMessage(user.getId(), roomId, request))
+                    .isInstanceOf(PessimisticLockingFailureException.class);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+            holder.commit();
+        }
+        var first = chatService.sendMessage(user.getId(), roomId, request);
+        var retry = chatService.sendMessage(user.getId(), roomId, request);
+        assertThat(retry.messageId()).isEqualTo(first.messageId());
     }
 
     private void lockRoom(Connection connection, String mode) throws Exception {

@@ -398,7 +398,7 @@ class ChatMessageCursorPersistenceTest {
     }
 
     @Test
-    void messageSendWaitsForRoomLockBeforeGeneratingItsId() throws Exception {
+    void messageSendRetriesAfterRoomLockIsReleased() throws Exception {
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -415,13 +415,17 @@ class ChatMessageCursorPersistenceTest {
                 return null;
             }));
             assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+            SendChatMessageRequest request = new SendChatMessageRequest(
+                    java.util.UUID.randomUUID().toString(), "새 메시지");
             Future<com.giut.server.chat.dto.response.ChatMessageResponse> sender = executor.submit(
-                    () -> chatService.sendMessage(firstUser.getId(), chatRoom.getId(),
-                            new SendChatMessageRequest(java.util.UUID.randomUUID().toString(), "새 메시지")));
-            assertThatThrownBy(() -> sender.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                    () -> chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request));
+            assertThatThrownBy(() -> sender.get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
             release.countDown();
             holder.get(5, TimeUnit.SECONDS);
-            var message = sender.get(5, TimeUnit.SECONDS);
+            var message = chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
+            assertThat(chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request).messageId())
+                    .isEqualTo(message.messageId());
             var sync = chatService.syncMessages(secondUser.getId(), chatRoom.getId(), savedMessages.getLast().getId(), 30);
             assertThat(sync.messages()).extracting(item -> item.messageId()).containsExactly(message.messageId());
         } finally {

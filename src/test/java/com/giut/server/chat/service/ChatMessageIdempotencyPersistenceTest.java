@@ -152,11 +152,11 @@ class ChatMessageIdempotencyPersistenceTest {
                 futures.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return chatService.sendMessage(
-                            firstUser.getId(),
-                            chatRoom.getId(),
-                            request
-                    );
+                    try {
+                        return chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
+                    } catch (org.springframework.dao.PessimisticLockingFailureException exception) {
+                        return null;
+                    }
                 }));
             }
 
@@ -165,7 +165,11 @@ class ChatMessageIdempotencyPersistenceTest {
 
             List<Long> messageIds = new ArrayList<>();
             for (Future<ChatMessageResponse> future : futures) {
-                messageIds.add(future.get(15, TimeUnit.SECONDS).messageId());
+                ChatMessageResponse response = future.get(15, TimeUnit.SECONDS);
+                if (response == null) {
+                    response = chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
+                }
+                messageIds.add(response.messageId());
             }
 
             assertThat(messageIds).hasSize(requestCount).containsOnly(messageIds.get(0));

@@ -337,7 +337,8 @@ public class ChatController {
     @Operation(summary = "채팅 메시지 동기화",
             description = "서버 동기화 커서 이후의 활성 메시지를 오래된 순서로 조회합니다. "
                     + "처음에는 afterMessageId=0을 사용하고 이후 응답의 syncCursor를 사용합니다. "
-                    + "WebSocket으로 받은 messageId는 동기화 커서로 사용하지 않습니다.")
+                    + "WebSocket으로 받은 messageId는 동기화 커서로 사용하지 않습니다. "
+                    + "잠금 충돌 시 503과 Retry-After를 반환하므로 마지막 동기화 커서로 재시도합니다.")
     @SecurityRequirement(name = "JWT")
     public ResponseEntity<ChatSyncResponse> syncMessages(
             Authentication authentication, @PathVariable Long chatRoomId,

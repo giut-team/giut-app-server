@@ -202,14 +202,12 @@ public class ChatService {
         if (afterMessageId == null || afterMessageId < 0) {
             throw new IllegalArgumentException("동기화 커서는 0 이상이어야 합니다.");
         }
-        ChatRoom room = findActiveChatRoom(chatRoomId);
-        validateActiveParticipant(room.getId(), userId);
-        chatBlockPolicy.requireRoomCanBeUsed(room, userId);
-
-        // Lock before reading: writers hold the same room lock until their message is committed.
-        chatRoomRepository.findByIdForSync(chatRoomId)
+        // Lock first so the room status is read after a concurrent update has completed.
+        ChatRoom room = chatRoomRepository.findByIdForSync(chatRoomId)
                 .filter(candidate -> candidate.getStatus() == ChatRoom.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
+        validateActiveParticipant(room.getId(), userId);
+        chatBlockPolicy.requireRoomCanBeUsed(room, userId);
         Slice<ChatMessage> page = chatMessageRepository.findByChatRoomIdAndStatusAndIdGreaterThanOrderByIdAsc(
                 chatRoomId, ChatMessage.Status.ACTIVE, afterMessageId, PageRequest.of(0, normalizeSize(size)));
         List<ChatMessage> messages = page.getContent();
