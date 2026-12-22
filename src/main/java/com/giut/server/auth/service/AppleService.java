@@ -17,6 +17,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.ParseException;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
@@ -89,7 +90,7 @@ public class AppleService {
             return appleAccountService.login(appleUserId, email, fullName);
         } catch (AuthenticationFailedException | ConflictException e) {
             throw e;
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ParseException e) {
             throw new AuthenticationFailedException("유효하지 않은 Apple identity token입니다.");
         } catch (Exception e) {
             log.error("Apple login failed", e);

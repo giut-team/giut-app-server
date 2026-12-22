@@ -235,6 +235,13 @@ class AppleWebLoginTest {
     }
 
     @Test
+    void malformedIdentityTokenIsUnauthorized() throws Exception {
+        mvc.perform(callbackRequestWithToken("not-a-jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+    }
+
+    @Test
     void authorizationCodeRejectedByAppleIsUnauthorized() throws Exception {
         stubAppleKeys();
         stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
