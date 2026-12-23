@@ -16,9 +16,12 @@ import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -74,6 +77,7 @@ class CompetitionSubmissionPersistenceTest {
     @Autowired private CompetitionUrlRepository urls;
     @Autowired private CompetitionVerificationLogRepository logs;
     @Autowired private CompetitionSubmissionService submissions;
+    @Autowired private JdbcTemplate jdbc;
     @MockitoBean private PublicCompetitionSource publicSource;
     @MockitoBean private AiCompetitionExtractClient extractor;
 
@@ -199,6 +203,19 @@ class CompetitionSubmissionPersistenceTest {
             assertThat(log.getToStatus()).isEqualTo(Competition.VerificationStatus.MANUALLY_VERIFIED);
         });
         verifyNoInteractions(extractor);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,TEAM", "false,INDIVIDUAL", ","})
+    void submittedIsTeamIsStoredAsParticipationTypeAndShownToAdminAsReceived(Boolean isTeam, String stored)
+            throws Exception {
+        String form = isTeam == null ? FORM : FORM.strip().replaceFirst("\\{", "{\"isTeam\":" + isTeam + ",");
+        mvc.perform(json(post(SUBMISSIONS), member, submission(form))).andExpect(status().isCreated());
+
+        assertThat(jdbc.queryForObject("SELECT participation_type FROM competitions", String.class)).isEqualTo(stored);
+        mvc.perform(as(get(ADMIN), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.competitions[0].isTeam").value(isTeam));
     }
 
     @Test

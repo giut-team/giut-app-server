@@ -28,7 +28,7 @@ FROM k6_seq WHERE n < 5000;
 --  · 90%: PUBLISHED + 마감 1시간~120일 뒤 (약 6%가 7일 이내 → 마감 임박 목록에 걸림)
 --  · 5%: DRAFT, 5%: PUBLISHED지만 이미 마감
 INSERT INTO competitions (created_at, updated_at, activity_type, application_start_at, application_end_at, category,
-                          host_organization, is_for_enrolled_only, is_team, prize_info, publication_status, scrap_count,
+                          host_organization, is_for_enrolled_only, participation_type, prize_info, publication_status, scrap_count,
                           summary, target_participants, title, total_prize_amount, verification_status, verified_at, view_count)
 SELECT NOW(6) - INTERVAL (50000 - n) MINUTE,
        NOW(6) - INTERVAL (50000 - n) MINUTE,
@@ -40,7 +40,7 @@ SELECT NOW(6) - INTERVAL (50000 - n) MINUTE,
            'ENTERTAINMENT_ART_MUSIC','ETC','GAME_SOFTWARE','LITERATURE_WRITING_SCENARIO','NAMING_SLOGAN','PAPER_REPORT',
            'PLANNING_IDEA','SCIENCE_ENGINEERING','VIDEO_UCC_PHOTO','WEB_MOBILE_IT'),
        CONCAT('주최기관 ', n % 500),
-       b'0', b'1',
+       b'0', 'TEAM',
        CONCAT('총상금 ', (n % 50) * 10, '만원'),
        CASE WHEN n % 20 = 0 THEN 'DRAFT' ELSE 'PUBLISHED' END,
        0,

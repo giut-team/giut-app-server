@@ -345,7 +345,7 @@ public class CompetitionService {
         competition.changePrizeInfo(trimToNull(input.prizeInfo()));
         competition.changeTotalPrizeAmount(input.totalPrizeAmount());
         competition.changeIsForEnrolledOnly(input.isForEnrolledOnly());
-        competition.changeIsTeam(input.isTeam());
+        competition.changeParticipationType(Competition.ParticipationType.fromIsTeam(input.isTeam()));
         competition = competitionRepository.save(competition);
         List<CompetitionUrl> savedUrls = saveUrls(competition, urls);
         competitionVerificationLogRepository.save(CompetitionVerificationLog.createAiVerificationLog(competition));
@@ -378,7 +378,7 @@ public class CompetitionService {
         competition.changePrizeInfo(trimToNull(request.prizeInfo()));
         competition.changeTotalPrizeAmount(request.totalPrizeAmount());
         competition.changeIsForEnrolledOnly(isForEnrolledOnly);
-        competition.changeIsTeam(isTeam);
+        competition.changeParticipationType(Competition.ParticipationType.fromIsTeam(isTeam));
         competition = competitionRepository.saveAndFlush(competition);
         saveUrls(competition, urls);
         return competition.getId();

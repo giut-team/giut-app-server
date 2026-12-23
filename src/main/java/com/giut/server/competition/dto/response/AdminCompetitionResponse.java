@@ -53,7 +53,7 @@ public record AdminCompetitionResponse(
                 competition.getSubmissionSourceUrl(),
                 urls,
                 competition.getIsForEnrolledOnly(),
-                competition.getIsTeam()
+                competition.getParticipationType() == null ? null : competition.getParticipationType().allowsTeam()
         );
     }
 }
