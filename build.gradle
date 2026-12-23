@@ -68,6 +68,14 @@ dependencies {
 
 	// WebClient
 	implementation 'org.springframework.boot:spring-boot-starter-webclient'
+
+	// Image upload (S3 presigned URL)
+	implementation platform('software.amazon.awssdk:bom:2.61.6')
+	implementation('software.amazon.awssdk:s3') {
+		// 서명은 S3에 요청을 보내지 않으므로 HTTP 클라이언트가 필요 없다.
+		exclude group: 'software.amazon.awssdk', module: 'apache5-client'
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
 }
 
 tasks.named('test') {
