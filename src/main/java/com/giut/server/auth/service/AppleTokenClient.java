@@ -1,10 +1,12 @@
 package com.giut.server.auth.service;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.exception.AppleApiException;
+import com.giut.server.auth.exception.AuthenticationFailedException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -12,9 +14,11 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.time.Duration;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AppleTokenClient {
@@ -25,19 +29,16 @@ public class AppleTokenClient {
     private final WebClient webClient;
     private final AppleClientSecretProvider appleClientSecretProvider;
 
-    @Value("${apple.client-id}")
-    private String appleClientId;
-
-    @Value("${apple.redirect-uri}")
-    private String appleRedirectUri;
-
-    public AppleTokenResponse exchangeAuthorizationCode(String authorizationCode) {
+    /** @param redirectUri 인가 요청에 쓴 값. 네이티브 앱 인증처럼 쓰지 않았으면 null */
+    public AppleTokenResponse exchangeAuthorizationCode(String authorizationCode, String clientId, String redirectUri) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "authorization_code");
-        form.add("client_id", appleClientId);
-        form.add("client_secret", appleClientSecretProvider.createClientSecret());
+        form.add("client_id", clientId);
+        form.add("client_secret", appleClientSecretProvider.createClientSecret(clientId));
         form.add("code", authorizationCode);
-        form.add("redirect_uri", appleRedirectUri);
+        if (redirectUri != null) {
+            form.add("redirect_uri", redirectUri);
+        }
 
         try {
             String responseBody = webClient.post()
@@ -60,8 +61,29 @@ public class AppleTokenClient {
             return new AppleTokenResponse(response.get("id_token").getAsString());
         } catch (AppleApiException e) {
             throw e;
+        } catch (WebClientResponseException e) {
+            // Apple은 서버 설정 오류(invalid_client 등)에도 400을 주므로 본문의 error로 구분한다.
+            String error = errorField(e, "error");
+            String description = errorField(e, "error_description");
+            if ("invalid_grant".equals(error)) {
+                log.info("Apple authorization code rejected. description={}", description);
+                throw new AuthenticationFailedException("만료되었거나 유효하지 않은 Apple 인가 코드입니다.");
+            }
+            log.warn("Apple token exchange failed. status={}, error={}, description={}",
+                    e.getStatusCode().value(), error, description);
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
         } catch (Exception e) {
             throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 교환에 실패했습니다.");
+        }
+    }
+
+    /** 오류 본문의 값. 본문이 JSON이 아니거나 값이 없으면 null */
+    private String errorField(WebClientResponseException e, String name) {
+        try {
+            JsonElement value = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject().get(name);
+            return value == null ? null : value.getAsString();
+        } catch (RuntimeException parseFailure) {
+            return null;
         }
     }
 

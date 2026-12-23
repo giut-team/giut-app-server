@@ -77,10 +77,11 @@ run_nginx() {
 }
 
 wait_for_url() {
-  local url="$1" container_name="$2" max_attempts="$3"
-  shift 3
+  local url="$1" container_name="$2" max_attempts="$3" expected_status="$4" status
+  shift 4
   for ((attempt = 1; attempt <= max_attempts; attempt++)); do
-    if curl --noproxy '*' --max-time 5 -fsS "$@" "$url" >/dev/null 2>&1; then
+    status=$(curl --noproxy '*' --max-time 5 -s -o /dev/null -w '%{http_code}' "$@" "$url") || status=000
+    if [[ " $expected_status " == *" $status "* ]]; then
       return 0
     fi
     if [ "$(docker inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true)" != true ]; then
@@ -88,13 +89,16 @@ wait_for_url() {
     fi
     sleep 2
   done
+  echo "Timed out waiting for $url (expected HTTP $expected_status, last HTTP $status)." >&2
   return 1
 }
 
 restore_app() {
   docker rm -f "$APP_CONTAINER_NAME" >/dev/null 2>&1 || true
   if [ -n "$previous_image" ]; then
-    run_app "$previous_image" || echo "Failed to restore the previous app container." >&2
+    run_app "$previous_image" &&
+      wait_for_url http://127.0.0.1:8080/actuator/health "$APP_CONTAINER_NAME" 30 200 ||
+      echo "Failed to restore a healthy previous app container." >&2
   fi
 }
 
@@ -119,17 +123,18 @@ rollback_on_failure() {
 trap rollback_on_failure EXIT
 
 if [ -n "$previous_image" ]; then
-  docker rm -f "$APP_CONTAINER_NAME" >/dev/null
+  docker stop -t 35 "$APP_CONTAINER_NAME" >/dev/null
+  docker rm "$APP_CONTAINER_NAME" >/dev/null
 fi
 run_app "$IMAGE_URI"
-wait_for_url http://127.0.0.1:8080/v3/api-docs "$APP_CONTAINER_NAME" 90
+wait_for_url http://127.0.0.1:8080/actuator/health/readiness "$APP_CONTAINER_NAME" 90 200
 
 if [ -n "$previous_nginx_image" ]; then
   docker rm -f "$NGINX_CONTAINER_NAME" >/dev/null
 fi
 run_nginx "$NGINX_IMAGE_URI"
 # Both bootstrap HTTP and the HTTPS redirect must respond to the correct Host.
-wait_for_url http://127.0.0.1/v3/api-docs "$NGINX_CONTAINER_NAME" 15 -H "Host: $DOMAIN"
+wait_for_url http://127.0.0.1/actuator/health/readiness "$NGINX_CONTAINER_NAME" 15 "200 308" -H "Host: $DOMAIN"
 
 docker run --rm \
   --mount "type=bind,source=$TLS_DIR/letsencrypt,target=/etc/letsencrypt" \
@@ -143,7 +148,7 @@ docker run --rm \
 docker exec "$NGINX_CONTAINER_NAME" /docker-entrypoint.d/40-giut-config.sh
 docker exec "$NGINX_CONTAINER_NAME" nginx -t
 docker exec "$NGINX_CONTAINER_NAME" nginx -s reload
-wait_for_url "https://$DOMAIN/v3/api-docs" "$NGINX_CONTAINER_NAME" 15 \
+wait_for_url "https://$DOMAIN/actuator/health/readiness" "$NGINX_CONTAINER_NAME" 15 200 \
   --resolve "$DOMAIN:443:127.0.0.1"
 
 docker cp "$NGINX_CONTAINER_NAME:/opt/giut-nginx/renew-certificate.sh" \

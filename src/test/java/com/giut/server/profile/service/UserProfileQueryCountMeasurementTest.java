@@ -138,6 +138,8 @@ class UserProfileQueryCountMeasurementTest {
 
         MyProfileResponse response = userProfileService.getMyProfile(user.getId());
 
+        assertThat(response.profile().activityStatus()).isEqualTo(UserProfile.ActivityStatus.LOOKING_FOR_TEAM);
+        assertThat(response.profile().activityStatusName()).isEqualTo("팀 찾는 중");
         assertThat(response.profile().portfolioItems()).hasSize(portfolioItemCount);
         return statistics.getPrepareStatementCount();
     }

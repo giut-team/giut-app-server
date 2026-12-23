@@ -24,8 +24,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -35,14 +38,17 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
@@ -56,7 +62,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -90,6 +99,8 @@ class AppleWebLoginTest {
 
     private static final String KEYS_URL = "https://appleid.apple.com/auth/keys";
     private static final String TOKEN_URL = "https://appleid.apple.com/auth/token";
+    private static final String WEB_CLIENT_ID = "store.giut.test";
+    private static final String NONCE = "test-nonce";
     private static final String APPLE_USER_ID = "001234.apple-user.0001";
     private static final String EMAIL = "student@privaterelay.appleid.com";
     private static final String USER_JSON = "{\"name\":{\"firstName\":\"길동\",\"lastName\":\"홍\"}}";
@@ -118,7 +129,7 @@ class AppleWebLoginTest {
     @BeforeEach
     void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        when(clientSecretProvider.createClientSecret()).thenReturn("test-client-secret");
+        when(clientSecretProvider.createClientSecret(WEB_CLIENT_ID)).thenReturn("test-client-secret");
         appleJwkSource.reset();
     }
 
@@ -167,6 +178,28 @@ class AppleWebLoginTest {
                 });
     }
 
+    @ParameterizedTest
+    @MethodSource("longAppleFirstNames")
+    void newMemberWithLongAppleNameIsCreatedWithNicknameCutToColumnLength(String firstName, String nickname) throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+        String longName = "{\"name\":{\"firstName\":\"" + firstName + "\",\"lastName\":\"홍\"}}";
+
+        mvc.perform(callbackRequest(APPLE_USER_ID).with(request -> {
+            request.setParameter("user", longName);
+            return request;
+        })).andExpect(status().isFound());
+
+        assertThat(users.findAll()).extracting(User::getNickname).containsExactly(nickname);
+    }
+
+    /** 두 번째 이름은 이모지가 50자 경계에 걸린다. 반쪽만 남기지 않고 통째로 뺀다. */
+    private static List<Arguments> longAppleFirstNames() {
+        return List.of(
+                arguments("가".repeat(50), "홍" + "가".repeat(49)),
+                arguments("가".repeat(48) + "😀", "홍" + "가".repeat(48)));
+    }
+
     @Test
     void callbackReusesExistingAppleUser() throws Exception {
         User existing = users.save(User.createOAuthUser(EMAIL, "기존", User.OAuthProvider.APPLE, APPLE_USER_ID));
@@ -191,6 +224,30 @@ class AppleWebLoginTest {
     }
 
     @Test
+    void codeIsExchangedWithWebClientIdAndRedirectUri() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
+
+        mvc.perform(callbackRequest(APPLE_USER_ID)).andExpect(status().isFound());
+
+        assertThat(exchangeForm().split("&")).contains(
+                "client_id=" + WEB_CLIENT_ID,
+                "redirect_uri=https%3A%2F%2Fapi.example.com%2Fapi%2Foauth%2Fapple%2Fcallback");
+    }
+
+    @ParameterizedTest(name = "콜백 토큰 aud={0}, 교환 토큰 aud={1}")
+    @CsvSource({"com.giut.app, " + WEB_CLIENT_ID, WEB_CLIENT_ID + ", com.giut.app"})
+    void tokenIssuedForMobileAppIsUnauthorizedOnWebCallback(String callbackAudience, String exchangedAudience) throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, tokenResponseWithToken(identityToken(APPLE_USER_ID, null, signingKey, exchangedAudience)));
+
+        mvc.perform(callbackRequestWithToken(identityToken(APPLE_USER_ID, NONCE, signingKey, callbackAudience)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
     void callbackReturnsConflictWhenAnotherAccountUsesTheSameEmail() throws Exception {
         User existing = users.save(User.createOAuthUser(EMAIL, "학생", User.OAuthProvider.KAKAO, "kakao-user"));
         stubAppleKeys();
@@ -202,9 +259,27 @@ class AppleWebLoginTest {
         assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
     }
 
+    @Test
+    void malformedIdentityTokenIsUnauthorized() throws Exception {
+        mvc.perform(callbackRequestWithToken("not-a-jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+    }
+
+    @Test
+    void authorizationCodeRejectedByAppleIsUnauthorized() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.count()).isZero();
+    }
+
     @ParameterizedTest(name = "{0} 응답 {1}, 본문 [{2}]")
     @CsvSource(delimiter = '|', value = {
-            "https://appleid.apple.com/auth/token | 400 | {\"error\":\"invalid_grant\"}",
+            "https://appleid.apple.com/auth/token | 400 | {\"error\":\"invalid_client\"}",
             "https://appleid.apple.com/auth/token | 503 | {\"error\":\"server_error\"}",
             "https://appleid.apple.com/auth/token | 200 | ''",
             "https://appleid.apple.com/auth/token | 200 | {}",
@@ -296,25 +371,45 @@ class AppleWebLoginTest {
     }
 
     private MockHttpServletRequestBuilder callbackRequest(String callbackAppleUserId, RSAKey key) throws Exception {
+        return callbackRequestWithToken(identityToken(callbackAppleUserId, NONCE, key, WEB_CLIENT_ID));
+    }
+
+    private MockHttpServletRequestBuilder callbackRequestWithToken(String identityToken) {
         Cookie state = new Cookie("giut_apple_oauth_state", "test-state");
-        Cookie nonce = new Cookie("giut_apple_oauth_nonce", "test-nonce");
+        Cookie nonce = new Cookie("giut_apple_oauth_nonce", NONCE);
         return post("/api/oauth/apple/callback")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .param("code", "apple-code")
-                .param("id_token", identityToken(callbackAppleUserId, nonce.getValue(), key))
+                .param("id_token", identityToken)
                 .param("state", state.getValue())
                 .param("user", USER_JSON)
                 .cookie(state, nonce);
     }
 
     private String tokenResponse(String appleUserId) throws Exception {
-        return "{\"id_token\":\"" + identityToken(appleUserId, null, signingKey) + "\"}";
+        return tokenResponseWithToken(identityToken(appleUserId, null, signingKey, WEB_CLIENT_ID));
     }
 
-    private String identityToken(String appleUserId, String nonce, RSAKey key) throws Exception {
+    private String tokenResponseWithToken(String identityToken) {
+        return "{\"id_token\":\"" + identityToken + "\"}";
+    }
+
+    /** Apple 토큰 교환 요청의 form 본문. */
+    private String exchangeForm() {
+        var requests = ArgumentCaptor.forClass(ClientRequest.class);
+        verify(exchange, atLeastOnce()).exchange(requests.capture());
+        ClientRequest tokenRequest = requests.getAllValues().stream()
+                .filter(request -> TOKEN_URL.equals(request.url().toString()))
+                .findFirst().orElseThrow();
+        var sent = new MockClientHttpRequest(tokenRequest.method(), tokenRequest.url());
+        tokenRequest.writeTo(sent, ExchangeStrategies.withDefaults()).block();
+        return sent.getBodyAsString().block();
+    }
+
+    private String identityToken(String appleUserId, String nonce, RSAKey key, String audience) throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .issuer("https://appleid.apple.com")
-                .audience("store.giut.test")
+                .audience(audience)
                 .subject(appleUserId)
                 .claim("email", EMAIL)
                 .expirationTime(Date.from(Instant.now().plusSeconds(600)));

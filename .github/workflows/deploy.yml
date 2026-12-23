@@ -72,6 +72,46 @@ jobs:
           username: ${{ secrets.EC2_USERNAME }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            mv /home/ec2-user/deploy.jar /home/ec2-user/giut-server.jar
-            sudo systemctl restart giut-server
-            sudo systemctl is-active giut-server
+            bash -se <<'GIUT_DEPLOY'
+            set -eu
+            cd /home/ec2-user
+            previous=""
+            if [ -f giut-server.jar ]; then
+              previous=$(mktemp .giut-server-rollback.XXXXXX)
+              cp -p giut-server.jar "$previous"
+            fi
+
+            wait_for_health() {
+              local path="$1" attempts="$2" status
+              for ((index = 0; index < attempts; index++)); do
+                status=$(curl --noproxy '*' --max-time 5 -s -o /dev/null -w '%{http_code}' \
+                  "http://127.0.0.1:8080$path") || status=000
+                if [ "$status" = 200 ]; then
+                  return 0
+                fi
+                sleep 2
+              done
+              echo "Timed out waiting for $path (last HTTP $status)." >&2
+              return 1
+            }
+
+            mv deploy.jar giut-server.jar
+            if sudo systemctl restart giut-server && wait_for_health /actuator/health/readiness 60; then
+              if [ -n "$previous" ]; then
+                rm -f "$previous"
+              fi
+              exit 0
+            fi
+
+            if [ -n "$previous" ]; then
+              mv "$previous" giut-server.jar
+              if sudo systemctl restart giut-server && wait_for_health /actuator/health 30; then
+                echo "Restored the previous JAR after readiness failure." >&2
+              else
+                echo "Failed to restore a healthy previous JAR." >&2
+              fi
+            else
+              sudo systemctl stop giut-server
+            fi
+            exit 1
+            GIUT_DEPLOY

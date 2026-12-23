@@ -50,7 +50,7 @@ class AppleAccountService {
 
         // Apple은 사용자 이름을 최초 1회 인가 응답에서만 내려주므로, 재시도·이후 로그인에서는 null일 수 있다.
         String nickname = fullName != null && !fullName.isBlank()
-                ? fullName
+                ? truncate(fullName, User.MAX_NICKNAME_LENGTH)
                 : "기웃 사용자";
 
         return userRepository.save(User.createOAuthUser(
@@ -59,5 +59,14 @@ class AppleAccountService {
                 User.OAuthProvider.APPLE,
                 appleUserId
         ));
+    }
+
+    private static String truncate(String value, int max) {
+        if (value.length() <= max) {
+            return value;
+        }
+        // 이모지처럼 두 칸을 쓰는 문자가 경계에 걸리면 반쪽만 남기지 않고 통째로 뺀다.
+        int end = Character.isHighSurrogate(value.charAt(max - 1)) ? max - 1 : max;
+        return value.substring(0, end);
     }
 }
