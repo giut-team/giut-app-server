@@ -12,7 +12,7 @@ public class UploadConfig {
 
     /** AWS 키는 서명할 때 찾으므로, 키가 없는 로컬과 테스트에서도 만들어진다. */
     @Bean
-    public S3Presigner s3Presigner(UploadProperties properties) {
-        return S3Presigner.builder().region(Region.of(properties.region())).build();
+    public S3Presigner s3Presigner() {
+        return S3Presigner.builder().region(Region.AP_NORTHEAST_2).build();
     }
 }
