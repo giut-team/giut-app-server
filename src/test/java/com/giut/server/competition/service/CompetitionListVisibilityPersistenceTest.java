@@ -727,9 +727,43 @@ class CompetitionListVisibilityPersistenceTest {
         assertFilteredTitles(Map.of("participation", "INDIVIDUAL", "keyword", "팀"));
     }
 
+    /** 날짜가 없는 공모전은 기간 조건에 맞지만, 참가 형태가 확인되지 않으면 기간이 맞아도 빠진다. */
+    @Test
+    void participationAndApplicationPeriodFiltersApplyTogether() throws Exception {
+        for (Competition.ParticipationType type : Competition.ParticipationType.values()) {
+            saveParticipationPeriods(type.name(), type);
+        }
+        saveParticipationPeriods("미확인", null);
+
+        for (String participation : List.of("TEAM", "INDIVIDUAL")) {
+            Map<String, String> filters = Map.of(
+                    "participation", participation, "from", "2099-03-10", "to", "2099-03-20");
+            assertFilteredTitles(filters, participation + " 겹침", participation + " 날짜 없음", "BOTH 겹침", "BOTH 날짜 없음");
+
+            // 한 페이지를 넘으면 전체 개수를 COUNT 쿼리로 센다. 이때도 두 조건이 모두 적용돼야 한다.
+            MockHttpServletRequestBuilder firstPage = get("/api/competitions").param("size", "1");
+            filters.forEach(firstPage::param);
+            mvc.perform(as(verified, firstPage)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(4));
+        }
+    }
+
+    private void saveParticipationPeriods(String prefix, Competition.ParticipationType type) {
+        Instant start = Instant.parse("2099-03-01T03:00:00Z");
+        saveParticipation(prefix + " 겹침", Competition.Category.ETC, type, start, Instant.parse("2099-03-15T03:00:00Z"));
+        saveParticipation(prefix + " 날짜 없음", Competition.Category.ETC, type, null, null);
+        saveParticipation(prefix + " 먼저 마감", Competition.Category.ETC, type, start, Instant.parse("2099-03-05T03:00:00Z"));
+        saveParticipation(prefix + " 나중 시작", Competition.Category.ETC, type,
+                Instant.parse("2099-04-01T03:00:00Z"), Instant.parse("2099-04-15T03:00:00Z"));
+    }
+
     private void saveParticipation(String title, Competition.Category category, Competition.ParticipationType type) {
-        Competition competition = save(title, "주최", category, Competition.PublicationStatus.PUBLISHED,
-                Instant.now().minusSeconds(3600), Instant.now().plusSeconds(7200));
+        saveParticipation(title, category, type, Instant.now().minusSeconds(3600), Instant.now().plusSeconds(7200));
+    }
+
+    private void saveParticipation(String title, Competition.Category category, Competition.ParticipationType type,
+                                   Instant start, Instant end) {
+        Competition competition = save(title, "주최", category, Competition.PublicationStatus.PUBLISHED, start, end);
         competition.changeParticipationType(type);
         competitions.saveAndFlush(competition);
     }

@@ -7,6 +7,8 @@ import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -86,28 +88,30 @@ class CompetitionListCountCachePersistenceTest {
         assertThat(periodTotal("2099-03-04", "2099-03-04")).isEqualTo(3);
     }
 
-    @Test
-    void keepsTotalsOfDifferentParticipationFiltersSeparately() {
+    /** 기간을 함께 보내도 참가 형태가 다르면 따로 센다. */
+    @ParameterizedTest
+    @CsvSource({",", "2000-01-01, 2099-12-31"})
+    void keepsTotalsOfDifferentParticipationFiltersSeparately(LocalDate from, LocalDate to) {
         publish(2, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.TEAM);
         publish(3, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.INDIVIDUAL);
         publish(1, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.BOTH);
         publish(1, Competition.Category.GAME_SOFTWARE, null);
 
-        assertThat(participationTotal(null)).isEqualTo(7);
-        assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
-        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
+        assertThat(participationTotal(null, from, to)).isEqualTo(7);
+        assertThat(participationTotal(CompetitionParticipationFilter.TEAM, from, to)).isEqualTo(3);
+        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL, from, to)).isEqualTo(4);
 
         // 공모전이 늘어도 필터마다 처음 센 개수를 그대로 쓴다. 즉 위 개수는 캐시에서 나온다.
         publish(1, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.BOTH);
-        assertThat(participationTotal(null)).isEqualTo(7);
-        assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
-        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
+        assertThat(participationTotal(null, from, to)).isEqualTo(7);
+        assertThat(participationTotal(CompetitionParticipationFilter.TEAM, from, to)).isEqualTo(3);
+        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL, from, to)).isEqualTo(4);
     }
 
     /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
-    private long participationTotal(CompetitionParticipationFilter participation) {
+    private long participationTotal(CompetitionParticipationFilter participation, LocalDate from, LocalDate to) {
         return competitionService.getCompetitions(1L, new CompetitionSearchRequest(0, 2, null,
-                Competition.Category.GAME_SOFTWARE, null, null, null, null, null, participation)).totalElements();
+                Competition.Category.GAME_SOFTWARE, null, null, null, from, to, participation)).totalElements();
     }
 
     /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
