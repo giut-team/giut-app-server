@@ -71,19 +71,19 @@ class CompetitionListCountCachePersistenceTest {
 
     @Test
     void keepsTotalsOfDifferentApplicationPeriodsSeparately() {
-        // i번째 공모전은 2099-03-0i에 시작해 2099-03-1i에 마감한다(한국 시간 정오).
+        // i번째 공모전은 2099-03-0i에 시작해 이틀 뒤에 마감한다(한국 시간 정오).
         for (int i = 1; i <= 6; i++) {
             competitions.saveAndFlush(Competition.create("기간 " + i, Competition.Category.ETC, "Giut 주최", "대학생",
-                    "목록 소개", Instant.parse("2099-03-0" + i + "T03:00:00Z"), Instant.parse("2099-03-1" + i + "T03:00:00Z"),
+                    "목록 소개", Instant.parse("2099-03-0" + i + "T03:00:00Z"), Instant.parse("2099-03-0" + (i + 2) + "T03:00:00Z"),
                     Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null));
         }
 
         assertThat(periodTotal(null, null)).isEqualTo(6);
-        assertThat(periodTotal("2099-03-02", null)).isEqualTo(5);
-        assertThat(periodTotal("2099-03-03", null)).isEqualTo(4);
-        assertThat(periodTotal(null, "2099-03-13")).isEqualTo(3);
-        assertThat(periodTotal(null, "2099-03-14")).isEqualTo(4);
-        assertThat(periodTotal("2099-03-02", "2099-03-14")).isEqualTo(3);
+        assertThat(periodTotal("2099-03-04", null)).isEqualTo(5);
+        assertThat(periodTotal("2099-03-05", null)).isEqualTo(4);
+        assertThat(periodTotal(null, "2099-03-03")).isEqualTo(3);
+        assertThat(periodTotal(null, "2099-03-04")).isEqualTo(4);
+        assertThat(periodTotal("2099-03-04", "2099-03-04")).isEqualTo(3);
     }
 
     @Test

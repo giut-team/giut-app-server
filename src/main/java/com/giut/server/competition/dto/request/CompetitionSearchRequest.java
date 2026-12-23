@@ -36,11 +36,11 @@ public record CompetitionSearchRequest(
                 + "LATEST(최근 등록 순, 기본), VIEWS(조회수 순), SCRAPS(스크랩 순). 동률이면 최근 등록 순입니다.", example = "DEADLINE", defaultValue = "LATEST")
         CompetitionSort sort,
 
-        @Schema(description = "신청 기간 필터의 시작 날짜(한국 시간, 당일 포함). 신청 시작일이 이 날짜 이후인 공모전만 조회합니다. 시작일이 없는 공모전은 제외합니다.", example = "2026-12-22")
+        @Schema(description = "신청 기간 필터의 시작 날짜(한국 시간, 당일 포함). 이 날짜 이후에 하루라도 신청할 수 있는 공모전만 조회합니다. 마감일이 없는 공모전은 포함합니다.", example = "2026-12-22")
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
         LocalDate from,
 
-        @Schema(description = "신청 기간 필터의 끝 날짜(한국 시간, 당일 포함). 마감일이 이 날짜 이전인 공모전만 조회합니다. 마감일이 없는 공모전은 제외합니다.", example = "2027-01-31")
+        @Schema(description = "신청 기간 필터의 끝 날짜(한국 시간, 당일 포함). 이 날짜까지 신청을 시작하는 공모전만 조회합니다. 시작일이 없는 공모전은 포함합니다.", example = "2027-01-31")
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
         LocalDate to,
 

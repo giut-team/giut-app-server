@@ -98,7 +98,7 @@ public class CompetitionService {
         if (request.participation() != null) {
             specification = specification.and(allowsParticipation(request.participation()));
         }
-        specification = specification.and(applicationPeriodWithin(request.from(), request.to()));
+        specification = specification.and(applicationPeriodOverlaps(request.from(), request.to()));
 
         // 목록은 COUNT 없이 size + 1건만 읽고(Slice), 전체 개수는 따로 구한다.
         Specification<Competition> listSpecification = specification;
@@ -551,8 +551,8 @@ public class CompetitionService {
         return (root, query, criteriaBuilder) -> criteriaBuilder.greaterThan(root.get("deadlineSortAt"), now);
     }
 
-    /** 신청 시작일부터 마감일까지 전체가 고른 날짜 안에 있는지 본다. 고르지 않은 쪽은 비교하지 않는다. */
-    private Specification<Competition> applicationPeriodWithin(LocalDate from, LocalDate to) {
+    /** 고른 기간에 하루라도 신청할 수 있는지 본다. 고르지 않은 쪽과 공모전에 없는 날짜는 제한하지 않는다. */
+    private Specification<Competition> applicationPeriodOverlaps(LocalDate from, LocalDate to) {
         requireSupportedYear(from);
         requireSupportedYear(to);
         if (from != null && to != null && from.isAfter(to)) {
@@ -560,12 +560,13 @@ public class CompetitionService {
         }
         Specification<Competition> period = Specification.unrestricted();
         if (from != null) {
-            period = period.and((root, query, criteriaBuilder) -> criteriaBuilder.greaterThanOrEqualTo(
-                    root.get("applicationStartAt"), from.atStartOfDay(SEOUL).toInstant()));
+            period = period.and(deadlineNotPassed(from.atStartOfDay(SEOUL).toInstant()));
         }
         if (to != null) {
-            period = period.and((root, query, criteriaBuilder) -> criteriaBuilder.lessThan(
-                    root.get("applicationEndAt"), to.plusDays(1).atStartOfDay(SEOUL).toInstant()));
+            Instant nextDay = to.plusDays(1).atStartOfDay(SEOUL).toInstant();
+            period = period.and((root, query, criteriaBuilder) -> criteriaBuilder.or(
+                    criteriaBuilder.isNull(root.get("applicationStartAt")),
+                    criteriaBuilder.lessThan(root.get("applicationStartAt"), nextDay)));
         }
         return period;
     }
