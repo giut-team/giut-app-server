@@ -645,14 +645,24 @@ class CompetitionListVisibilityPersistenceTest {
         savePeriod("시작일 없음", null, middle);
         savePeriod("마감일 없음", middle, null);
         savePeriod("날짜 없음", null, null);
+        savePeriod("from 0시 마감", fromStart.minusSeconds(86_400), fromStart);
+        savePeriod("to 다음 날 0시 시작", toEnd, toEnd.plusSeconds(86_400));
         Instant now = Instant.now();
         savePeriod("이미 마감", now.minusSeconds(7200), now.minusSeconds(3600));
 
-        assertPeriodTitles("2099-03-10", "2099-03-20", "당일 시작·당일 마감");
-        assertPeriodTitles("2099-03-10", "", "당일 시작·당일 마감", "다음 날 0시 마감", "마감일 없음");
-        assertPeriodTitles("", "2099-03-20", "전날 시작", "당일 시작·당일 마감", "시작일 없음");
-        assertPeriodTitles("2000-01-01", "2099-03-20", "전날 시작", "당일 시작·당일 마감");
-        assertPeriodTitles("", "", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감", "시작일 없음", "마감일 없음", "날짜 없음");
+        assertPeriodTitles("2099-03-10", "2099-03-20",
+                "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감", "시작일 없음", "마감일 없음", "날짜 없음");
+        // middle은 한국 시간 3월 15일 오전 9시다. 이날 마감하거나 시작하는 공모전도 포함한다.
+        assertPeriodTitles("2099-03-15", "2099-03-15",
+                "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감", "시작일 없음", "마감일 없음", "날짜 없음");
+        assertPeriodTitles("2099-03-10", "", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감",
+                "시작일 없음", "마감일 없음", "날짜 없음", "to 다음 날 0시 시작");
+        assertPeriodTitles("", "2099-03-20", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감",
+                "시작일 없음", "마감일 없음", "날짜 없음", "from 0시 마감");
+        assertPeriodTitles("2000-01-01", "2099-03-20", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감",
+                "시작일 없음", "마감일 없음", "날짜 없음", "from 0시 마감");
+        assertPeriodTitles("", "", "전날 시작", "당일 시작·당일 마감", "다음 날 0시 마감",
+                "시작일 없음", "마감일 없음", "날짜 없음", "from 0시 마감", "to 다음 날 0시 시작");
     }
 
     @Test
