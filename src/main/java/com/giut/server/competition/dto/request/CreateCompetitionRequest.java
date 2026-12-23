@@ -48,7 +48,10 @@ public record CreateCompetitionRequest(
 
         @Size(max = 3000, message = "상금 정보는 3000자 이하여야 합니다.") String prizeInfo,
 
-        @Schema(description = "총상금 숫자. 미입력 시 null입니다.", example = "10000000") Long totalPrizeAmount
+        @Schema(description = "총상금 숫자. 미입력 시 null입니다.", example = "10000000") Long totalPrizeAmount,
+
+        @Schema(description = "참가 형태. 생략하거나 null이면 확인되지 않은 공모전으로 저장합니다.", example = "BOTH")
+        Competition.ParticipationType participationType
 ) {
     /** 저장되는 공모전 URL 최대 개수. 회원 제출 검증(CompetitionSubmissionService)도 이 값을 쓴다. */
     public static final int MAX_URLS = 10;
@@ -57,25 +60,27 @@ public record CreateCompetitionRequest(
             String targetParticipants, String summary, Instant applicationStartAt, Instant applicationEndAt,
             Competition.PublicationStatus publicationStatus, List<CompetitionUrlRequest> urls) {
         this(title, category, hostOrganization, targetParticipants, summary, applicationStartAt,
-                applicationEndAt, publicationStatus, urls, null, null, null);
+                applicationEndAt, publicationStatus, urls, null, null, null, null);
     }
 
     public CreateCompetitionRequest(String title, Competition.Category category, String hostOrganization,
             String targetParticipants, String summary, Instant applicationStartAt, Instant applicationEndAt,
             Competition.PublicationStatus publicationStatus, List<CompetitionUrlRequest> urls, Competition.ActivityType activityType) {
         this(title, category, hostOrganization, targetParticipants, summary, applicationStartAt,
-                applicationEndAt, publicationStatus, urls, activityType, null, null);
+                applicationEndAt, publicationStatus, urls, activityType, null, null, null);
     }
 
     public UpsertCompetitionRequest toUpsertRequest() {
         return new UpsertCompetitionRequest(title, category, hostOrganization, targetParticipants, summary,
-                applicationStartAt, applicationEndAt, publicationStatus, urls, activityType, prizeInfo, totalPrizeAmount);
+                applicationStartAt, applicationEndAt, publicationStatus, urls, activityType, prizeInfo, totalPrizeAmount,
+                participationType);
     }
 
     /** Keeps existing sample payloads and their verified default unchanged. */
     public static CreateCompetitionRequest from(UpsertCompetitionRequest request) {
         return new CreateCompetitionRequest(request.title(), request.category(), request.hostOrganization(),
                 request.targetParticipants(), request.summary(), request.applicationStartAt(), request.applicationEndAt(),
-                request.publicationStatus(), request.urls(), request.activityType(), request.prizeInfo(), request.totalPrizeAmount());
+                request.publicationStatus(), request.urls(), request.activityType(), request.prizeInfo(), request.totalPrizeAmount(),
+                request.participationType());
     }
 }

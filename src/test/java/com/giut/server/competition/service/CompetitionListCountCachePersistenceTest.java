@@ -42,13 +42,13 @@ class CompetitionListCountCachePersistenceTest {
 
     @Test
     void cachesTotalPerFilterAndKeywordButKeepsPageContentAndHasNextFresh() {
-        publish(3, Competition.Category.WEB_MOBILE_IT);
+        publish(3, Competition.Category.WEB_MOBILE_IT, null);
 
         // 첫 요청은 세어서 캐시한다. 검색어 조건도 같다.
         assertPage(list(0, null, null), 3, 2, true, 2);
         assertPage(list(0, "giut", null), 3, 2, true, 2);
 
-        publish(2, Competition.Category.WEB_MOBILE_IT);
+        publish(2, Competition.Category.WEB_MOBILE_IT, null);
 
         // 같은 필터는 TTL 동안 캐시된 개수(3)를 쓴다. 목록 내용과 다음 페이지 여부는 매번 새로 읽는다.
         PublicCompetitionListResponse cached = list(0, null, null);
@@ -88,31 +88,20 @@ class CompetitionListCountCachePersistenceTest {
 
     @Test
     void keepsTotalsOfDifferentParticipationFiltersSeparately() {
-        publishWithParticipation(2, Competition.ParticipationType.TEAM);
-        publishWithParticipation(3, Competition.ParticipationType.INDIVIDUAL);
-        publishWithParticipation(1, Competition.ParticipationType.BOTH);
-        publishWithParticipation(1, null);
+        publish(2, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.TEAM);
+        publish(3, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.INDIVIDUAL);
+        publish(1, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.BOTH);
+        publish(1, Competition.Category.GAME_SOFTWARE, null);
 
         assertThat(participationTotal(null)).isEqualTo(7);
         assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
         assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
 
         // 공모전이 늘어도 필터마다 처음 센 개수를 그대로 쓴다. 즉 위 개수는 캐시에서 나온다.
-        publishWithParticipation(1, Competition.ParticipationType.BOTH);
+        publish(1, Competition.Category.GAME_SOFTWARE, Competition.ParticipationType.BOTH);
         assertThat(participationTotal(null)).isEqualTo(7);
         assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
         assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
-    }
-
-    private void publishWithParticipation(int count, Competition.ParticipationType type) {
-        Instant now = Instant.now();
-        for (int i = 0; i < count; i++) {
-            Competition competition = Competition.create("참가 형태", Competition.Category.GAME_SOFTWARE, "Giut 주최",
-                    "대학생", "목록 소개", now.minusSeconds(3600), now.plusSeconds(86_400),
-                    Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null);
-            competition.changeParticipationType(type);
-            competitions.saveAndFlush(competition);
-        }
     }
 
     /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
@@ -141,13 +130,15 @@ class CompetitionListCountCachePersistenceTest {
         assertThat(response.competitions()).hasSize(contentSize);
     }
 
-    private void publish(int count, Competition.Category category) {
+    private void publish(int count, Competition.Category category, Competition.ParticipationType type) {
         Instant now = Instant.now();
         long existing = competitions.count();
         for (int i = 1; i <= count; i++) {
-            competitions.saveAndFlush(Competition.create("캐시 대상 " + (existing + i), category, "Giut 주최", "대학생",
+            Competition competition = Competition.create("캐시 대상 " + (existing + i), category, "Giut 주최", "대학생",
                     "목록 소개", now.minusSeconds(3600), now.plusSeconds(86_400),
-                    Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null));
+                    Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null);
+            competition.changeParticipationType(type);
+            competitions.saveAndFlush(competition);
         }
     }
 }

@@ -316,6 +316,7 @@ public class CompetitionService {
         }
         competition.changePrizeInfo(trimToNull(request.prizeInfo()));
         competition.changeTotalPrizeAmount(request.totalPrizeAmount());
+        competition.changeParticipationType(request.participationType());
         competition = competitionRepository.save(competition);
 
         List<CompetitionUrl> savedUrls = saveUrls(competition, urls);
@@ -444,6 +445,9 @@ public class CompetitionService {
 
         if (request.totalPrizeAmount() != null) {
             competition.changeTotalPrizeAmount(request.totalPrizeAmount());
+        }
+        if (request.participationType() != null) {
+            competition.changeParticipationType(request.participationType());
         }
 
         // derived delete는 다음 flush까지 실제 DELETE가 지연되는데, 뒤이은 saveUrls의 INSERT와

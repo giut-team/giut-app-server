@@ -738,10 +738,7 @@ class CompetitionListVisibilityPersistenceTest {
 
     /** 빈 문자열은 날짜를 고르지 않은 것과 같다. */
     private void assertPeriodTitles(String from, String to, String... titles) throws Exception {
-        mvc.perform(as(verified, get("/api/competitions").param("from", from).param("to", to)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(titles.length))
-                .andExpect(jsonPath("$.competitions[*].title").value(containsInAnyOrder(titles)));
+        assertFilteredTitles(Map.of("from", from, "to", to), titles);
     }
 
     private Competition competition(Competition.PublicationStatus state) {
