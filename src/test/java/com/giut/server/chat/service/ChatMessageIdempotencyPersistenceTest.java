@@ -163,9 +163,14 @@ class ChatMessageIdempotencyPersistenceTest {
             assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
             start.countDown();
 
-            List<Long> messageIds = new ArrayList<>();
+            List<ChatMessageResponse> responses = new ArrayList<>();
             for (Future<ChatMessageResponse> future : futures) {
-                ChatMessageResponse response = future.get(15, TimeUnit.SECONDS);
+                responses.add(future.get(15, TimeUnit.SECONDS));
+            }
+
+            // Wait for every concurrent request to finish before retrying lock conflicts.
+            List<Long> messageIds = new ArrayList<>();
+            for (ChatMessageResponse response : responses) {
                 if (response == null) {
                     response = chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
                 }
