@@ -1,5 +1,6 @@
 package com.giut.server.upload.service;
 
+import com.giut.server.global.exception.ServiceUnavailableException;
 import com.giut.server.upload.config.UploadProperties;
 import com.giut.server.upload.dto.request.PresignedUrlRequest;
 import com.giut.server.upload.dto.response.PresignedUrlResponse;
@@ -26,6 +27,9 @@ public class UploadService {
     private final UploadProperties properties;
 
     public PresignedUrlResponse createPresignedUrl(PresignedUrlRequest request) {
+        if (!properties.configured()) {
+            throw new ServiceUnavailableException("이미지 업로드가 설정되지 않았습니다.");
+        }
         String extension = EXTENSIONS.get(request.contentType());
         if (extension == null) {
             throw new IllegalArgumentException("JPEG, PNG, WebP 이미지만 올릴 수 있습니다.");
