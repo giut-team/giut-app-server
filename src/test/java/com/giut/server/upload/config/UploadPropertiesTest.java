@@ -26,10 +26,18 @@ class UploadPropertiesTest {
             "giut-images, '', false",
             "giut-images, ' ', false",
             "'', cdn.example.com, false",
-            "' ', cdn.example.com, false"
+            "' ', cdn.example.com, false",
+            "giut-images, https://cdn.example.com, false",
+            "giut-images, cdn.example.com/, false"
     })
     void isConfiguredOnlyWhenBucketAndDomainArePresent(String bucket, String domain, boolean expected) {
         runner.withPropertyValues("app.upload.bucket=" + bucket, "app.upload.domain=" + domain)
                 .run(context -> assertThat(context.getBean(UploadProperties.class).configured()).isEqualTo(expected));
+    }
+
+    /** 설정값으로 넣으면 테스트 도구가 끝의 공백을 잘라낼 수 있어 직접 만든다. */
+    @Test
+    void isNotConfiguredWhenDomainEndsWithSpace() {
+        assertThat(new UploadProperties("giut-images", "cdn.example.com ").configured()).isFalse();
     }
 }

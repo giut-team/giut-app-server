@@ -24,7 +24,7 @@ public class UploadController {
     private final UploadService uploadService;
 
     @PostMapping("/presigned-url")
-    @Operation(summary = "이미지 업로드 URL 발급", description = "사진마다 한 번씩 호출합니다. 받은 uploadUrl에 같은 Content-Type과 크기의 파일을 PUT으로 올린 뒤, imageUrl을 프로필이나 포트폴리오 저장 API에 넣습니다. S3에 올릴 때는 기웃 Authorization 헤더를 넣지 않습니다.")
+    @Operation(summary = "이미지 업로드 URL 발급", description = "사진마다 한 번씩 호출합니다. 받은 uploadUrl에 같은 Content-Type과 크기의 파일을 PUT으로 올린 뒤, imageUrl을 프로필이나 포트폴리오 저장 API에 넣습니다. S3에 올릴 때는 기웃 API에 쓰는 Authorization 헤더를 넣지 않습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "발급 성공")
     @ApiResponse(responseCode = "503", description = "이미지 업로드 미설정")
