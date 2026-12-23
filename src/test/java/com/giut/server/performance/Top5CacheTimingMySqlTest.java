@@ -105,7 +105,7 @@ class Top5CacheTimingMySqlTest {
         long refreshStatements = statistics.getPrepareStatementCount();
 
         statistics.clear();
-        List<PublicCompetitionResponse> cachedResult = top5Cache.getPublishedTop5();
+        List<PublicCompetitionResponse> cachedResult = top5Cache.getPublishedTop5(1L);
         long cachedStatements = statistics.getPrepareStatementCount();
 
         assertThat(uncachedResult).hasSize(10);
@@ -118,7 +118,7 @@ class Top5CacheTimingMySqlTest {
             top5Cache.refresh();
             return null;
         });
-        Timing cached = time(20, CACHED_ITERATIONS, top5Cache::getPublishedTop5);
+        Timing cached = time(20, CACHED_ITERATIONS, () -> top5Cache.getPublishedTop5(1L));
         Object[] rankingParams = {Competition.PublicationStatus.PUBLISHED.name(), Timestamp.from(Instant.now())};
         List<Map<String, Object>> plan = jdbc.queryForList("EXPLAIN FORMAT=TRADITIONAL " + RANKING_SQL, rankingParams);
         String analyze = String.join("\n", jdbc.queryForList("EXPLAIN ANALYZE " + RANKING_SQL, String.class, rankingParams));

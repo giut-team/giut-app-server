@@ -73,7 +73,7 @@ class CompetitionRecruitmentDeadlineTest {
         var count = teamCount(1L, 2L);
         when(competitionTeamRepository.countByCompetitionIdsAndStatus(List.of(1L), Team.Status.RECRUITING))
                 .thenReturn(List.of(count));
-        var response = atFixedNow(() -> competitionService.getCompetitions(searchRequest()));
+        var response = atFixedNow(() -> competitionService.getCompetitions(1L, searchRequest()));
         assertThat(response.competitions()).extracting("teamCount").containsExactly(2L);
     }
 
@@ -82,7 +82,7 @@ class CompetitionRecruitmentDeadlineTest {
         when(competitionRepository.findBy(any(Specification.class), any()))
                 .thenReturn(new SliceImpl<Competition>(List.of()));
 
-        var response = atFixedNow(() -> competitionService.getCompetitions(searchRequest()));
+        var response = atFixedNow(() -> competitionService.getCompetitions(1L, searchRequest()));
 
         assertThat(response.competitions()).isEmpty();
         verifyNoInteractions(competitionTeamRepository);
@@ -109,7 +109,7 @@ class CompetitionRecruitmentDeadlineTest {
         when(competitionTeamRepository.countByCompetitionIdsAndStatus(List.of(1L), Team.Status.RECRUITING))
                 .thenReturn(List.of(count));
 
-        var response = atFixedNow(() -> competitionService.getClosingSoonCompetitions(new CompetitionPageRequest(null, null, null)));
+        var response = atFixedNow(() -> competitionService.getClosingSoonCompetitions(1L, new CompetitionPageRequest(null, null, null)));
 
         assertThat(response.competitions()).extracting("teamCount").containsExactly(2L);
     }

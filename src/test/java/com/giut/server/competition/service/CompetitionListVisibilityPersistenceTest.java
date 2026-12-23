@@ -238,11 +238,11 @@ class CompetitionListVisibilityPersistenceTest {
                 null, now.plusSeconds(7 * 86400 + 1));
         try (var time = org.mockito.Mockito.mockStatic(Instant.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             time.when(Instant::now).thenReturn(now);
-            var page = competitionService.getClosingSoonCompetitions(new CompetitionPageRequest(0, 1, null));
+            var page = competitionService.getClosingSoonCompetitions(1L, new CompetitionPageRequest(0, 1, null));
             assertThat(page.totalElements()).isEqualTo(2);
             assertThat(page.hasNext()).isTrue();
             assertThat(page.competitions()).extracting("id").containsExactly(earlier.getId());
-            var next = competitionService.getClosingSoonCompetitions(new CompetitionPageRequest(1, 1, null));
+            var next = competitionService.getClosingSoonCompetitions(1L, new CompetitionPageRequest(1, 1, null));
             assertThat(next.competitions()).extracting("id").containsExactly(later.getId());
         }
     }

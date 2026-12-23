@@ -22,6 +22,8 @@ public record PublicCompetitionResponse(
         String recruitmentStatusName,
         long viewCount,
         long scrapCount,
+        @Schema(description = "요청한 사용자가 스크랩했는지 여부", example = "true")
+        boolean scrapped,
         @Schema(description = "RECRUITING 상태의 팀 수. 공모전 마감일과 무관하게 팀 상태만 확인합니다.", example = "2")
         long teamCount,
         String primaryUrl,
@@ -34,6 +36,7 @@ public record PublicCompetitionResponse(
             CompetitionRecruitmentStatus recruitmentStatus,
             String primaryUrl,
             long scrapCount,
+            boolean scrapped,
             long teamCount
     ) {
         return new PublicCompetitionResponse(
@@ -53,9 +56,17 @@ public record PublicCompetitionResponse(
                 recruitmentStatus.getDisplayName(),
                 competition.getViewCount(),
                 scrapCount,
+                scrapped,
                 teamCount,
                 primaryUrl,
                 competition.isVerified()
         );
+    }
+
+    public PublicCompetitionResponse withScrapped(boolean scrapped) {
+        return new PublicCompetitionResponse(
+                id, title, activityType, activityTypeName, category, categoryName, hostOrganization, summary,
+                prizeInfo, totalPrizeAmount, applicationStartAt, applicationEndAt, recruitmentStatus,
+                recruitmentStatusName, viewCount, scrapCount, scrapped, teamCount, primaryUrl, verified);
     }
 }

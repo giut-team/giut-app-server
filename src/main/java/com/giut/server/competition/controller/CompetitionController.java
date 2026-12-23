@@ -61,21 +61,23 @@ public class CompetitionController {
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
     public ResponseEntity<PublicCompetitionListResponse> getCompetitions(
-            @Valid @ParameterObject @ModelAttribute CompetitionSearchRequest request
+            @Valid @ParameterObject @ModelAttribute CompetitionSearchRequest request,
+            org.springframework.security.core.Authentication authentication
     ) {
-        return ResponseEntity.ok(competitionService.getCompetitions(request));
+        return ResponseEntity.ok(competitionService.getCompetitions(Long.valueOf(authentication.getName()), request));
     }
 
     @GetMapping("/top5")
-    @Operation(summary = "인기 공모전 Top 5 조회", description = "마감 일시가 없거나 현재보다 미래인 게시 공모전 중 0.3 × LOG(1 + 조회수) + 0.7 × LOG(1 + 스크랩 수) 점수가 높은 상위 5개를 조회합니다. 인기 순위 후보 10개를 10분 간격으로 갱신하고 요청 시 마감 또는 게시 취소된 항목을 제외한 상위 5개를 반환합니다. 유효한 후보가 5개보다 적으면 다음 갱신 전까지 5개 미만일 수 있습니다. 점수가 같으면 조회수가 높은 공모전을 우선합니다. verified는 AUTO_VERIFIED 또는 MANUALLY_VERIFIED일 때만 true입니다.")
+    @Operation(summary = "인기 공모전 Top 5 조회", description = "마감 일시가 없거나 현재보다 미래인 게시 공모전 중 0.3 × LOG(1 + 조회수) + 0.7 × LOG(1 + 스크랩 수) 점수가 높은 상위 5개를 조회합니다. 인기 순위 후보 10개를 10분 간격으로 갱신하고 요청 시 마감 또는 게시 취소된 항목을 제외한 상위 5개를 반환합니다. 유효한 후보가 5개보다 적으면 다음 갱신 전까지 5개 미만일 수 있습니다. scrapped는 요청 시점의 값이고, scrapCount는 다음 갱신 때 바뀝니다. 점수가 같으면 조회수가 높은 공모전을 우선합니다. verified는 AUTO_VERIFIED 또는 MANUALLY_VERIFIED일 때만 true입니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "인기 공모전 조회 성공", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = PublicCompetitionResponse.class)), examples = @ExampleObject(value = SwaggerExamples.COMPETITION_LIST))),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
-    public ResponseEntity<java.util.List<PublicCompetitionResponse>> getTop5Competitions() {
-        return ResponseEntity.ok(top5Cache.getPublishedTop5());
+    public ResponseEntity<java.util.List<PublicCompetitionResponse>> getTop5Competitions(
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(top5Cache.getPublishedTop5(Long.valueOf(authentication.getName())));
     }
 
     @GetMapping("/closing-soon")
@@ -88,8 +90,10 @@ public class CompetitionController {
             @ApiResponse(responseCode = "500", description = "서버 내부 오류")
     })
     public ResponseEntity<PublicCompetitionListResponse> getClosingSoonCompetitions(
-            @Valid @ParameterObject @ModelAttribute CompetitionPageRequest request) {
-        return ResponseEntity.ok(competitionService.getClosingSoonCompetitions(request));
+            @Valid @ParameterObject @ModelAttribute CompetitionPageRequest request,
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(competitionService.getClosingSoonCompetitions(
+                Long.valueOf(authentication.getName()), request));
     }
 
     @GetMapping("/{competitionId}")
