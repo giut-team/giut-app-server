@@ -87,7 +87,8 @@ public class AppleService {
             }
 
             String email = appleJwtValidator.extractEmail(claims);
-            return appleAccountService.login(appleUserId, email, fullName, clientId, tokenResponse.refreshToken());
+            return LoginConflictRetry.login("Apple", () -> appleAccountService.login(
+                    appleUserId, email, fullName, clientId, tokenResponse.refreshToken()));
         } catch (AuthenticationFailedException | ConflictException e) {
             throw e;
         } catch (IllegalArgumentException | ParseException e) {
