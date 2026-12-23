@@ -10,6 +10,9 @@ import com.giut.server.team.dto.response.TeamDetailResponse;
 import com.giut.server.team.dto.response.TeamMemberListResponse;
 import com.giut.server.team.dto.response.TeamRecruitmentListResponse;
 import com.giut.server.team.dto.response.MyTeamApplicationListResponse;
+import com.giut.server.team.dto.response.MyTeamApplicationPageResponse;
+import com.giut.server.team.entity.TeamApplication;
+import java.time.Instant;
 import com.giut.server.team.dto.response.MyTeamListResponse;
 import com.giut.server.team.dto.response.TeamPageResponse;
 import com.giut.server.team.service.TeamService;
@@ -92,6 +95,28 @@ public class TeamController {
     public ResponseEntity<MyTeamApplicationListResponse> getMyInvitations(Authentication authentication) {
         Long userId = Long.valueOf(authentication.getName());
         return ResponseEntity.ok(teamService.getMyInvitations(userId));
+    }
+
+    @GetMapping("/applications/me/page")
+    @Operation(summary = "내 팀 지원 이력 페이지 조회",
+            description = "최신순 조회. 다음 페이지는 응답의 nextCursorAt과 nextCursorId를 함께 전달합니다. size는 1~100이며 기본값은 20입니다.")
+    @SecurityRequirement(name = "JWT")
+    public ResponseEntity<MyTeamApplicationPageResponse> getMyApplicationsPage(
+            Authentication authentication, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Instant cursorAt, @RequestParam(required = false) Long cursorId) {
+        return ResponseEntity.ok(teamService.getMyApplicationPage(
+                Long.valueOf(authentication.getName()), TeamApplication.Type.APPLICATION, size, cursorAt, cursorId));
+    }
+
+    @GetMapping("/invitations/me/page")
+    @Operation(summary = "받은 팀 합류 제안 이력 페이지 조회",
+            description = "최신순 조회. 다음 페이지는 응답의 nextCursorAt과 nextCursorId를 함께 전달합니다. size는 1~100이며 기본값은 20입니다.")
+    @SecurityRequirement(name = "JWT")
+    public ResponseEntity<MyTeamApplicationPageResponse> getMyInvitationsPage(
+            Authentication authentication, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Instant cursorAt, @RequestParam(required = false) Long cursorId) {
+        return ResponseEntity.ok(teamService.getMyApplicationPage(
+                Long.valueOf(authentication.getName()), TeamApplication.Type.INVITATION, size, cursorAt, cursorId));
     }
 
     @PostMapping
