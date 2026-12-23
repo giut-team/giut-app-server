@@ -202,7 +202,8 @@ public class ChatService {
         if (afterMessageId == null || afterMessageId < 0) {
             throw new IllegalArgumentException("동기화 커서는 0 이상이어야 합니다.");
         }
-        // Lock first so the room status is read after a concurrent update has completed.
+        requireActiveParticipantBeforeLock(chatRoomId, userId);
+        // Recheck membership after the lock to account for a concurrent leave.
         ChatRoom room = chatRoomRepository.findByIdForSync(chatRoomId)
                 .filter(candidate -> candidate.getStatus() == ChatRoom.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
@@ -295,9 +296,12 @@ public class ChatService {
         return ChatRoomResponse.of(chatRoom, findOtherParticipantId(chatRoom.getId(), userId), false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void leaveChatRoom(Long userId, Long chatRoomId) {
-        ChatRoom chatRoom = findActiveChatRoom(chatRoomId);
+        requireActiveParticipantBeforeLock(chatRoomId, userId);
+        ChatRoom chatRoom = chatRoomRepository.findByIdForUpdate(chatRoomId)
+                .filter(room -> room.getStatus() == ChatRoom.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
         ChatRoomMember participant = validateActiveParticipant(chatRoom.getId(), userId);
         participant.leave();
     }
@@ -380,6 +384,12 @@ public class ChatService {
         return chatRoomRepository.findById(chatRoomId)
                 .filter(chatRoom -> chatRoom.getStatus() == ChatRoom.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
+    }
+
+    private void requireActiveParticipantBeforeLock(Long chatRoomId, Long userId) {
+        if (!chatRoomMemberRepository.existsByChatRoomIdAndUserIdAndLeftAtIsNull(chatRoomId, userId)) {
+            throw new ForbiddenException("채팅방 참여자만 메시지를 이용할 수 있습니다.");
+        }
     }
 
     private ChatRoomMember validateActiveParticipant(Long chatRoomId, Long userId) {

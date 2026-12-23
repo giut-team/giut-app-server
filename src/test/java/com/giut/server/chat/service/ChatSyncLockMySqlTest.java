@@ -1,6 +1,10 @@
 package com.giut.server.chat.service;
 
 import com.giut.server.chat.entity.ChatRoom;
+import com.giut.server.chat.repository.ChatMessageRepository;
+import com.giut.server.global.exception.ForbiddenException;
+import com.giut.server.user.service.UserBlockService;
+import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.chat.entity.ChatRoomMember;
 import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.repository.ChatRoomMemberRepository;
@@ -48,6 +52,10 @@ class ChatSyncLockMySqlTest {
     @Autowired ChatRoomMemberRepository members;
     @Autowired UserRepository users;
     @Autowired ChatService chatService;
+    @Autowired ChatMessageCreator messageCreator;
+    @Autowired ChatMessageRepository messages;
+    @Autowired UserBlockService blockService;
+    @Autowired UserBlockRepository blocks;
     private Long roomId;
     private User user;
 
@@ -62,6 +70,8 @@ class ChatSyncLockMySqlTest {
 
     @AfterEach
     void cleanUp() {
+        messages.deleteAll();
+        blocks.deleteAll();
         members.deleteAll();
         rooms.deleteAll();
         users.deleteAll();
@@ -153,6 +163,62 @@ class ChatSyncLockMySqlTest {
         var first = chatService.sendMessage(user.getId(), roomId, request);
         var retry = chatService.sendMessage(user.getId(), roomId, request);
         assertThat(retry.messageId()).isEqualTo(first.messageId());
+    }
+
+    @Test
+    void nonParticipantIsRejectedBeforeTryingToLockRoom() throws Exception {
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockRoom(holder, "UPDATE");
+            assertThatThrownBy(() -> chatService.syncMessages(user.getId() + 10000, roomId, 0L, 30))
+                    .isInstanceOf(ForbiddenException.class);
+            holder.rollback();
+        }
+    }
+
+    @Test
+    void sendDoesNotPassConcurrentBlockOrPersistAfterBlock() throws Exception {
+        String unique = UUID.randomUUID().toString();
+        User other = users.saveAndFlush(User.createOAuthUser(unique + "@example.com", "상대",
+                User.OAuthProvider.KAKAO, unique));
+        members.saveAndFlush(ChatRoomMember.join(roomId, other.getId()));
+        Long participantId = members.findByChatRoomIdAndUserId(roomId, user.getId()).orElseThrow().getId();
+        String requestId = UUID.randomUUID().toString();
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement statement = holder.prepareStatement("SELECT id FROM users WHERE id = ? FOR UPDATE")) {
+                statement.setLong(1, user.getId());
+                statement.executeQuery().close();
+            }
+            assertThatThrownBy(() -> messageCreator.create(roomId, user.getId(), participantId, requestId, "내용"))
+                    .isInstanceOf(PessimisticLockingFailureException.class);
+            holder.commit();
+        }
+        blockService.block(other.getId(), user.getId());
+        assertThatThrownBy(() -> messageCreator.create(roomId, user.getId(), participantId, requestId, "내용"))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(messages.findBySenderIdAndClientMessageId(user.getId(), requestId)).isEmpty();
+    }
+
+    @Test
+    void sendDoesNotPassConcurrentLeaveOrPersistAfterLeave() throws Exception {
+        Long participantId = members.findByChatRoomIdAndUserId(roomId, user.getId()).orElseThrow().getId();
+        String requestId = UUID.randomUUID().toString();
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockRoom(holder, "UPDATE");
+            try (PreparedStatement statement = holder.prepareStatement(
+                    "UPDATE chat_room_members SET left_at = CURRENT_TIMESTAMP WHERE id = ?")) {
+                statement.setLong(1, participantId);
+                statement.executeUpdate();
+            }
+            assertThatThrownBy(() -> messageCreator.create(roomId, user.getId(), participantId, requestId, "내용"))
+                    .isInstanceOf(PessimisticLockingFailureException.class);
+            holder.commit();
+        }
+        assertThatThrownBy(() -> messageCreator.create(roomId, user.getId(), participantId, requestId, "내용"))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(messages.findBySenderIdAndClientMessageId(user.getId(), requestId)).isEmpty();
     }
 
     private void lockRoom(Connection connection, String mode) throws Exception {
