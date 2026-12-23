@@ -69,6 +69,7 @@ jobs:
           ./gradlew test --rerun \
             --tests '*.PortfolioItemConcurrencyMySqlTest' \
             --tests '*.KakaoFirstLoginRaceMySqlTest' \
+            --tests '*.AppleLoginRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
             --tests '*.NotificationMySqlTest'
@@ -83,6 +84,7 @@ jobs:
           suites = [
               "com.giut.server.profile.service.PortfolioItemConcurrencyMySqlTest",
               "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
+              "com.giut.server.auth.controller.AppleLoginRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
