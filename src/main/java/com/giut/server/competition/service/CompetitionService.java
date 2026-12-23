@@ -4,6 +4,7 @@ import com.giut.server.competition.util.CompetitionUrlNormalizer;
 
 import com.giut.server.competition.dto.request.CompetitionUrlRequest;
 import com.giut.server.competition.dto.request.AiCompetitionRequest;
+import com.giut.server.competition.dto.request.CompetitionParticipationFilter;
 import com.giut.server.competition.dto.request.CompetitionSearchRequest;
 import com.giut.server.competition.dto.request.CompetitionPageRequest;
 import com.giut.server.competition.dto.request.AdminCompetitionSearchRequest;
@@ -94,6 +95,9 @@ public class CompetitionService {
         if (request.status() != null) {
             specification = specification.and(hasRecruitmentStatus(request.status(), now));
         }
+        if (request.participation() != null) {
+            specification = specification.and(allowsParticipation(request.participation()));
+        }
         specification = specification.and(applicationPeriodWithin(request.from(), request.to()));
 
         // 목록은 COUNT 없이 size + 1건만 읽고(Slice), 전체 개수는 따로 구한다.
@@ -104,7 +108,7 @@ public class CompetitionService {
 
         LongSupplier totalCounter = () -> competitionListCountCache.get(
                 new CompetitionListCountCache.Key(request.category(), request.activityType(), request.status(),
-                        request.normalizedKeyword(), request.from(), request.to()),
+                        request.normalizedKeyword(), request.from(), request.to(), request.participation()),
                 () -> competitionRepository.count(listSpecification));
         Page<Competition> competitionPage = new PageImpl<>(
                 slice.getContent(), pageable, totalElements(slice, pageable, totalCounter));
@@ -591,6 +595,12 @@ public class CompetitionService {
 
     private Specification<Competition> hasActivityType(Competition.ActivityType activityType) {
         return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("activityType"), activityType);
+    }
+
+    /** 참가 형태가 확인되지 않은(null) 공모전은 IN 조건에 맞지 않아 빠진다. */
+    private Specification<Competition> allowsParticipation(CompetitionParticipationFilter participation) {
+        return (root, query, criteriaBuilder) ->
+                root.get("participationType").in(participation.getParticipationTypes());
     }
 
     private Specification<Competition> hasRecruitmentStatus(

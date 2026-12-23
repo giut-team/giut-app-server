@@ -1,5 +1,6 @@
 package com.giut.server.competition.service;
 
+import com.giut.server.competition.dto.request.CompetitionParticipationFilter;
 import com.giut.server.competition.dto.request.CompetitionSearchRequest;
 import com.giut.server.competition.dto.response.PublicCompetitionListResponse;
 import com.giut.server.competition.entity.Competition;
@@ -85,10 +86,45 @@ class CompetitionListCountCachePersistenceTest {
         assertThat(periodTotal("2099-03-02", "2099-03-14")).isEqualTo(3);
     }
 
+    @Test
+    void keepsTotalsOfDifferentParticipationFiltersSeparately() {
+        publishWithParticipation(2, Competition.ParticipationType.TEAM);
+        publishWithParticipation(3, Competition.ParticipationType.INDIVIDUAL);
+        publishWithParticipation(1, Competition.ParticipationType.BOTH);
+        publishWithParticipation(1, null);
+
+        assertThat(participationTotal(null)).isEqualTo(7);
+        assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
+        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
+
+        // 공모전이 늘어도 필터마다 처음 센 개수를 그대로 쓴다. 즉 위 개수는 캐시에서 나온다.
+        publishWithParticipation(1, Competition.ParticipationType.BOTH);
+        assertThat(participationTotal(null)).isEqualTo(7);
+        assertThat(participationTotal(CompetitionParticipationFilter.TEAM)).isEqualTo(3);
+        assertThat(participationTotal(CompetitionParticipationFilter.INDIVIDUAL)).isEqualTo(4);
+    }
+
+    private void publishWithParticipation(int count, Competition.ParticipationType type) {
+        Instant now = Instant.now();
+        for (int i = 0; i < count; i++) {
+            Competition competition = Competition.create("참가 형태", Competition.Category.GAME_SOFTWARE, "Giut 주최",
+                    "대학생", "목록 소개", now.minusSeconds(3600), now.plusSeconds(86_400),
+                    Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.UNVERIFIED, null);
+            competition.changeParticipationType(type);
+            competitions.saveAndFlush(competition);
+        }
+    }
+
+    /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
+    private long participationTotal(CompetitionParticipationFilter participation) {
+        return competitionService.getCompetitions(1L, new CompetitionSearchRequest(0, 2, null,
+                Competition.Category.GAME_SOFTWARE, null, null, null, null, null, participation)).totalElements();
+    }
+
     /** 결과가 모두 한 페이지(2건)를 넘어 전체 개수를 캐시에서 가져온다. */
     private long periodTotal(String from, String to) {
         return competitionService.getCompetitions(1L, new CompetitionSearchRequest(0, 2, null, Competition.Category.ETC,
-                null, null, null, from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to)))
+                null, null, null, from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to), null))
                 .totalElements();
     }
 

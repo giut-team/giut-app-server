@@ -452,7 +452,8 @@ class CompetitionListVisibilityPersistenceTest {
         competition(Competition.PublicationStatus.DRAFT);
         mvc.perform(get("/api/competitions")).andExpect(status().isUnauthorized());
         for (String[] param : List.of(new String[]{"page", "-1"}, new String[]{"size", "0"},
-                new String[]{"size", "21"}, new String[]{"category", "INVALID"}, new String[]{"status", "DRAFT"})) {
+                new String[]{"size", "21"}, new String[]{"category", "INVALID"}, new String[]{"status", "DRAFT"},
+                new String[]{"participation", "BOTH"}, new String[]{"participation", "INVALID"})) {
             mvc.perform(as(admin, get("/api/competitions").param(param[0], param[1])))
                     .andExpect(status().isBadRequest());
         }
@@ -694,6 +695,41 @@ class CompetitionListVisibilityPersistenceTest {
                     .andExpect(jsonPath(item, hasEntry("participationType", type)))
                     .andExpect(jsonPath(item, hasEntry("participationTypeName", name)));
         }
+    }
+
+    /** 둘 다 가능한 공모전은 양쪽에 나오고, 확인되지 않은 공모전은 필터를 보내지 않을 때만 나온다. */
+    @Test
+    void participationFilterSelectsAllowedTypesAndCombinesWithOtherFilters() throws Exception {
+        for (Competition.Category category : List.of(Competition.Category.WEB_MOBILE_IT, Competition.Category.ETC)) {
+            String prefix = category == Competition.Category.ETC ? "기타 " : "";
+            saveParticipation(prefix + "개인", category, Competition.ParticipationType.INDIVIDUAL);
+            saveParticipation(prefix + "팀", category, Competition.ParticipationType.TEAM);
+            saveParticipation(prefix + "모두", category, Competition.ParticipationType.BOTH);
+            saveParticipation(prefix + "미확인", category, null);
+        }
+
+        assertFilteredTitles(Map.of(),
+                "개인", "팀", "모두", "미확인", "기타 개인", "기타 팀", "기타 모두", "기타 미확인");
+        assertFilteredTitles(Map.of("participation", "TEAM"), "팀", "모두", "기타 팀", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL"), "개인", "모두", "기타 개인", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "TEAM", "category", "ETC"), "기타 팀", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL", "keyword", "모두"), "모두", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL", "keyword", "팀"));
+    }
+
+    private void saveParticipation(String title, Competition.Category category, Competition.ParticipationType type) {
+        Competition competition = save(title, "주최", category, Competition.PublicationStatus.PUBLISHED,
+                Instant.now().minusSeconds(3600), Instant.now().plusSeconds(7200));
+        competition.changeParticipationType(type);
+        competitions.saveAndFlush(competition);
+    }
+
+    private void assertFilteredTitles(Map<String, String> params, String... titles) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/competitions");
+        params.forEach(request::param);
+        mvc.perform(as(verified, request)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(titles.length))
+                .andExpect(jsonPath("$.competitions[*].title").value(containsInAnyOrder(titles)));
     }
 
     private void savePeriod(String title, Instant start, Instant end) {

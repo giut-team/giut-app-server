@@ -95,7 +95,7 @@ class CompetitionSortMySqlBenchmarkTest {
         }
         report.append(row("sort=SCRAPS page=200(깊은 페이지)", () -> list(CompetitionSort.SCRAPS, 200)));
         report.append(row("sort=SCRAPS keyword=7", () -> service.getCompetitions(
-                1L, new CompetitionSearchRequest(0, 20, "7", null, null, null, CompetitionSort.SCRAPS, null, null))));
+                1L, new CompetitionSearchRequest(0, 20, "7", null, null, null, CompetitionSort.SCRAPS, null, null, null))));
 
         // 정렬 결과가 실제 스크랩 수 순서인지 확인(성능 비교의 전제).
         PublicCompetitionListResponse top = list(CompetitionSort.SCRAPS, 0);
@@ -200,7 +200,7 @@ class CompetitionSortMySqlBenchmarkTest {
     }
 
     private PublicCompetitionListResponse list(CompetitionSort sort, int page) {
-        return service.getCompetitions(1L, new CompetitionSearchRequest(page, 20, null, null, null, null, sort, null, null));
+        return service.getCompetitions(1L, new CompetitionSearchRequest(page, 20, null, null, null, null, sort, null, null, null));
     }
 
     private String row(String name, Supplier<PublicCompetitionListResponse> call) {
