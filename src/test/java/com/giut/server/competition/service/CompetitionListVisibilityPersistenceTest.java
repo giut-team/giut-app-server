@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,9 +26,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -669,6 +672,28 @@ class CompetitionListVisibilityPersistenceTest {
             mvc.perform(as(verified, get("/api/competitions").param("to", invalid))).andExpect(status().isBadRequest());
         }
         assertPeriodTitles("0001-01-01", "9999-12-31", "하루짜리");
+    }
+
+    /** 확인되지 않은 공모전도 두 필드를 빼지 않고 null로 준다. */
+    @ParameterizedTest
+    @CsvSource({"INDIVIDUAL, 개인", "TEAM, 팀", "BOTH, 팀 · 개인 모두", ","})
+    void participationTypeAndNameAppearInEveryPublicResponse(String type, String name) throws Exception {
+        Competition competition = competition(Competition.PublicationStatus.PUBLISHED);
+        competition.changeParticipationType(type == null ? null : Competition.ParticipationType.valueOf(type));
+        competitions.saveAndFlush(competition);
+        top5Cache.refresh();
+
+        for (var endpoint : Map.of(
+                "/api/competitions", "$.competitions[0]",
+                "/api/competitions/closing-soon", "$.competitions[0]",
+                "/api/competitions/top5", "$[0]",
+                "/api/competitions/" + competition.getId(), "$").entrySet()) {
+            String item = endpoint.getValue();
+            mvc.perform(as(verified, get(endpoint.getKey()))).andExpect(status().isOk())
+                    .andExpect(jsonPath(item + ".id").value(competition.getId()))
+                    .andExpect(jsonPath(item, hasEntry("participationType", type)))
+                    .andExpect(jsonPath(item, hasEntry("participationTypeName", name)));
+        }
     }
 
     private void savePeriod(String title, Instant start, Instant end) {

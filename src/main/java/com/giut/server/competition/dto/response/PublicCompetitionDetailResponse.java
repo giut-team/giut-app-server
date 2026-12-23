@@ -11,6 +11,10 @@ public record PublicCompetitionDetailResponse(
         String title,
         Competition.ActivityType activityType,
         String activityTypeName,
+        @Schema(description = "참가 형태. 확인되지 않은 공모전은 null입니다.", example = "BOTH", nullable = true)
+        Competition.ParticipationType participationType,
+        @Schema(description = "참가 형태 표시 이름. 참가 형태가 null이면 null입니다.", example = "팀 · 개인 모두", nullable = true)
+        String participationTypeName,
         Competition.Category category,
         String categoryName,
         String hostOrganization,
@@ -51,6 +55,8 @@ public record PublicCompetitionDetailResponse(
                 competition.getTitle(),
                 competition.getActivityType(),
                 competition.getActivityType() == null ? null : competition.getActivityType().getDisplayName(),
+                competition.getParticipationType(),
+                competition.getParticipationType() == null ? null : competition.getParticipationType().getDisplayName(),
                 competition.getCategory(),
                 competition.getCategory().getDisplayName(),
                 competition.getHostOrganization(),

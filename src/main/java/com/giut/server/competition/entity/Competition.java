@@ -287,8 +287,12 @@ public class Competition extends BaseTimeEntity {
         private final String displayName;
     }
 
+    @Getter
+    @RequiredArgsConstructor
     public enum ParticipationType {
-        INDIVIDUAL, TEAM, BOTH;
+        INDIVIDUAL("개인"), TEAM("팀"), BOTH("팀 · 개인 모두");
+
+        private final String displayName;
 
         /** isTeam은 팀 신청 가능 여부만 뜻한다. true여도 개인 신청이 되는지는 알 수 없어 BOTH가 아니라 TEAM으로 본다. */
         public static ParticipationType fromIsTeam(Boolean isTeam) {

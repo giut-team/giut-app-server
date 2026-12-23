@@ -27,7 +27,7 @@ public final class SwaggerExamples {
             """;
 
     public static final String COMPETITION_LIST = """
-            [{"id":1,"title":"서울시 데이터 분석 공모전","category":"WEB_MOBILE_IT","categoryName":"웹/모바일/IT","hostOrganization":"서울특별시","summary":"공공 데이터 활용 아이디어 공모전","applicationStartAt":"2026-09-15T00:00:00Z","applicationEndAt":"2026-10-06T14:59:59Z","recruitmentStatus":"OPEN","recruitmentStatusName":"모집 중","viewCount":42,"scrapCount":8,"scrapped":true,"teamCount":2,"primaryUrl":"https://example.com/recruitment","verified":true}]
+            [{"id":1,"title":"서울시 데이터 분석 공모전","participationType":"BOTH","participationTypeName":"팀 · 개인 모두","category":"WEB_MOBILE_IT","categoryName":"웹/모바일/IT","hostOrganization":"서울특별시","summary":"공공 데이터 활용 아이디어 공모전","applicationStartAt":"2026-09-15T00:00:00Z","applicationEndAt":"2026-10-06T14:59:59Z","recruitmentStatus":"OPEN","recruitmentStatusName":"모집 중","viewCount":42,"scrapCount":8,"scrapped":true,"teamCount":2,"primaryUrl":"https://example.com/recruitment","verified":true}]
             """;
 
     public static final String COMPETITION_PAGE = """
@@ -36,6 +36,8 @@ public final class SwaggerExamples {
                 {
                   "id": 1,
                   "title": "서울시 데이터 분석 공모전",
+                  "participationType": "BOTH",
+                  "participationTypeName": "팀 · 개인 모두",
                   "category": "WEB_MOBILE_IT",
                   "categoryName": "웹/모바일/IT",
                   "hostOrganization": "서울특별시",
@@ -64,6 +66,8 @@ public final class SwaggerExamples {
             {
               "id": 1,
               "title": "서울시 데이터 분석 공모전",
+              "participationType": "BOTH",
+              "participationTypeName": "팀 · 개인 모두",
               "category": "WEB_MOBILE_IT",
               "categoryName": "웹/모바일/IT",
               "hostOrganization": "서울특별시",
