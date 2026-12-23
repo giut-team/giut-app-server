@@ -58,8 +58,9 @@ public class ChatRedisConfig {
     @Bean
     RedisChatMessageRelay redisChatMessageRelay(StringRedisTemplate redisTemplate, ObjectMapper objectMapper,
                                                ChannelTopic chatRedisTopic, ChatMessageBroadcaster broadcaster,
-                                               @Qualifier("chatRedisPublishExecutor") TaskExecutor publishExecutor) {
-        return new RedisChatMessageRelay(redisTemplate, objectMapper, chatRedisTopic, broadcaster, publishExecutor);
+                                               @Qualifier("chatRedisPublishExecutor") TaskExecutor publishExecutor,
+                                               MeterRegistry meterRegistry) {
+        return new RedisChatMessageRelay(redisTemplate, objectMapper, chatRedisTopic, broadcaster, publishExecutor, meterRegistry);
     }
 
     @Bean

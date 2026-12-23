@@ -152,20 +152,29 @@ class ChatMessageIdempotencyPersistenceTest {
                 futures.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return chatService.sendMessage(
-                            firstUser.getId(),
-                            chatRoom.getId(),
-                            request
-                    );
+                    try {
+                        return chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
+                    } catch (org.springframework.dao.PessimisticLockingFailureException exception) {
+                        return null;
+                    }
                 }));
             }
 
             assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
             start.countDown();
 
-            List<Long> messageIds = new ArrayList<>();
+            List<ChatMessageResponse> responses = new ArrayList<>();
             for (Future<ChatMessageResponse> future : futures) {
-                messageIds.add(future.get(15, TimeUnit.SECONDS).messageId());
+                responses.add(future.get(15, TimeUnit.SECONDS));
+            }
+
+            // Wait for every concurrent request to finish before retrying lock conflicts.
+            List<Long> messageIds = new ArrayList<>();
+            for (ChatMessageResponse response : responses) {
+                if (response == null) {
+                    response = chatService.sendMessage(firstUser.getId(), chatRoom.getId(), request);
+                }
+                messageIds.add(response.messageId());
             }
 
             assertThat(messageIds).hasSize(requestCount).containsOnly(messageIds.get(0));

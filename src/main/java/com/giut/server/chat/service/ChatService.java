@@ -5,6 +5,7 @@ import com.giut.server.chat.event.ChatMessageEvent;
 import com.giut.server.chat.dto.request.CreatePersonalChatRoomRequest;
 import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.dto.response.ChatMessageListResponse;
+import com.giut.server.chat.dto.response.ChatSyncResponse;
 import com.giut.server.chat.dto.response.ChatMessageResponse;
 import com.giut.server.chat.dto.response.ChatRoomResponse;
 import com.giut.server.chat.dto.response.ChatRoomListResponse;
@@ -29,6 +30,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.util.List;
 import java.util.Objects;
@@ -195,6 +197,26 @@ public class ChatService {
         return ChatMessageResponse.from(message);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChatSyncResponse syncMessages(Long userId, Long chatRoomId, Long afterMessageId, int size) {
+        if (afterMessageId == null || afterMessageId < 0) {
+            throw new IllegalArgumentException("동기화 커서는 0 이상이어야 합니다.");
+        }
+        requireActiveParticipantBeforeLock(chatRoomId, userId);
+        // Recheck membership after the lock to account for a concurrent leave.
+        ChatRoom room = chatRoomRepository.findByIdForSync(chatRoomId)
+                .filter(candidate -> candidate.getStatus() == ChatRoom.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
+        validateActiveParticipant(room.getId(), userId);
+        chatBlockPolicy.requireRoomCanBeUsed(room, userId);
+        Slice<ChatMessage> page = chatMessageRepository.findByChatRoomIdAndStatusAndIdGreaterThanOrderByIdAsc(
+                chatRoomId, ChatMessage.Status.ACTIVE, afterMessageId, PageRequest.of(0, normalizeSize(size)));
+        List<ChatMessage> messages = page.getContent();
+        Long syncCursor = messages.isEmpty() ? afterMessageId : messages.getLast().getId();
+        return new ChatSyncResponse(chatRoomId, messages.stream().map(ChatMessageResponse::from).toList(),
+                page.hasNext(), syncCursor);
+    }
+
     @Transactional(readOnly = true)
     public ChatMessageListResponse getMessages(
             Long userId,
@@ -274,9 +296,12 @@ public class ChatService {
         return ChatRoomResponse.of(chatRoom, findOtherParticipantId(chatRoom.getId(), userId), false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void leaveChatRoom(Long userId, Long chatRoomId) {
-        ChatRoom chatRoom = findActiveChatRoom(chatRoomId);
+        requireActiveParticipantBeforeLock(chatRoomId, userId);
+        ChatRoom chatRoom = chatRoomRepository.findByIdForUpdate(chatRoomId)
+                .filter(room -> room.getStatus() == ChatRoom.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
         ChatRoomMember participant = validateActiveParticipant(chatRoom.getId(), userId);
         participant.leave();
     }
@@ -359,6 +384,12 @@ public class ChatService {
         return chatRoomRepository.findById(chatRoomId)
                 .filter(chatRoom -> chatRoom.getStatus() == ChatRoom.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("채팅방을 찾을 수 없습니다."));
+    }
+
+    private void requireActiveParticipantBeforeLock(Long chatRoomId, Long userId) {
+        if (!chatRoomMemberRepository.existsByChatRoomIdAndUserIdAndLeftAtIsNull(chatRoomId, userId)) {
+            throw new ForbiddenException("채팅방 참여자만 메시지를 이용할 수 있습니다.");
+        }
     }
 
     private ChatRoomMember validateActiveParticipant(Long chatRoomId, Long userId) {
