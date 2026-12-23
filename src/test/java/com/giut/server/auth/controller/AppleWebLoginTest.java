@@ -1,5 +1,6 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.AppleJwkSourceConfig;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
@@ -87,6 +88,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.show-sql=false", "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "jwt.expiration-time=3600000", "jwt.refresh-expiration-time=1209600000",
         "app.oauth.success-redirect-uri=https://web.example.com/",
+        "apple.token-encryption-key=",
         "apple.client-id=store.giut.test", "apple.redirect-uri=https://api.example.com/api/oauth/apple/callback",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
@@ -109,6 +111,7 @@ class AppleWebLoginTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private DataSource dataSource;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
@@ -135,6 +138,7 @@ class AppleWebLoginTest {
 
     @AfterEach
     void cleanUp() {
+        refreshTokens.deleteAll();
         users.deleteAll();
     }
 
@@ -297,6 +301,20 @@ class AppleWebLoginTest {
                 .andExpect(status().isBadGateway())
                 .andExpect(cookie().doesNotExist("giut_access_token"));
         assertThat(users.count()).isZero();
+    }
+
+    /** 이 클래스는 암호화 키 없이 뜬다. 키가 있을 때의 저장은 MobileAppleAuthTest가 확인한다. */
+    @Test
+    void missingEncryptionKeyReturnsBadGatewayWithoutCreatingUserOrToken() throws Exception {
+        stubAppleKeys();
+        stubAppleToken(HttpStatus.OK, "{\"id_token\":\"" + identityToken(APPLE_USER_ID, null, signingKey, WEB_CLIENT_ID)
+                + "\",\"refresh_token\":\"apple-refresh-token\"}");
+
+        mvc.perform(callbackRequest(APPLE_USER_ID))
+                .andExpect(status().isBadGateway())
+                .andExpect(cookie().doesNotExist("giut_access_token"));
+        assertThat(users.count()).isZero();
+        assertThat(refreshTokens.count()).isZero();
     }
 
     @ParameterizedTest

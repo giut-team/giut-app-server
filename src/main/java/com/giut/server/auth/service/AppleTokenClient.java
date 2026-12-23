@@ -24,6 +24,7 @@ import java.time.Duration;
 public class AppleTokenClient {
 
     private static final String APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token";
+    private static final String APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke";
     private static final Duration APPLE_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final WebClient webClient;
@@ -41,11 +42,7 @@ public class AppleTokenClient {
         }
 
         try {
-            String responseBody = webClient.post()
-                    .uri(APPLE_TOKEN_URL)
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(BodyInserters.fromFormData(form))
-                    .retrieve()
+            String responseBody = post(APPLE_TOKEN_URL, form)
                     .bodyToMono(String.class)
                     .block(APPLE_REQUEST_TIMEOUT);
 
@@ -54,11 +51,16 @@ public class AppleTokenClient {
             }
 
             JsonObject response = JsonParser.parseString(responseBody).getAsJsonObject();
-            if (!response.has("id_token") || response.get("id_token").isJsonNull()) {
+            String identityToken = stringField(response, "id_token");
+            if (identityToken == null) {
                 throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple identity token이 없습니다.");
             }
+            String refreshToken = stringField(response, "refresh_token");
+            if (refreshToken == null) {
+                log.warn("Apple token response has no refresh_token. clientId={}", clientId);
+            }
 
-            return new AppleTokenResponse(response.get("id_token").getAsString());
+            return new AppleTokenResponse(identityToken, refreshToken);
         } catch (AppleApiException e) {
             throw e;
         } catch (WebClientResponseException e) {
@@ -77,16 +79,54 @@ public class AppleTokenClient {
         }
     }
 
+    /**
+     * 회원의 Apple 계정과 기웃의 연결을 끊는다. 이미 무효가 된 토큰이어도 Apple은 성공으로 응답한다.
+     *
+     * @param clientId 토큰을 발급받을 때 쓴 값이어야 한다.
+     */
+    public void revokeRefreshToken(String refreshToken, String clientId) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("client_id", clientId);
+        form.add("client_secret", appleClientSecretProvider.createClientSecret(clientId));
+        form.add("token", refreshToken);
+        form.add("token_type_hint", "refresh_token");
+
+        try {
+            post(APPLE_REVOKE_URL, form).toBodilessEntity().block(APPLE_REQUEST_TIMEOUT);
+        } catch (WebClientResponseException e) {
+            log.warn("Apple token revocation failed. status={}, error={}, description={}",
+                    e.getStatusCode().value(), errorField(e, "error"), errorField(e, "error_description"));
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 폐기에 실패했습니다.");
+        } catch (RuntimeException e) {
+            log.warn("Apple token revocation failed. reason={}", e.getMessage());
+            throw new AppleApiException(HttpStatus.BAD_GATEWAY, "Apple 토큰 폐기에 실패했습니다.");
+        }
+    }
+
+    private WebClient.ResponseSpec post(String url, MultiValueMap<String, String> form) {
+        return webClient.post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(BodyInserters.fromFormData(form))
+                .retrieve();
+    }
+
     /** 오류 본문의 값. 본문이 JSON이 아니거나 값이 없으면 null */
     private String errorField(WebClientResponseException e, String name) {
         try {
-            JsonElement value = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject().get(name);
-            return value == null ? null : value.getAsString();
+            return stringField(JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject(), name);
         } catch (RuntimeException parseFailure) {
             return null;
         }
     }
 
-    public record AppleTokenResponse(String identityToken) {
+    /** 값이 없거나 비어 있으면 null */
+    private static String stringField(JsonObject json, String name) {
+        JsonElement value = json.get(name);
+        return value == null || value.isJsonNull() || value.getAsString().isBlank() ? null : value.getAsString();
+    }
+
+    /** @param refreshToken 탈퇴할 때 Apple 연결을 끊는 데 쓴다. Apple이 주지 않았으면 null */
+    public record AppleTokenResponse(String identityToken, String refreshToken) {
     }
 }

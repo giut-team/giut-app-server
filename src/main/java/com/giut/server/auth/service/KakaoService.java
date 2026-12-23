@@ -8,9 +8,7 @@ import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.exception.KakaoApiException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
@@ -88,29 +86,7 @@ public class KakaoService {
     }
 
     private LoginResponse loginMember(KakaoUserInfo userInfo) {
-        try {
-            return kakaoAccountService.login(userInfo);
-        } catch (DataIntegrityViolationException e) {
-            ConstraintViolationException violation = findUniqueViolation(e);
-            if (violation == null) {
-                throw e;
-            }
-            // 같은 회원의 첫 로그인이 동시에 들어와 다른 요청이 먼저 저장했다. 롤백된 뒤 새 트랜잭션에서 다시 조회하면
-            // 같은 카카오 계정은 그 회원으로 로그인되고, 다른 계정과 이메일이 겹친 경우는 409가 된다.
-            log.info("Kakao login retried after unique constraint conflict. constraint={}", violation.getConstraintName());
-            return kakaoAccountService.login(userInfo);
-        }
-    }
-
-    /** Spring이 Hibernate 예외를 한 겹 더 감싸 변환하는 경로가 있어 cause 체인 전체에서 찾는다. */
-    private static ConstraintViolationException findUniqueViolation(Throwable t) {
-        for (; t != null; t = t.getCause()) {
-            if (t instanceof ConstraintViolationException violation
-                    && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
-                return violation;
-            }
-        }
-        return null;
+        return LoginConflictRetry.login("Kakao", () -> kakaoAccountService.login(userInfo));
     }
 
     private String getAccessToken(String authorizationCode) {

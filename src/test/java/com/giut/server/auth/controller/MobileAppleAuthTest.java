@@ -1,5 +1,7 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.entity.AppleRefreshToken;
+import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
@@ -18,20 +20,29 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
+import org.springframework.security.crypto.encrypt.AesBytesEncryptor;
+import org.springframework.security.crypto.encrypt.AesBytesEncryptor.CipherAlgorithm;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -41,9 +52,14 @@ import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import reactor.core.publisher.Mono;
 
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -67,6 +83,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.show-sql=false", "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "jwt.expiration-time=3600000", "jwt.refresh-expiration-time=1209600000",
         "app.oauth.success-redirect-uri=https://web.example.com/",
+        "apple.token-encryption-key=" + MobileAppleAuthTest.ENCRYPTION_KEY,
         "apple.client-id=store.giut.test", "apple.redirect-uri=https://api.example.com/api/oauth/apple/callback",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
@@ -75,8 +92,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
 })
 @Import(AppleWebLoginTest.AppleClientConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class MobileAppleAuthTest {
 
+    /** 테스트용 가짜 키: "0123456789abcdef0123456789abcdef" */
+    static final String ENCRYPTION_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     private static final String LOGIN = "/api/oauth/apple/mobile";
     private static final String KEYS_URL = "https://appleid.apple.com/auth/keys";
     private static final String TOKEN_URL = "https://appleid.apple.com/auth/token";
@@ -93,6 +113,7 @@ class MobileAppleAuthTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private AppleWebLoginTest.FreshAppleJwkSource appleJwkSource;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
@@ -115,6 +136,7 @@ class MobileAppleAuthTest {
 
     @AfterEach
     void cleanUp() {
+        refreshTokens.deleteAll();
         users.deleteAll();
     }
 
@@ -164,6 +186,46 @@ class MobileAppleAuthTest {
         assertThat(users.count()).isEqualTo(1);
     }
 
+    @Test
+    void webAndMobileKeepSeparateEncryptedRefreshTokensAndReloginReplacesOnlyItsOwn(CapturedOutput output) throws Exception {
+        String responses = loginOnWeb("web-secret-1") + loginOnMobile("app-secret-1");
+        assertThat(storedTokens()).isEqualTo(Map.of(WEB_CLIENT_ID, "web-secret-1", MOBILE_CLIENT_ID, "app-secret-1"));
+
+        responses += loginOnMobile("app-secret-2");
+        assertThat(storedTokens()).isEqualTo(Map.of(WEB_CLIENT_ID, "web-secret-1", MOBILE_CLIENT_ID, "app-secret-2"));
+
+        responses += loginOnWeb("web-secret-2");
+        assertThat(storedTokens()).isEqualTo(Map.of(WEB_CLIENT_ID, "web-secret-2", MOBILE_CLIENT_ID, "app-secret-2"));
+        assertThat(refreshTokens.findAll()).extracting(AppleRefreshToken::getEncryptedToken)
+                .noneMatch(stored -> stored.contains("secret"));
+        assertThat(responses + output).doesNotContain("web-secret", "app-secret", ENCRYPTION_KEY);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"refresh_token\":\"\""})
+    void loginWithoutRefreshTokenKeepsTheStoredOne(String refreshTokenField) throws Exception {
+        loginOnMobile("app-secret-1");
+
+        stubAppleToken(HttpStatus.OK, "{\"id_token\":\"" + validExchangedToken() + "\"" + refreshTokenField + "}");
+        mvc.perform(mobileLoginRequest(validAppToken())).andExpect(status().isOk());
+
+        assertThat(storedTokens()).isEqualTo(Map.of(MOBILE_CLIENT_ID, "app-secret-1"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = User.Status.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    void inactiveMemberIsUnauthorizedWithoutChangingTheStoredRefreshToken(User.Status inactive) throws Exception {
+        loginOnMobile("app-secret-1");
+        User member = users.findAll().getFirst();
+        ReflectionTestUtils.setField(member, "status", inactive);
+        users.saveAndFlush(member);
+
+        stubAppleToken(HttpStatus.OK, tokenResponse(validExchangedToken(), "app-secret-2"));
+        mvc.perform(mobileLoginRequest(validAppToken())).andExpect(status().isUnauthorized());
+
+        assertThat(storedTokens()).isEqualTo(Map.of(MOBILE_CLIENT_ID, "app-secret-1"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("rejectedLogins")
     void rejectedAppleLoginIsUnauthorizedWithoutCreatingMember(
@@ -192,6 +254,34 @@ class MobileAppleAuthTest {
                         tokenResponse(identityToken(MOBILE_CLIENT_ID, null, "001234.other-user.0002", 600))),
                 arguments("JWT 형식이 아닌 토큰", "not-a-jwt", HttpStatus.OK, exchanged),
                 arguments("Apple이 거절한 인가 코드", validAppToken(), HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}"));
+    }
+
+    /** 로그인 응답의 본문과 헤더. */
+    private String loginOnMobile(String refreshToken) throws Exception {
+        stubAppleToken(HttpStatus.OK, tokenResponse(validExchangedToken(), refreshToken));
+        return responseText(mvc.perform(mobileLoginRequest(validAppToken())).andExpect(status().isOk()).andReturn());
+    }
+
+    private String loginOnWeb(String refreshToken) throws Exception {
+        stubAppleToken(HttpStatus.OK,
+                tokenResponse(identityToken(WEB_CLIENT_ID, null, APPLE_USER_ID, 600), refreshToken));
+        return responseText(mvc.perform(webCallbackRequest(identityToken(WEB_CLIENT_ID, NONCE, APPLE_USER_ID, 600)))
+                .andExpect(status().isFound()).andReturn());
+    }
+
+    private static String responseText(MvcResult result) throws Exception {
+        var response = result.getResponse();
+        return response.getContentAsString() + response.getHeaderNames().stream()
+                .map(name -> name + response.getHeaders(name)).collect(Collectors.joining());
+    }
+
+    /** client ID별로 저장된 토큰의 원문. 같은 client ID가 두 행이면 toMap이 실패한다. */
+    private Map<String, String> storedTokens() {
+        var decryptor = new AesBytesEncryptor(new SecretKeySpec(Base64.getDecoder().decode(ENCRYPTION_KEY), "AES"),
+                CipherAlgorithm.GCM.defaultIvGenerator(), CipherAlgorithm.GCM);
+        return refreshTokens.findAll().stream().collect(Collectors.toMap(AppleRefreshToken::getClientId,
+                stored -> new String(decryptor.decrypt(Base64.getDecoder().decode(stored.getEncryptedToken())),
+                        StandardCharsets.UTF_8)));
     }
 
     /** 본문의 email은 쓰지 않는 값이다. 무시되는지 보려고 Apple 토큰과 다른 값을 넣는다. */
@@ -232,6 +322,10 @@ class MobileAppleAuthTest {
 
     private static String tokenResponse(String identityToken) {
         return "{\"id_token\":\"" + identityToken + "\"}";
+    }
+
+    private static String tokenResponse(String identityToken, String refreshToken) {
+        return "{\"id_token\":\"" + identityToken + "\",\"refresh_token\":\"" + refreshToken + "\"}";
     }
 
     /** Apple 토큰 교환 요청의 form 본문. */

@@ -253,7 +253,7 @@ class UserWithdrawalPersistenceTest {
         mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
         Map<String, Object> claims = Map.of("sub", target.getOauthProviderId(), "email", target.getEmail());
         when(appleValidator.validateAndGetClaims(eq("callback-token"), any(), eq("nonce"))).thenReturn(claims);
-        when(appleTokens.exchangeAuthorizationCode(eq("code"), any(), any())).thenReturn(new AppleTokenClient.AppleTokenResponse("exchange-token"));
+        when(appleTokens.exchangeAuthorizationCode(eq("code"), any(), any())).thenReturn(new AppleTokenClient.AppleTokenResponse("exchange-token", "refresh-token"));
         when(appleValidator.validateAndGetClaims(eq("exchange-token"), any())).thenReturn(claims);
         when(appleValidator.extractAppleUserId(claims)).thenReturn(target.getOauthProviderId());
         when(appleValidator.extractEmail(claims)).thenReturn(target.getEmail());
