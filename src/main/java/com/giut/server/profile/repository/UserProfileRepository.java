@@ -61,6 +61,20 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
                         AND tag.tag_type = 'SKILL'
                   )
               )
+              AND (
+                  :keywordPattern IS NULL
+                  OR LOWER(profileUser.nickname) LIKE :keywordPattern ESCAPE '!'
+                  OR LOWER(profile.bio) LIKE :keywordPattern ESCAPE '!'
+                  OR profile.department_type IN (:keywordDepartmentTypes)
+                  OR EXISTS (
+                      SELECT 1
+                      FROM user_profile_tags keywordProfileTag
+                      JOIN profile_tags keywordTag ON keywordTag.id = keywordProfileTag.tag_id
+                      WHERE keywordProfileTag.user_id = profile.user_id
+                        AND keywordTag.tag_type = 'SKILL'
+                        AND keywordTag.normalized_name LIKE :keywordPattern ESCAPE '!'
+                  )
+              )
             """;
 
     @Query(
@@ -80,6 +94,8 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
             @Param("filterGrades") boolean filterGrades,
             @Param("grades") List<Short> grades,
             @Param("skillTagId") Long skillTagId,
+            @Param("keywordPattern") String keywordPattern,
+            @Param("keywordDepartmentTypes") List<String> keywordDepartmentTypes,
             Pageable pageable
     );
 }

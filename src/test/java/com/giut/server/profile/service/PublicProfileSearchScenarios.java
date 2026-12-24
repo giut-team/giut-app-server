@@ -46,6 +46,7 @@ abstract class PublicProfileSearchScenarios {
     private User noGrade;
     private ProfileRole backend;
     private ProfileTag java;
+    private ProfileTag react;
 
     /** 데이터를 넣기 전에 DB별로 필요한 준비를 한다. */
     protected void prepareDatabase() {
@@ -58,7 +59,7 @@ abstract class PublicProfileSearchScenarios {
         backend = role("BACKEND_DEVELOPER");
         ProfileRole frontend = role("FRONTEND_DEVELOPER");
         java = tag("Java");
-        ProfileTag react = tag("React");
+        react = tag("React");
 
         actor = user("actor", DepartmentType.COMPUTER_SCIENCE, 3, backend, java);
         computer3 = user("computer3", DepartmentType.COMPUTER_SCIENCE, 3, backend, react);
@@ -69,9 +70,6 @@ abstract class PublicProfileSearchScenarios {
         // 모든 필터에 맞지만 한 명은 내가, 한 명은 나를 차단했다.
         em.persist(UserBlock.create(actor, user("blocked", DepartmentType.COMPUTER_SCIENCE, 3, backend, java)));
         em.persist(UserBlock.create(user("blocker", DepartmentType.ECONOMICS, 4, backend, java), actor));
-        em.flush();
-        em.createNativeQuery("UPDATE user_profiles SET primary_roles = JSON_ARRAY('DEVELOPMENT')").executeUpdate();
-        em.clear();
     }
 
     @Test
@@ -141,6 +139,94 @@ abstract class PublicProfileSearchScenarios {
         }
     }
 
+    @Test
+    void keywordFindsEachTargetIgnoringCaseAndSurroundingSpaces() throws Exception {
+        User electrical = user("electrical", DepartmentType.ELECTRICAL_AND_COMPUTER_ENGINEERING, 2, backend, java);
+        User writer = user("writer", DepartmentType.ECONOMICS, 2, backend, java, tag(ProfileTag.TagType.INTEREST, "Fintech"));
+        change(writer, "bio", "Campus 지도를 만들어요");
+
+        for (String nickname : new String[]{"economics", "ECONOMICS"}) {
+            expectProfiles("keyword=" + nickname, economics3);
+        }
+        expectProfiles("keyword=컴퓨터", electrical, computer4, computer3);
+        for (String bio : new String[]{"campus", "CAMPUS", "지도"}) {
+            expectProfiles("keyword=" + bio, writer);
+        }
+        for (String skill : new String[]{"react", "REACT", "  React  "}) {
+            expectProfiles("keyword=" + skill, noGrade, design1, computer3);
+        }
+        expectNoProfiles("keyword=fintech");
+    }
+
+    @Test
+    void keywordTreatsLikeSymbolsAsPlainCharacters() throws Exception {
+        User percent = user("percent", DepartmentType.DESIGN, 2, backend, java);
+        User underscore = user("underscore", DepartmentType.DESIGN, 2, backend, java);
+        User exclamation = user("exclamation", DepartmentType.DESIGN, 2, backend, java);
+        change(percent, "bio", "달성률 100%");
+        change(underscore, "bio", "snake_case");
+        change(exclamation, "bio", "반가워요!");
+
+        expectProfiles("keyword=%", percent);
+        expectProfiles("keyword=100%", percent);
+        expectProfiles("keyword=_", underscore);
+        expectProfiles("keyword=!", exclamation);
+        expectNoProfiles("keyword=달%100");
+        expectNoProfiles("keyword=sn_ke");
+    }
+
+    @Test
+    void keywordCombinesWithFiltersAndNeverShowsHiddenProfiles() throws Exception {
+        change(user("react-private", DepartmentType.COMPUTER_SCIENCE, 3, backend, react), "searchable", false);
+        change(user("react-resting", DepartmentType.COMPUTER_SCIENCE, 3, backend, react),
+                "activityStatus", UserProfile.ActivityStatus.RESTING);
+        user("react-withdrawn", DepartmentType.COMPUTER_SCIENCE, 3, backend, react).withdraw();
+
+        // 닉네임, 학과명, 소개, 기술 스택 순서. 차단 관계인 두 사람도 네 곳에서 검색어가 맞는다.
+        expectNoProfiles("keyword=block");
+        expectProfiles("keyword=컴퓨터", computer4, computer3);
+        expectProfiles("keyword=경제", economics3);
+        expectProfiles("keyword=소개", noGrade, design1, economics3, computer4, computer3);
+        expectProfiles("keyword=java", economics3, computer4);
+        expectProfiles("keyword=react", noGrade, design1, computer3);
+
+        expectProfiles("keyword=react&grade=1&grade=3", design1, computer3);
+        expectProfiles("keyword=react&department=DESIGN&role=FRONTEND_DEVELOPER&grade=1", design1);
+        expectNoProfiles("keyword=컴퓨터&department=ECONOMICS");
+        expectNoProfiles("keyword=react&skillTagId=" + java.getId());
+    }
+
+    @Test
+    void keywordTotalsCountProfileWithSeveralMatchingSkillsOnce() throws Exception {
+        User several = user("several", DepartmentType.DESIGN, 2, backend, react, tag("React Native"), tag("React Query"));
+
+        search("keyword=react&size=2").andExpect(status().isOk())
+                .andExpect(jsonPath("$.profiles[*].userId", contains(ids(several, noGrade))))
+                .andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.hasNext").value(true));
+        search("keyword=react&size=2&page=1").andExpect(status().isOk())
+                .andExpect(jsonPath("$.profiles[*].userId", contains(ids(design1, computer3))))
+                .andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    void blankKeywordDoesNotFilterAndLengthIsLimited() throws Exception {
+        for (String query : new String[]{"keyword=", "keyword=   "}) {
+            expectProfiles(query, noGrade, design1, economics3, computer4, computer3);
+        }
+        expectNoProfiles("keyword=" + "가".repeat(100));
+        search("keyword=" + "가".repeat(101)).andExpect(status().isBadRequest());
+    }
+
+    private void expectNoProfiles(String query) throws Exception {
+        search(query).andExpect(status().isOk())
+                .andExpect(jsonPath("$.profiles").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
     private void expectProfiles(String query, User... expected) throws Exception {
         search(query).andExpect(status().isOk())
                 .andExpect(jsonPath("$.profiles[*].userId", contains(ids(expected))))
@@ -150,6 +236,7 @@ abstract class PublicProfileSearchScenarios {
     }
 
     private ResultActions search(String query) throws Exception {
+        saveTestData();
         return mvc.perform(get("/api/profile?" + query)
                 .header("Authorization", "Bearer " + jwt.generateAccessToken(actor))
                 .with(request -> {
@@ -158,11 +245,18 @@ abstract class PublicProfileSearchScenarios {
                 }));
     }
 
+    /** H2는 엔티티로 넣은 JSON을 문자열로 저장하므로 대표 역할을 배열로 다시 넣는다. */
+    private void saveTestData() {
+        em.flush();
+        em.createNativeQuery("UPDATE user_profiles SET primary_roles = JSON_ARRAY('DEVELOPMENT')").executeUpdate();
+        em.clear();
+    }
+
     private Object[] ids(User... users) {
         return Arrays.stream(users).map(user -> user.getId().intValue()).toArray();
     }
 
-    private User user(String name, DepartmentType department, Integer grade, ProfileRole role, ProfileTag tag) {
+    private User user(String name, DepartmentType department, Integer grade, ProfileRole role, ProfileTag... tags) {
         User user = User.createOAuthUser(name + "@example.com", name, User.OAuthProvider.KAKAO, name);
         user.verifyUniversityEmail(name + "@uos.ac.kr");
         em.persist(user);
@@ -170,8 +264,14 @@ abstract class PublicProfileSearchScenarios {
                 grade == null ? null : grade.shortValue(), null, null, "소개", true, "[]");
         em.persist(profile);
         em.persist(UserProfileRole.create(profile, role));
-        em.persist(UserProfileTag.create(profile, tag));
+        for (ProfileTag tag : tags) {
+            em.persist(UserProfileTag.create(profile, tag));
+        }
         return user;
+    }
+
+    private void change(User user, String field, Object value) {
+        ReflectionTestUtils.setField(em.find(UserProfile.class, user.getId()), field, value);
     }
 
     private ProfileRole role(String code) {
@@ -184,7 +284,11 @@ abstract class PublicProfileSearchScenarios {
     }
 
     private ProfileTag tag(String name) {
-        ProfileTag tag = ProfileTag.create(ProfileTag.TagType.SKILL, name, name.toLowerCase());
+        return tag(ProfileTag.TagType.SKILL, name);
+    }
+
+    private ProfileTag tag(ProfileTag.TagType type, String name) {
+        ProfileTag tag = ProfileTag.create(type, name, name.toLowerCase());
         em.persist(tag);
         return tag;
     }

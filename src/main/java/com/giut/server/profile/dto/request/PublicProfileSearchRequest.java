@@ -7,6 +7,7 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
@@ -21,6 +22,10 @@ public record PublicProfileSearchRequest(
         @Min(value = 1, message = "size는 1 이상이어야 합니다.")
         @Max(value = 20, message = "size는 20 이하여야 합니다.")
         Integer size,
+
+        @Schema(description = "닉네임, 학과명, 소개, 기술 스택 이름 검색어", example = "React")
+        @Size(max = 100, message = "keyword는 100자 이하여야 합니다.")
+        String keyword,
 
         @Schema(description = "대표 역할 코드", example = "DEVELOPMENT")
         ProfileRole.PrimaryRole primaryRole,
@@ -49,6 +54,10 @@ public record PublicProfileSearchRequest(
 
     public int sizeOrDefault() {
         return size == null ? 10 : size;
+    }
+
+    public String normalizedKeyword() {
+        return keyword == null || keyword.isBlank() ? null : keyword.trim();
     }
 
     public String normalizedRole() {

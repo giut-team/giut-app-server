@@ -11,7 +11,7 @@ class PublicProfileSearchRequestTest {
 
     @Test
     void acceptsOptionalGradeWithinProfileGradeRange() {
-        var request = new PublicProfileSearchRequest(0, null, null, null, null, null, List.of((short) 6), null);
+        var request = new PublicProfileSearchRequest(0, null, null, null, null, null, null, List.of((short) 6), null);
 
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(request)).isEmpty();
@@ -20,8 +20,8 @@ class PublicProfileSearchRequestTest {
 
     @Test
     void rejectsGradeOutsideProfileGradeRange() {
-        var tooLow = new PublicProfileSearchRequest(0, null, null, null, null, null, List.of((short) 0), null);
-        var tooHigh = new PublicProfileSearchRequest(0, null, null, null, null, null, List.of((short) 7), null);
+        var tooLow = new PublicProfileSearchRequest(0, null, null, null, null, null, null, List.of((short) 0), null);
+        var tooHigh = new PublicProfileSearchRequest(0, null, null, null, null, null, null, List.of((short) 7), null);
 
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();

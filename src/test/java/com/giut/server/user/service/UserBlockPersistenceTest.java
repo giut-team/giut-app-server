@@ -120,12 +120,12 @@ class UserBlockPersistenceTest {
         em.flush(); em.clear();
 
         var result = profiles.findPublicProfiles("RESTING", "ACTIVE", actor.getId(), "DEVELOPMENT",
-                null, null, false, List.of(), false, List.of(), null, PageRequest.of(0, 1));
+                null, null, false, List.of(), false, List.of(), null, null, List.of(), PageRequest.of(0, 1));
         assertThat(result.getContent()).extracting(UserProfile::getUserId).containsExactly(visible.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getTotalPages()).isEqualTo(1);
         var next = profiles.findPublicProfiles("RESTING", "ACTIVE", actor.getId(), "DEVELOPMENT",
-                null, null, false, List.of(), false, List.of(), null, PageRequest.of(1, 1));
+                null, null, false, List.of(), false, List.of(), null, null, List.of(), PageRequest.of(1, 1));
         assertThat(next.getContent()).isEmpty();
         assertThat(next.getTotalElements()).isEqualTo(1);
         mvc.perform(as(actor, get("/api/profile").param("primaryRole", "DEVELOPMENT")))
