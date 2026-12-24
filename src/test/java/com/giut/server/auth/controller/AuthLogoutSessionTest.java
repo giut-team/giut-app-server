@@ -7,6 +7,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +46,7 @@ class AuthLogoutSessionTest {
 
     private static final String LOGOUT = "/api/auth/logout";
     private static final String ACCESS_COOKIE = "giut_access_token";
+    private static final String WEB_ORIGIN = "http://localhost:3000";
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
@@ -80,7 +83,8 @@ class AuthLogoutSessionTest {
         String revoked = revokedTokenOf(student);
         long versionBefore = users.findById(student.getId()).orElseThrow().getTokenVersion();
 
-        MvcResult result = mvc.perform(post(LOGOUT).cookie(new Cookie(ACCESS_COOKIE, revoked)))
+        MvcResult result = mvc.perform(post(LOGOUT).header(HttpHeaders.ORIGIN, WEB_ORIGIN)
+                        .cookie(new Cookie(ACCESS_COOKIE, revoked)))
                 .andExpect(status().isForbidden())
                 .andReturn();
 
@@ -104,12 +108,39 @@ class AuthLogoutSessionTest {
         String token = jwt.generateAccessToken(student);
         long versionBefore = student.getTokenVersion();
 
-        MvcResult result = mvc.perform(post(LOGOUT).cookie(new Cookie(ACCESS_COOKIE, token)))
+        MvcResult result = mvc.perform(post(LOGOUT).header(HttpHeaders.ORIGIN, WEB_ORIGIN)
+                        .cookie(new Cookie(ACCESS_COOKIE, token)))
                 .andExpect(status().isNoContent())
                 .andReturn();
 
         assertLoginCookiesCleared(result);
         assertThat(users.findById(student.getId()).orElseThrow().getTokenVersion()).isEqualTo(versionBefore + 1);
+    }
+
+    @Test
+    void logoutWithCookieButWithoutOriginIsUnauthorizedAndKeepsTokens() throws Exception {
+        User student = saveStudent();
+        String token = jwt.generateAccessToken(student);
+        long versionBefore = student.getTokenVersion();
+
+        mvc.perform(post(LOGOUT).cookie(new Cookie(ACCESS_COOKIE, token)))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(users.findById(student.getId()).orElseThrow().getTokenVersion()).isEqualTo(versionBefore);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://evil.example", "null"})
+    void logoutWithCookieFromDisallowedOriginIsForbiddenAndKeepsTokens(String origin) throws Exception {
+        User student = saveStudent();
+        String token = jwt.generateAccessToken(student);
+        long versionBefore = student.getTokenVersion();
+
+        mvc.perform(post(LOGOUT).header(HttpHeaders.ORIGIN, origin)
+                        .cookie(new Cookie(ACCESS_COOKIE, token)))
+                .andExpect(status().isForbidden());
+
+        assertThat(users.findById(student.getId()).orElseThrow().getTokenVersion()).isEqualTo(versionBefore);
     }
 
     private User saveStudent() {
