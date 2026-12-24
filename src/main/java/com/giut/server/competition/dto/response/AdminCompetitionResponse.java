@@ -2,6 +2,7 @@ package com.giut.server.competition.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.giut.server.competition.entity.Competition;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,7 +28,10 @@ public record AdminCompetitionResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) String submissionSourceUrl,
         List<CompetitionUrlResponse> urls,
         Boolean isForEnrolledOnly,
-        Boolean isTeam
+        @Schema(description = "팀 참가 가능 여부. participationType이 TEAM 또는 BOTH면 true, 확인되지 않았으면 null입니다.", nullable = true)
+        Boolean isTeam,
+        @Schema(description = "참가 형태. 확인되지 않은 공모전은 null입니다.", example = "BOTH", nullable = true)
+        Competition.ParticipationType participationType
 ) {
 
     public static AdminCompetitionResponse from(Competition competition, CompetitionRegistrationSource registrationSource,
@@ -53,7 +57,8 @@ public record AdminCompetitionResponse(
                 competition.getSubmissionSourceUrl(),
                 urls,
                 competition.getIsForEnrolledOnly(),
-                competition.getIsTeam()
+                competition.getParticipationType() == null ? null : competition.getParticipationType().allowsTeam(),
+                competition.getParticipationType()
         );
     }
 }

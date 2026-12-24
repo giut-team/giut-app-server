@@ -76,8 +76,11 @@ public class Competition extends BaseTimeEntity {
     @Column(name = "is_for_enrolled_only")
     private Boolean isForEnrolledOnly;
 
-    @Column(name = "is_team")
-    private Boolean isTeam;
+    /** 참가 형태. 확인되지 않았으면 null이다. 예전 is_team 컬럼을 대신한다(V42). */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "participation_type", length = 20)
+    private ParticipationType participationType;
 
     @Enumerated(EnumType.STRING) @Column(name = "publication_status", nullable = false, length = 20)
     private PublicationStatus publicationStatus;
@@ -232,8 +235,8 @@ public class Competition extends BaseTimeEntity {
         this.isForEnrolledOnly = isForEnrolledOnly;
     }
 
-    public void changeIsTeam(Boolean isTeam) {
-        this.isTeam = isTeam;
+    public void changeParticipationType(ParticipationType participationType) {
+        this.participationType = participationType;
     }
 
     /** Preserves dependent teams, scraps and review history while removing public visibility. */
@@ -282,6 +285,26 @@ public class Competition extends BaseTimeEntity {
         ETC("기타");
 
         private final String displayName;
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    public enum ParticipationType {
+        INDIVIDUAL("개인"), TEAM("팀"), BOTH("팀 · 개인 모두");
+
+        private final String displayName;
+
+        /** isTeam은 팀 신청 가능 여부만 뜻한다. true여도 개인 신청이 되는지는 알 수 없어 BOTH가 아니라 TEAM으로 본다. */
+        public static ParticipationType fromIsTeam(Boolean isTeam) {
+            if (isTeam == null) {
+                return null;
+            }
+            return isTeam ? TEAM : INDIVIDUAL;
+        }
+
+        public boolean allowsTeam() {
+            return this != INDIVIDUAL;
+        }
     }
 
     public enum PublicationStatus { DRAFT, PUBLISHED, REJECTED, ARCHIVED }

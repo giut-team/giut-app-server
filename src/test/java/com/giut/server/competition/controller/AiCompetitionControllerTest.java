@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -67,6 +68,7 @@ class AiCompetitionControllerTest {
     @Autowired UserRepository users;
     @Autowired JwtProvider jwt;
     @Autowired CompetitionService competitionService;
+    @Autowired JdbcTemplate jdbc;
     MockMvc mvc;
 
     @BeforeEach
@@ -496,9 +498,20 @@ class AiCompetitionControllerTest {
         var saved = competitions.findAll().getFirst();
         assertThat(saved.getCategory()).isEqualTo(com.giut.server.competition.entity.Competition.Category.AI_DATA);
         assertThat(saved.getIsForEnrolledOnly()).isFalse();
-        assertThat(saved.getIsTeam()).isTrue();
+        assertThat(saved.getParticipationType())
+                .isEqualTo(com.giut.server.competition.entity.Competition.ParticipationType.TEAM);
         assertThat(urls.findAllByCompetition_Id(saved.getId())).singleElement()
                 .satisfies(url -> assertThat(url.isPrimary()).isTrue());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,TEAM", "false,INDIVIDUAL", ","})
+    void isTeamIsStoredAsParticipationTypeAndReturnedAsReceived(Boolean isTeam, String stored) throws Exception {
+        String body = isTeam == null ? BODY : BODY.strip().replaceFirst("\\{", "{\"isTeam\":" + isTeam + ",");
+        mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isTeam").value(isTeam));
+        assertThat(jdbc.queryForObject("SELECT participation_type FROM competitions", String.class)).isEqualTo(stored);
     }
 
     @Test

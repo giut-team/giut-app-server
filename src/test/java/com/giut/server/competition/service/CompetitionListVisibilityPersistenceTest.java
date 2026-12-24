@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,9 +26,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -449,7 +452,8 @@ class CompetitionListVisibilityPersistenceTest {
         competition(Competition.PublicationStatus.DRAFT);
         mvc.perform(get("/api/competitions")).andExpect(status().isUnauthorized());
         for (String[] param : List.of(new String[]{"page", "-1"}, new String[]{"size", "0"},
-                new String[]{"size", "21"}, new String[]{"category", "INVALID"}, new String[]{"status", "DRAFT"})) {
+                new String[]{"size", "21"}, new String[]{"category", "INVALID"}, new String[]{"status", "DRAFT"},
+                new String[]{"participation", "BOTH"}, new String[]{"participation", "INVALID"})) {
             mvc.perform(as(admin, get("/api/competitions").param(param[0], param[1])))
                     .andExpect(status().isBadRequest());
         }
@@ -681,16 +685,104 @@ class CompetitionListVisibilityPersistenceTest {
         assertPeriodTitles("0001-01-01", "9999-12-31", "하루짜리");
     }
 
+    /** 확인되지 않은 공모전도 두 필드를 빼지 않고 null로 준다. */
+    @ParameterizedTest
+    @CsvSource({"INDIVIDUAL, 개인", "TEAM, 팀", "BOTH, 팀 · 개인 모두", ","})
+    void participationTypeAndNameAppearInEveryPublicResponse(String type, String name) throws Exception {
+        Competition competition = competition(Competition.PublicationStatus.PUBLISHED);
+        competition.changeParticipationType(type == null ? null : Competition.ParticipationType.valueOf(type));
+        competitions.saveAndFlush(competition);
+        top5Cache.refresh();
+
+        for (var endpoint : Map.of(
+                "/api/competitions", "$.competitions[0]",
+                "/api/competitions/closing-soon", "$.competitions[0]",
+                "/api/competitions/top5", "$[0]",
+                "/api/competitions/" + competition.getId(), "$").entrySet()) {
+            String item = endpoint.getValue();
+            mvc.perform(as(verified, get(endpoint.getKey()))).andExpect(status().isOk())
+                    .andExpect(jsonPath(item + ".id").value(competition.getId()))
+                    .andExpect(jsonPath(item, hasEntry("participationType", type)))
+                    .andExpect(jsonPath(item, hasEntry("participationTypeName", name)));
+        }
+    }
+
+    /** 둘 다 가능한 공모전은 양쪽에 나오고, 확인되지 않은 공모전은 필터를 보내지 않을 때만 나온다. */
+    @Test
+    void participationFilterSelectsAllowedTypesAndCombinesWithOtherFilters() throws Exception {
+        for (Competition.Category category : List.of(Competition.Category.WEB_MOBILE_IT, Competition.Category.ETC)) {
+            String prefix = category == Competition.Category.ETC ? "기타 " : "";
+            saveParticipation(prefix + "개인", category, Competition.ParticipationType.INDIVIDUAL);
+            saveParticipation(prefix + "팀", category, Competition.ParticipationType.TEAM);
+            saveParticipation(prefix + "모두", category, Competition.ParticipationType.BOTH);
+            saveParticipation(prefix + "미확인", category, null);
+        }
+
+        assertFilteredTitles(Map.of(),
+                "개인", "팀", "모두", "미확인", "기타 개인", "기타 팀", "기타 모두", "기타 미확인");
+        assertFilteredTitles(Map.of("participation", "TEAM"), "팀", "모두", "기타 팀", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL"), "개인", "모두", "기타 개인", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "TEAM", "category", "ETC"), "기타 팀", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL", "keyword", "모두"), "모두", "기타 모두");
+        assertFilteredTitles(Map.of("participation", "INDIVIDUAL", "keyword", "팀"));
+    }
+
+    /** 날짜가 없는 공모전은 기간 조건에 맞지만, 참가 형태가 확인되지 않으면 기간이 맞아도 빠진다. */
+    @Test
+    void participationAndApplicationPeriodFiltersApplyTogether() throws Exception {
+        for (Competition.ParticipationType type : Competition.ParticipationType.values()) {
+            saveParticipationPeriods(type.name(), type);
+        }
+        saveParticipationPeriods("미확인", null);
+
+        for (String participation : List.of("TEAM", "INDIVIDUAL")) {
+            Map<String, String> filters = Map.of(
+                    "participation", participation, "from", "2099-03-10", "to", "2099-03-20");
+            assertFilteredTitles(filters, participation + " 겹침", participation + " 날짜 없음", "BOTH 겹침", "BOTH 날짜 없음");
+
+            // 한 페이지를 넘으면 전체 개수를 COUNT 쿼리로 센다. 이때도 두 조건이 모두 적용돼야 한다.
+            MockHttpServletRequestBuilder firstPage = get("/api/competitions").param("size", "1");
+            filters.forEach(firstPage::param);
+            mvc.perform(as(verified, firstPage)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(4));
+        }
+    }
+
+    private void saveParticipationPeriods(String prefix, Competition.ParticipationType type) {
+        Instant start = Instant.parse("2099-03-01T03:00:00Z");
+        saveParticipation(prefix + " 겹침", Competition.Category.ETC, type, start, Instant.parse("2099-03-15T03:00:00Z"));
+        saveParticipation(prefix + " 날짜 없음", Competition.Category.ETC, type, null, null);
+        saveParticipation(prefix + " 먼저 마감", Competition.Category.ETC, type, start, Instant.parse("2099-03-05T03:00:00Z"));
+        saveParticipation(prefix + " 나중 시작", Competition.Category.ETC, type,
+                Instant.parse("2099-04-01T03:00:00Z"), Instant.parse("2099-04-15T03:00:00Z"));
+    }
+
+    private void saveParticipation(String title, Competition.Category category, Competition.ParticipationType type) {
+        saveParticipation(title, category, type, Instant.now().minusSeconds(3600), Instant.now().plusSeconds(7200));
+    }
+
+    private void saveParticipation(String title, Competition.Category category, Competition.ParticipationType type,
+                                   Instant start, Instant end) {
+        Competition competition = save(title, "주최", category, Competition.PublicationStatus.PUBLISHED, start, end);
+        competition.changeParticipationType(type);
+        competitions.saveAndFlush(competition);
+    }
+
+    private void assertFilteredTitles(Map<String, String> params, String... titles) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/competitions");
+        params.forEach(request::param);
+        mvc.perform(as(verified, request)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(titles.length))
+                .andExpect(jsonPath("$.competitions[*].title").value(containsInAnyOrder(titles)));
+    }
+
     private void savePeriod(String title, Instant start, Instant end) {
         save(title, "주최", Competition.Category.ETC, Competition.PublicationStatus.PUBLISHED, start, end);
     }
 
     /** 빈 문자열은 날짜를 고르지 않은 것과 같다. */
     private void assertPeriodTitles(String from, String to, String... titles) throws Exception {
-        mvc.perform(as(verified, get("/api/competitions").param("from", from).param("to", to)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(titles.length))
-                .andExpect(jsonPath("$.competitions[*].title").value(containsInAnyOrder(titles)));
+        assertFilteredTitles(Map.of("from", from, "to", to), titles);
     }
 
     private Competition competition(Competition.PublicationStatus state) {

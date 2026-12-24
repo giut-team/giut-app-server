@@ -42,12 +42,15 @@ public record CompetitionSearchRequest(
 
         @Schema(description = "신청 기간 필터의 끝 날짜(한국 시간, 당일 포함). 이 날짜까지 신청을 시작하는 공모전만 조회합니다. 시작일이 없는 공모전은 포함합니다.", example = "2027-01-31")
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-        LocalDate to
+        LocalDate to,
+
+        @Schema(description = "참가 형태 필터. TEAM은 팀으로, INDIVIDUAL은 개인으로 참가할 수 있는 공모전만 조회합니다. 둘 다 가능한 공모전은 양쪽에 나오고, 참가 형태가 확인되지 않은 공모전은 제외합니다.", example = "TEAM")
+        CompetitionParticipationFilter participation
 ) {
 
     public CompetitionSearchRequest(Integer page, Integer size, String keyword, Competition.Category category,
                                     CompetitionRecruitmentStatus status) {
-        this(page, size, keyword, category, status, null, null, null, null);
+        this(page, size, keyword, category, status, null, null, null, null, null);
     }
 
     public CompetitionSort sortOrDefault() {

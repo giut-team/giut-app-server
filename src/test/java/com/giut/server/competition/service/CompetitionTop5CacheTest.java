@@ -1,5 +1,6 @@
 package com.giut.server.competition.service;
 
+import com.giut.server.competition.dto.response.CompetitionRecruitmentStatus;
 import com.giut.server.competition.dto.response.PublicCompetitionResponse;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
@@ -7,6 +8,7 @@ import com.giut.server.competition.repository.CompetitionScrapRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -114,6 +116,26 @@ class CompetitionTop5CacheTest {
             assertThat(two.get(5, TimeUnit.SECONDS)).containsExactly(first);
         }
         verify(loader, times(1)).getTop10Candidates();
+    }
+
+    /** scrapped를 채울 때 생성자 인자를 하나씩 옮기므로, 같은 타입의 필드가 서로 바뀌지 않았는지 모두 비교한다. */
+    @Test
+    void fillingScrappedKeepsEveryOtherCachedField() {
+        var cached = new PublicCompetitionResponse(1L, "제목", Competition.ActivityType.COMPETITION, "활동 유형",
+                Competition.ParticipationType.BOTH, "참가 형태", Competition.Category.WEB_MOBILE_IT, "분야",
+                "주최", "소개", "상금", 100L,
+                Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z"),
+                CompetitionRecruitmentStatus.OPEN, "모집 상태", 10, 20, false, 30, "https://example.com", true);
+        var scraps = mock(CompetitionScrapRepository.class);
+        when(loader.getTop10Candidates()).thenReturn(List.of(cached));
+        when(repository.findPublishedIds(any(), eq(Competition.PublicationStatus.PUBLISHED), any()))
+                .thenReturn(List.of(1L));
+        when(scraps.findScrappedCompetitionIds(eq(7L), any())).thenReturn(List.of(1L));
+
+        var result = new CompetitionTop5Cache(loader, repository, scraps).getPublishedTop5(7L).getFirst();
+
+        assertThat(result.scrapped()).isTrue();
+        assertThat(result).usingRecursiveComparison().ignoringFields("scrapped").isEqualTo(cached);
     }
 
     private static PublicCompetitionResponse item(long id) {

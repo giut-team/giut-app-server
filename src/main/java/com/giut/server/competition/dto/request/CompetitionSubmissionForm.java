@@ -32,6 +32,6 @@ public record CompetitionSubmissionForm(
     public CreateCompetitionRequest toRegistrationRequest() {
         return new CreateCompetitionRequest(title, category, hostOrganization, targetParticipants,
                 summary, applicationStartAt, applicationEndAt, Competition.PublicationStatus.DRAFT,
-                urls, activityType, prizeInfo, totalPrizeAmount);
+                urls, activityType, prizeInfo, totalPrizeAmount, null);
     }
 }

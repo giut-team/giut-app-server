@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -149,6 +151,38 @@ class AdminCompetitionListPersistenceTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
         mvc.perform(as(verified, get("/api/competitions/" + id)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.activityTypeName").value("교육/프로그램"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INDIVIDUAL, false", "TEAM, true", "BOTH, true", ","})
+    void participationTypeIsStoredOnCreationAndDecidesIsTeam(String type, Boolean isTeam) throws Exception {
+        String value = type == null ? "null" : "\"" + type + "\"";
+        assertParticipation(send(post(PATH), participationBody(value)).andExpect(status().isCreated()), type, isTeam);
+    }
+
+    @Test
+    void updateChangesParticipationTypeOnlyWhenItIsSent() throws Exception {
+        String omitted = creationBody("PUBLISHED", "null");
+        assertParticipation(send(post(PATH), omitted).andExpect(status().isCreated()), null, null);
+        String path = PATH + "/" + competitions.findAll().getFirst().getId();
+
+        assertParticipation(send(put(path), participationBody("\"BOTH\"")).andExpect(status().isOk()), "BOTH", true);
+        assertParticipation(send(put(path), omitted).andExpect(status().isOk()), "BOTH", true);
+        assertParticipation(send(put(path), participationBody("null")).andExpect(status().isOk()), "BOTH", true);
+        assertParticipation(send(put(path), participationBody("\"INDIVIDUAL\"")).andExpect(status().isOk()),
+                "INDIVIDUAL", false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"SOLO\"", "\"team\"", "\"\""})
+    void invalidParticipationTypeIsRejectedWithoutWrites(String invalid) throws Exception {
+        send(post(PATH), participationBody(invalid)).andExpect(status().isBadRequest());
+        assertThat(competitions.count()).isZero();
+
+        ResultActions created = send(post(PATH), participationBody("\"TEAM\"")).andExpect(status().isCreated());
+        send(put(PATH + "/" + competitions.findAll().getFirst().getId()), participationBody(invalid))
+                .andExpect(status().isBadRequest());
+        assertParticipation(created, "TEAM", true);
     }
 
     @Test
@@ -656,6 +690,22 @@ class AdminCompetitionListPersistenceTest {
                 new String[]{"category", "INVALID"}, new String[]{"publicationStatus", "INVALID"})) {
             mvc.perform(as(admin, get(PATH).param(param[0], param[1]))).andExpect(status().isBadRequest());
         }
+    }
+
+    /** 등록·수정 응답과, DB에서 다시 읽은 관리자 목록이 모두 같은 값인지 본다. 값이 없어도 필드는 null로 나와야 한다. */
+    private void assertParticipation(ResultActions saved, String type, Boolean isTeam) throws Exception {
+        saved.andExpect(jsonPath("$.participationType").value(type)).andExpect(jsonPath("$.isTeam").value(isTeam));
+        mvc.perform(as(admin, get(PATH))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.competitions[0].participationType").value(type))
+                .andExpect(jsonPath("$.competitions[0].isTeam").value(isTeam));
+    }
+
+    private ResultActions send(MockHttpServletRequestBuilder request, String body) throws Exception {
+        return mvc.perform(as(admin, request).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private String participationBody(String participationJson) {
+        return creationBody("PUBLISHED", "null").replaceFirst("\\{", "{\"participationType\":" + participationJson + ",");
     }
 
     private String creationBody(String publicationStatus, String verificationJson) {
