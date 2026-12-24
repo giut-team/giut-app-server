@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserProfileRepository extends JpaRepository<UserProfile, Long> {
@@ -47,8 +48,8 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
                   )
               )
               AND (:activityStatus IS NULL OR profile.activity_status = :activityStatus)
-              AND (:departmentType IS NULL OR profile.department_type = :departmentType)
-              AND (:grade IS NULL OR profile.grade = :grade)
+              AND (:filterDepartments = FALSE OR profile.department_type IN (:departmentTypes))
+              AND (:filterGrades = FALSE OR profile.grade IN (:grades))
               AND (
                   :skillTagId IS NULL
                   OR EXISTS (
@@ -74,8 +75,10 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
             @Param("primaryRole") String primaryRole,
             @Param("roleCode") String roleCode,
             @Param("activityStatus") String activityStatus,
-            @Param("departmentType") String departmentType,
-            @Param("grade") Short grade,
+            @Param("filterDepartments") boolean filterDepartments,
+            @Param("departmentTypes") List<String> departmentTypes,
+            @Param("filterGrades") boolean filterGrades,
+            @Param("grades") List<Short> grades,
             @Param("skillTagId") Long skillTagId,
             Pageable pageable
     );

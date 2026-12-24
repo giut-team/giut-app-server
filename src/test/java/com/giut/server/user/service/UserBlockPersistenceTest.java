@@ -24,6 +24,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -118,12 +120,12 @@ class UserBlockPersistenceTest {
         em.flush(); em.clear();
 
         var result = profiles.findPublicProfiles("RESTING", "ACTIVE", actor.getId(), "DEVELOPMENT",
-                null, null, null, null, null, PageRequest.of(0, 1));
+                null, null, false, List.of(), false, List.of(), null, PageRequest.of(0, 1));
         assertThat(result.getContent()).extracting(UserProfile::getUserId).containsExactly(visible.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getTotalPages()).isEqualTo(1);
         var next = profiles.findPublicProfiles("RESTING", "ACTIVE", actor.getId(), "DEVELOPMENT",
-                null, null, null, null, null, PageRequest.of(1, 1));
+                null, null, false, List.of(), false, List.of(), null, PageRequest.of(1, 1));
         assertThat(next.getContent()).isEmpty();
         assertThat(next.getTotalElements()).isEqualTo(1);
         mvc.perform(as(actor, get("/api/profile").param("primaryRole", "DEVELOPMENT")))

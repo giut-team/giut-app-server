@@ -125,6 +125,8 @@ public class UserProfileService {
      */
     @Transactional(readOnly = true)
     public PublicProfileListResponse getPublicProfiles(Long currentUserId, PublicProfileSearchRequest request) {
+        List<String> departmentTypes = request.departmentTypes().stream().map(Enum::name).toList();
+        List<Short> grades = request.grades();
         Page<UserProfile> profilePage = userProfileRepository.findPublicProfiles(
                 UserProfile.ActivityStatus.RESTING.name(),
                 User.Status.ACTIVE.name(),
@@ -132,8 +134,10 @@ public class UserProfileService {
                 request.primaryRole() == null ? null : request.primaryRole().name(),
                 request.normalizedRole(),
                 request.activityStatus() == null ? null : request.activityStatus().name(),
-                request.departmentType() == null ? null : request.departmentType().name(),
-                request.grade(),
+                !departmentTypes.isEmpty(),
+                departmentTypes,
+                !grades.isEmpty(),
+                grades,
                 request.skillTagId(),
                 PageRequest.of(request.pageOrDefault(), request.sizeOrDefault())
         );
