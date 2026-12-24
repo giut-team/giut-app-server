@@ -132,6 +132,29 @@ class UserBlockPersistenceTest {
     }
 
     @Test
+    void publicProfileListAppliesRequestedPageSizeAndRejectsSizeOutOfRange() throws Exception {
+        for (int i = 0; i < 20; i++) user("size-" + i, true);
+        User filtered = users.findByEmail("size-0@example.com").orElseThrow();
+        em.createNativeQuery("UPDATE user_profiles SET grade = 4, department_type = 'ECONOMICS', "
+                        + "activity_status = 'OPEN_TO_OFFERS' WHERE user_id = :id")
+                .setParameter("id", filtered.getId()).executeUpdate();
+        // 차단한 target을 빼면 other를 포함해 21명이 보인다.
+        mvc.perform(as(actor, post(blockPath(target)))).andExpect(status().isOk());
+        em.flush(); em.clear();
+
+        expectProfilePage("", 10, 10, 21, 3, true);
+        expectProfilePage("?size=1", 1, 1, 21, 21, true);
+        expectProfilePage("?size=20", 20, 20, 21, 2, true);
+        expectProfilePage("?size=20&page=1", 20, 1, 21, 2, false);
+        for (String filter : new String[]{"grade=4", "department=ECONOMICS", "activityStatus=OPEN_TO_OFFERS"}) {
+            expectProfilePage("?size=20&" + filter, 20, 1, 1, 1, false);
+        }
+        for (int size : new int[]{0, 21}) {
+            mvc.perform(as(actor, get("/api/profile?size=" + size))).andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
     void mutualBlocksRequireEachOwnerToUnblockAndInactiveTargetCanBeRemoved() throws Exception {
         mvc.perform(as(actor, post(blockPath(target)))).andExpect(status().isOk());
         mvc.perform(as(target, post(blockPath(actor)))).andExpect(status().isOk());
@@ -207,6 +230,17 @@ class UserBlockPersistenceTest {
         mvc.perform(get("/api/users/me/blocks").servletPath("/api/users/me/blocks")).andExpect(status().isUnauthorized());
         mvc.perform(as(unverified, get("/api/users/me/blocks"))).andExpect(status().isForbidden());
         assertThat(blocks.count()).isZero();
+    }
+
+    private void expectProfilePage(String query, int size, int count, int totalElements, int totalPages,
+                                   boolean hasNext) throws Exception {
+        mvc.perform(as(actor, get("/api/profile" + query)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(size))
+                .andExpect(jsonPath("$.profiles.length()").value(count))
+                .andExpect(jsonPath("$.totalElements").value(totalElements))
+                .andExpect(jsonPath("$.totalPages").value(totalPages))
+                .andExpect(jsonPath("$.hasNext").value(hasNext));
     }
 
     private User user(String name, boolean verified) {

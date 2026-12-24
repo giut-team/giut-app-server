@@ -71,8 +71,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class UserProfileService {
 
-    private static final int PUBLIC_PROFILE_PAGE_SIZE = 5;
-
     private final UserProfileRepository userProfileRepository;
 
     private final UserRepository userRepository;
@@ -137,7 +135,7 @@ public class UserProfileService {
                 request.departmentType() == null ? null : request.departmentType().name(),
                 request.grade(),
                 request.skillTagId(),
-                PageRequest.of(request.pageOrDefault(), PUBLIC_PROFILE_PAGE_SIZE)
+                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault())
         );
         List<UserProfile> profiles = profilePage.getContent();
         if (profiles.isEmpty()) {
