@@ -85,8 +85,13 @@ public class UniversityEmailVerificationController {
             ),
             @ApiResponse(
                     responseCode = "500",
-                    description = "서버 내부 오류 또는 이메일 발송 실패",
+                    description = "서버 내부 오류",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Internal server error\",\"code\":500}"))
+            ),
+            @ApiResponse(
+                    responseCode = "503",
+                    description = "이메일 발송 실패",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.\",\"code\":503}"))
             )
     })
     public ResponseEntity<UniversityEmailSendResponse> sendCode(

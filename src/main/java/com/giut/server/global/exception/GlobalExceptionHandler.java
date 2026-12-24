@@ -6,6 +6,7 @@ import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.auth.exception.KakaoApiException;
 import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.global.dto.ResultDto;
+import com.giut.server.user.exception.MailDeliveryException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -70,6 +71,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<ResultDto> handleServiceUnavailable(ServiceUnavailableException e) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    @ExceptionHandler(MailDeliveryException.class)
+    public ResponseEntity<ResultDto> handleMailDelivery(MailDeliveryException e, HttpServletRequest request) {
+        logger.error("Mail delivery failed", e);
+        discordAlertService.notifyServerError(request, e);
         return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
