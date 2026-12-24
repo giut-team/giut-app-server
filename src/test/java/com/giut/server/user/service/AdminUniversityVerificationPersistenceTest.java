@@ -13,7 +13,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -35,6 +37,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -69,6 +72,7 @@ class AdminUniversityVerificationPersistenceTest {
     @Autowired private UniversityEmailVerificationService service;
     @Autowired private UniversityEmailVerificationCodeStore codeStore;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private JdbcTemplate jdbc;
     @MockitoBean private MailService mail;
     @MockitoSpyBean private PasswordEncoder encoder;
     private MockMvc mvc;
@@ -165,6 +169,47 @@ class AdminUniversityVerificationPersistenceTest {
         mvc.perform(as(other, verification(USED_EMAIL, correct))).andExpect(status().isConflict());
 
         String nextEmail = "after-conflict@uos.ac.kr";
+        String nextCode = issueCode(other, nextEmail);
+        mvc.perform(as(other, verification(nextEmail, "000000".equals(nextCode) ? "000001" : "000000")))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void losingRaceForSameEmailReturns409AndKeepsWinnerAndPreviousWrongAnswers() throws Exception {
+        String email = "same-email-race@uos.ac.kr";
+        String correct = issueCode(other, email);
+        String wrong = "000000".equals(correct) ? "000001" : "000000";
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(as(other, verification(email, wrong))).andExpect(status().isBadRequest());
+        }
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var losing = new TransactionTemplate(transactionManager).execute(tx -> {
+                target.verifyUniversityEmail(email);
+                users.saveAndFlush(target);
+                var request = executor.submit(() -> mvc.perform(as(other, verification(email, correct))).andReturn());
+                // 늦은 요청이 사전 검사를 지나 UPDATE에서 이 트랜잭션을 기다릴 때까지 커밋하지 않는다.
+                await().atMost(4, TimeUnit.SECONDS).until(() -> jdbc.queryForObject(
+                        "select count(*) from information_schema.sessions where lower(executing_statement) like 'update users%'",
+                        Integer.class) == 1);
+                return request;
+            });
+            var result = losing.get(15, TimeUnit.SECONDS);
+            assertThat(result.getResponse().getStatus()).isEqualTo(409);
+            assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .contains("이미 인증에 사용된 학교 이메일입니다.");
+            // 사전 검사의 409에는 원인 예외가 없다. unique 제약에 걸린 409인지 구분한다.
+            assertThat(result.getResolvedException()).hasCauseInstanceOf(DataIntegrityViolationException.class);
+        }
+
+        User loser = users.findById(other.getId()).orElseThrow();
+        assertThat(loser.getUniversityEmail()).isNull();
+        assertThat(loser.getUniversityVerifiedAt()).isNull();
+        User winner = users.findById(target.getId()).orElseThrow();
+        assertThat(winner.getUniversityEmail()).isEqualTo(email);
+        assertThat(winner.getUniversityVerifiedAt()).isNotNull();
+
+        String nextEmail = "after-race@uos.ac.kr";
         String nextCode = issueCode(other, nextEmail);
         mvc.perform(as(other, verification(nextEmail, "000000".equals(nextCode) ? "000001" : "000000")))
                 .andExpect(status().isTooManyRequests());

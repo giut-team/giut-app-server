@@ -11,6 +11,7 @@ import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.user.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -47,6 +48,7 @@ public class UniversityEmailVerificationService {
         // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
         validateNotUsedUniversityEmail(universityEmail);
         user.verifyUniversityEmail(universityEmail);
+        flushUniversityEmail();
         codeStore.clearFailures(memberId);
 
         return new UniversityEmailVerifyResponse(
@@ -81,6 +83,15 @@ public class UniversityEmailVerificationService {
     private void validateNotUsedUniversityEmail(String universityEmail) {
         if (userRepository.existsByUniversityEmail(universityEmail)) {
             throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.");
+        }
+    }
+
+    private void flushUniversityEmail() {
+        try {
+            userRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            // 다른 계정이 같은 이메일을 동시에 인증하면 사전 검사를 통과해도 unique 제약에 걸린다.
+            throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.", e);
         }
     }
 
