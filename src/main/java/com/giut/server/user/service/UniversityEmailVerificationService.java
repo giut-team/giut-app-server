@@ -47,6 +47,7 @@ public class UniversityEmailVerificationService {
         // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
         validateNotUsedUniversityEmail(universityEmail);
         user.verifyUniversityEmail(universityEmail);
+        codeStore.clearFailures(memberId);
 
         return new UniversityEmailVerifyResponse(
                 user.getId(),

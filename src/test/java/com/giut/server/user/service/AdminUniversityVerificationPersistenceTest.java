@@ -156,6 +156,21 @@ class AdminUniversityVerificationPersistenceTest {
     }
 
     @Test
+    void correctCodeForUsedEmailKeepsPreviousWrongAnswers() throws Exception {
+        String correct = issueCode(other, USED_EMAIL);
+        String wrong = "000000".equals(correct) ? "000001" : "000000";
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(as(other, verification(USED_EMAIL, wrong))).andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(other, verification(USED_EMAIL, correct))).andExpect(status().isConflict());
+
+        String nextEmail = "after-conflict@uos.ac.kr";
+        String nextCode = issueCode(other, nextEmail);
+        mvc.perform(as(other, verification(nextEmail, "000000".equals(nextCode) ? "000001" : "000000")))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
     void malformedCodeDoesNotConsumeFiveWrongGuesses() throws Exception {
         String email = "malformed-code@uos.ac.kr";
         String correct = issueCode(other, email);
