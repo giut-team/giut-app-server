@@ -3,7 +3,6 @@ package com.giut.server.auth.service;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.security.JwtProvider;
-import com.giut.server.global.exception.ConflictException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -39,10 +38,6 @@ class KakaoAccountService {
     }
 
     private User createKakaoUser(KakaoUserInfo kakaoUserInfo) {
-        if (userRepository.existsByEmail(kakaoUserInfo.email())) {
-            throw new ConflictException("이미 동일한 이메일로 가입된 계정이 있습니다.");
-        }
-
         User user = User.createOAuthUser(
                 kakaoUserInfo.email(),
                 kakaoUserInfo.nickname(),

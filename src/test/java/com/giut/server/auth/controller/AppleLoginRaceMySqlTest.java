@@ -170,7 +170,7 @@ class AppleLoginRaceMySqlTest {
 
     @Test
     void newMemberLoggingInTwiceAtOnceCreatesOneMemberWithOneToken() throws Exception {
-        gate.meetAfter("existsByEmail");
+        gate.meetAfter("findByAppleId");
 
         List<MockHttpServletResponse> responses = sendAtOnce(
                 mobileLogin(appleUserId, "app-secret-1"), mobileLogin(appleUserId, "app-secret-2"));
@@ -185,7 +185,7 @@ class AppleLoginRaceMySqlTest {
 
     @Test
     void newMemberLoggingInOnWebAndMobileAtOnceCreatesOneMemberWithTokenPerClient() throws Exception {
-        gate.meetAfter("existsByEmail");
+        gate.meetAfter("findByAppleId");
 
         List<MockHttpServletResponse> responses = sendAtOnce(
                 webLogin(appleUserId, "web-secret"), mobileLogin(appleUserId, "app-secret"));
@@ -199,16 +199,18 @@ class AppleLoginRaceMySqlTest {
     }
 
     @Test
-    void differentAppleAccountsWithSameEmailAtOnceRejectTheLaterOneWithConflict() throws Exception {
-        gate.meetAfter("existsByEmail");
+    void differentAppleAccountsWithSameEmailAtOnceCreateTwoMembers() throws Exception {
+        gate.meetAfter("findByAppleId");
 
         List<MockHttpServletResponse> responses = sendAtOnce(
                 mobileLogin(appleUserId, "app-secret-1"), mobileLogin(appleUserId + ".other", "app-secret-2"));
 
-        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(200, 409);
-        assertThat(users.count()).isEqualTo(1);
-        assertThat(storedTokens()).hasSize(1);
-        assertRetriedOnceWithoutCallingAppleAgain();
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(200, 200);
+        assertThat(users.findAll()).hasSize(2).extracting(User::getEmail).containsOnly(email);
+        assertThat(responses).extracting(AppleLoginRaceMySqlTest::memberId).doesNotHaveDuplicates();
+        assertThat(storedTokens()).containsExactlyInAnyOrder(
+                MOBILE_CLIENT_ID + "=app-secret-1", MOBILE_CLIENT_ID + "=app-secret-2");
+        assertThat(gate.memberLookups()).as("재시도 없이 한 번씩 조회").isEqualTo(2);
     }
 
     /** 암호화한 토큰이 컬럼 길이를 넘으면 unique 제약과 같은 DataIntegrityViolationException이 난다. */

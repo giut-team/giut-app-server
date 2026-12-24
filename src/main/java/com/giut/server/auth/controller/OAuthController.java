@@ -54,7 +54,6 @@ public class OAuthController {
     @ApiResponses({
             @ApiResponse(responseCode = "302", description = "로그인 성공 후 프론트 페이지로 이동"),
             @ApiResponse(responseCode = "400", description = "인가 코드 또는 OAuth state가 올바르지 않음"),
-            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
             @ApiResponse(responseCode = "502", description = "카카오 서버 통신 실패")
     })
     public ResponseEntity<Void> kakaoCallback(
@@ -72,7 +71,6 @@ public class OAuthController {
     @Operation(summary = "모바일 카카오 로그인", description = "카카오 SDK가 발급한 액세스 토큰을 검증하고 기웃 토큰을 JSON으로 반환합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "401", description = "유효하지 않은 카카오 토큰 또는 로그인할 수 없는 계정"),
-            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
             @ApiResponse(responseCode = "502", description = "카카오 서버 통신 또는 응답 오류"),
             @ApiResponse(responseCode = "503", description = "모바일 카카오 앱 ID 미설정")
     })
@@ -95,7 +93,6 @@ public class OAuthController {
             @ApiResponse(responseCode = "302", description = "로그인 성공 후 프론트 페이지로 이동"),
             @ApiResponse(responseCode = "400", description = "Apple callback 값 또는 OAuth state가 올바르지 않음"),
             @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료된 Apple identity token 또는 인가 코드"),
-            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
             @ApiResponse(responseCode = "502", description = "Apple 토큰 교환 또는 공개키 조회 실패")
     })
     public ResponseEntity<Void> appleCallback(
@@ -121,7 +118,6 @@ public class OAuthController {
     @ApiResponses({
             @ApiResponse(responseCode = "400", description = "필수 값 누락 또는 잘못된 요청 형식"),
             @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료된 Apple identity token·nonce·인가 코드 또는 로그인할 수 없는 계정"),
-            @ApiResponse(responseCode = "409", description = "동일한 이메일로 이미 가입된 계정 존재"),
             @ApiResponse(responseCode = "502", description = "Apple 토큰 교환 또는 공개키 조회 실패")
     })
     public ResponseEntity<LoginResponse> appleMobileLogin(@Valid @RequestBody AppleMobileLoginRequest request) {

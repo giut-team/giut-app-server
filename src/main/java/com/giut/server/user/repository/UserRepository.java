@@ -15,8 +15,6 @@ import java.util.List;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    boolean existsByEmail(String email);
-
     boolean existsByEmailAndRole(String email, User.Role role);
 
     boolean existsByUniversityEmail(String universityEmail);
