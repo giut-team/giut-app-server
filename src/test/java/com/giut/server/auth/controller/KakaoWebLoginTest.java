@@ -99,7 +99,10 @@ class KakaoWebLoginTest {
         assertThat(response.getCookie("giut_access_token")).isNotNull();
         assertThat(response.getCookie("giut_refresh_token")).isNotNull();
         assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.KAKAO, KAKAO_USER_ID))
-                .isPresent();
+                .get().satisfies(user -> {
+                    assertThat(user.getKakaoId()).isEqualTo(KAKAO_USER_ID);
+                    assertThat(user.getAppleId()).isNull();
+                });
     }
 
     @Test

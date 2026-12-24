@@ -5,10 +5,14 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -110,6 +114,70 @@ class SchemaMigrationMySqlTest {
                     SELECT GROUP_CONCAT(client_id ORDER BY client_id) FROM apple_refresh_tokens WHERE user_id = 1
                     """)).isEqualTo("app,web");
         });
+    }
+
+    @Test
+    void v44MovesSocialIdsOfEveryMemberStatusAndRejectsDuplicates() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, """
+                    CREATE TABLE users (
+                        id BIGINT PRIMARY KEY,
+                        status VARCHAR(20) NOT NULL,
+                        oauth_provider VARCHAR(20),
+                        oauth_provider_id VARCHAR(100) UNIQUE
+                    )
+                    """);
+            execute(connection, """
+                    INSERT INTO users VALUES
+                        (1, 'ACTIVE', 'KAKAO', 'k1'), (2, 'SUSPENDED', 'KAKAO', 'k2'), (3, 'DELETED', 'KAKAO', 'k3'),
+                        (4, 'ACTIVE', 'APPLE', 'a4'), (5, 'SUSPENDED', 'APPLE', 'a5'), (6, 'DELETED', 'APPLE', 'a6'),
+                        (7, 'ACTIVE', NULL, NULL), (8, 'ACTIVE', NULL, NULL)
+                    """);
+
+            applyMigration(connection, "V44__add_users_kakao_apple_id.sql");
+
+            String moved = "1:k1/-,2:k2/-,3:k3/-,4:-/a4,5:-/a5,6:-/a6,7:-/-,8:-/-";
+            assertThat(readSocialIds(connection)).isEqualTo(moved);
+            rerunV44Updates(connection);
+            assertThat(readSocialIds(connection)).as("다시 실행한 결과").isEqualTo(moved);
+
+            // V44를 적용한 뒤 이전 서버가 만든 회원은 기존 컬럼만 채워져 있다.
+            execute(connection, """
+                    INSERT INTO users (id, status, oauth_provider, oauth_provider_id)
+                    VALUES (9, 'ACTIVE', 'KAKAO', 'k9'), (10, 'ACTIVE', 'APPLE', 'a10')
+                    """);
+            rerunV44Updates(connection);
+            assertThat(readSocialIds(connection)).isEqualTo(moved + ",9:k9/-,10:-/a10");
+
+            assertThatThrownBy(() -> execute(connection, "UPDATE users SET kakao_id = 'k1' WHERE id = 7"))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("uk_users_kakao_id");
+            assertThatThrownBy(() -> execute(connection, "UPDATE users SET apple_id = 'a4' WHERE id = 7"))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("uk_users_apple_id");
+        });
+    }
+
+    private String readSocialIds(Connection connection) throws SQLException {
+        return read(connection, """
+                SELECT GROUP_CONCAT(id, ':', COALESCE(kakao_id, '-'), '/', COALESCE(apple_id, '-') ORDER BY id) FROM users
+                """);
+    }
+
+    /** 배포 뒤에 한 번 더 실행하는 V44의 UPDATE 두 개를 파일에서 그대로 가져와 실행한다. */
+    private void rerunV44Updates(Connection connection) throws SQLException {
+        List<String> updates;
+        try {
+            updates = new ClassPathResource("db/manual/V44__add_users_kakao_apple_id.sql")
+                    .getContentAsString(StandardCharsets.UTF_8).lines()
+                    .filter(line -> line.startsWith("UPDATE users SET")).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        assertThat(updates).hasSize(2);
+        for (String update : updates) {
+            execute(connection, update);
+        }
     }
 
     private void withDisposableSchema(SqlWork work) throws SQLException {

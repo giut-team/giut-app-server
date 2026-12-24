@@ -179,6 +179,8 @@ class AppleWebLoginTest {
                 .get().satisfies(user -> {
                     assertThat(user.getEmail()).isEqualTo(EMAIL);
                     assertThat(user.getNickname()).isEqualTo("홍길동");
+                    assertThat(user.getAppleId()).isEqualTo(APPLE_USER_ID);
+                    assertThat(user.getKakaoId()).isNull();
                 });
     }
 
