@@ -20,8 +20,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmailAndRole(String email, User.Role role);
 
-    boolean existsByUniversityEmail(String universityEmail);
-
     boolean existsByIdAndUniversityVerifiedAtIsNotNull(Long id);
 
     boolean existsByIdAndRoleAndStatus(Long id, User.Role role, User.Status status);
@@ -35,6 +33,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") Long userId);
+
+    Optional<User> findByUniversityEmail(String universityEmail);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))

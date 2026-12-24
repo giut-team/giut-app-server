@@ -2,10 +2,13 @@ package com.giut.server.user.service;
 
 import com.giut.server.global.exception.TooManyRequestsException;
 import com.giut.server.user.dto.request.UniversityEmailSendRequest;
+import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,7 +23,7 @@ class UniversityEmailVerificationServiceTest {
     private final UniversityEmailVerificationCodeStore codeStore = new UniversityEmailVerificationCodeStore(
             encoder, new UniversityEmailSendRateLimiter());
     private final UniversityEmailVerificationService service = new UniversityEmailVerificationService(
-            users, mail, codeStore);
+            users, mail, codeStore, mock(AccountLinkPolicy.class));
 
     @Test
     void changedEmailsShareUserQuotaAndRejectionDoesNotHashOrSend() {
@@ -59,7 +62,7 @@ class UniversityEmailVerificationServiceTest {
 
     @Test
     void alreadyUsedEmailsConsumeQuotaLikeOthersButInvalidEmailsDoNot() {
-        when(users.existsByUniversityEmail("used@uos.ac.kr")).thenReturn(true);
+        when(users.findByUniversityEmail("used@uos.ac.kr")).thenReturn(Optional.of(mock(User.class)));
         for (int i = 0; i < 6; i++) {
             assertThatThrownBy(() -> service.sendCode(1L, request("invalid@example.com")))
                     .isInstanceOf(IllegalArgumentException.class);

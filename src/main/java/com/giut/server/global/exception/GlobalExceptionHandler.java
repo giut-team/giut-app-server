@@ -6,6 +6,8 @@ import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.auth.exception.KakaoApiException;
 import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.global.dto.ResultDto;
+import com.giut.server.user.dto.response.AccountLinkAvailableResponse;
+import com.giut.server.user.exception.AccountLinkAvailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -61,6 +63,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ResultDto> handleConflict(ConflictException e) {
         return error(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    @ExceptionHandler(AccountLinkAvailableException.class)
+    public ResponseEntity<AccountLinkAvailableResponse> handleAccountLinkAvailable(AccountLinkAvailableException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(AccountLinkAvailableResponse.of(e.getMessage(), e.getProvider()));
     }
 
     @ExceptionHandler(ForbiddenException.class)

@@ -16,6 +16,10 @@ public interface AppleRefreshTokenRepository extends JpaRepository<AppleRefreshT
 
     List<AppleRefreshToken> findByUser_StatusOrderById(User.Status status);
 
+    @Modifying
+    @Query("update AppleRefreshToken t set t.user = :to where t.user = :from")
+    void moveAll(@Param("from") User from, @Param("to") User to);
+
     /** 폐기하는 사이 로그인이 새 토큰으로 바꿨으면 지우지 않는다. 새 토큰은 다음 실행에서 폐기한다. */
     @Transactional
     @Modifying

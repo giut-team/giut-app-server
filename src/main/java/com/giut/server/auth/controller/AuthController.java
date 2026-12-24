@@ -2,6 +2,8 @@ package com.giut.server.auth.controller;
 
 import com.giut.server.auth.dto.request.RefreshTokenRequest;
 import com.giut.server.auth.dto.response.AccessTokenResponse;
+import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.service.AccountLinkService;
 import com.giut.server.auth.service.AuthService;
 import com.giut.server.auth.service.OAuthCookieService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final AccountLinkService accountLinkService;
     private final OAuthCookieService oAuthCookieService;
 
     @PostMapping(path = "/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -35,6 +38,29 @@ public class AuthController {
     public ResponseEntity<AccessTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(authService.refreshAccessToken(request.refreshToken()));
+    }
+
+    @PostMapping("/account-link")
+    @Operation(summary = "웹 계정 연결", description = "학교 이메일 인증번호 확인이 accountLink가 있는 409로 끝난 뒤 5분 안에 호출합니다. "
+            + "지금 로그인한 카카오·Apple을 기존 계정으로 옮기고, 비어 있는 지금 계정은 삭제한 뒤 기존 계정의 로그인 쿠키를 발급합니다.")
+    @ApiResponse(responseCode = "204", description = "연결 완료. 로그인 쿠키가 기존 계정의 것으로 바뀜")
+    @ApiResponse(responseCode = "400", description = "인증번호를 확인한 내역이 없거나 5분이 지남")
+    @ApiResponse(responseCode = "409", description = "그 사이 두 계정의 상태가 바뀌어 연결할 수 없음")
+    @SecurityRequirement(name = "JWT")
+    public ResponseEntity<Void> linkAccount(Authentication authentication, HttpServletResponse response) {
+        oAuthCookieService.writeLoginCookies(response, accountLinkService.link(Long.valueOf(authentication.getName())));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/account-link/mobile")
+    @Operation(summary = "모바일 계정 연결", description = "웹 계정 연결과 같고, 기존 계정의 토큰을 JSON으로 반환합니다. 앱은 저장한 토큰을 이 값으로 바꿔야 합니다.")
+    @ApiResponse(responseCode = "200", description = "연결 완료. 기존 계정의 토큰")
+    @ApiResponse(responseCode = "400", description = "인증번호를 확인한 내역이 없거나 5분이 지남")
+    @ApiResponse(responseCode = "409", description = "그 사이 두 계정의 상태가 바뀌어 연결할 수 없음")
+    @SecurityRequirement(name = "JWT")
+    public ResponseEntity<LoginResponse> linkAccountMobile(Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(accountLinkService.link(Long.valueOf(authentication.getName())));
     }
 
     @PostMapping("/logout")

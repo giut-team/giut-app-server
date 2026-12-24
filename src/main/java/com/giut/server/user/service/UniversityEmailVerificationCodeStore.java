@@ -106,6 +106,28 @@ public class UniversityEmailVerificationCodeStore {
         return new IllegalArgumentException("인증코드가 일치하지 않습니다.");
     }
 
+    /** 코드는 맞았지만 이미 쓰인 이메일일 때, 그 이메일의 계정에 연결할 수 있게 확인한 사실을 5분 동안 남긴다. */
+    public void allowLink(Long memberId, Long existingUserId, String email) {
+        states.compute(memberId, (id, previous) -> {
+            VerificationState state = previous == null ? new VerificationState() : previous;
+            state.linkable = new LinkableAccount(existingUserId, email, clock.instant().plus(CODE_TTL));
+            return state;
+        });
+    }
+
+    public LinkableAccount requireLinkableAccount(Long memberId) {
+        AtomicReference<LinkableAccount> linkable = new AtomicReference<>();
+        states.computeIfPresent(memberId, (id, state) -> {
+            state.prune(clock.instant());
+            linkable.set(state.linkable);
+            return state;
+        });
+        if (linkable.get() == null) {
+            throw new IllegalArgumentException("학교 이메일을 확인한 내역이 없거나 만료되었습니다. 인증코드를 다시 받아 주세요.");
+        }
+        return linkable.get();
+    }
+
     /** 학교 인증까지 끝난 뒤에만 부른다. 코드가 맞아도 인증하지 못했으면 오답 횟수를 남겨야 한다. */
     public void clearFailures(Long memberId) {
         states.computeIfPresent(memberId, (id, state) -> {
@@ -114,10 +136,11 @@ public class UniversityEmailVerificationCodeStore {
         });
     }
 
-    /** Revocation removes codes only; it must not reset an attacker's failure budget or lockout. */
+    /** Revocation removes codes and link approval only; it must not reset an attacker's failure budget or lockout. */
     public void invalidateCodes(Long memberId) {
         states.computeIfPresent(memberId, (id, state) -> {
             state.codes.clear();
+            state.linkable = null;
             return state;
         });
     }
@@ -126,7 +149,7 @@ public class UniversityEmailVerificationCodeStore {
     public void cleanupExpired() {
         states.keySet().forEach(memberId -> states.computeIfPresent(memberId, (id, state) -> {
             state.prune(clock.instant());
-            return state.codes.isEmpty() && state.failures.isEmpty() ? null : state;
+            return state.codes.isEmpty() && state.failures.isEmpty() && state.linkable == null ? null : state;
         }));
         emailFailures.keySet().forEach(email -> emailFailures.computeIfPresent(email, (key, limit) -> {
             limit.prune(clock.instant());
@@ -149,14 +172,18 @@ public class UniversityEmailVerificationCodeStore {
     }
 
     public record IssuedCode(String code, LocalDateTime expiresAt) {}
+    /** 인증번호를 확인한 학교 이메일과, 그때 그 이메일로 인증돼 있던 회원 */
+    public record LinkableAccount(Long userId, String universityEmail, Instant expiresAt) {}
     private record StoredCode(String hash, Instant expiresAt) {}
 
     private static final class VerificationState {
         private final Map<String, StoredCode> codes = new HashMap<>();
         private final FailureLimit failures = new FailureLimit();
+        private LinkableAccount linkable;
 
         private void prune(Instant now) {
             codes.values().removeIf(code -> !now.isBefore(code.expiresAt()));
+            if (linkable != null && !now.isBefore(linkable.expiresAt())) linkable = null;
             failures.prune(now);
         }
     }

@@ -30,6 +30,7 @@ public class MailService {
                         <div style="font-size: 32px; font-weight: 700; letter-spacing: 4px; margin: 24px 0;">
                             %s
                         </div>
+                        <p><strong>인증번호를 다른 사람에게 알려 주지 마세요.</strong> 번호를 아는 사람이 내 계정에 로그인할 수 있어요.</p>
                         <p style="color: #777;">본인이 요청하지 않았다면 이 메일은 무시하셔도 됩니다.</p>
                     </div>
                     """.formatted(code), "text/html; charset=UTF-8");

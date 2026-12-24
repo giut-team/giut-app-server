@@ -125,10 +125,12 @@ class UniversityEmailVerificationCodeStoreTest {
     }
 
     @Test
-    void revocationBeforeFifthWrongAnswerDoesNotResetFailureBudget() {
+    void revocationBeforeFifthWrongAnswerRemovesLinkApprovalButDoesNotResetFailureBudget() {
         var first = store.issue(1L, EMAIL);
         wrongFour(1L, EMAIL, first.code());
+        store.allowLink(1L, 9L, EMAIL);
         store.invalidateCodes(1L);
+        assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);
         var fresh = store.issue(1L, EMAIL);
         assertThatThrownBy(() -> store.verify(1L, EMAIL, wrong(fresh.code())))
                 .isInstanceOf(TooManyRequestsException.class);
@@ -172,6 +174,20 @@ class UniversityEmailVerificationCodeStoreTest {
 
         var changed = store.issue(1L, "changed@uos.ac.kr");
         assertThat(verifyStatus(1L, "changed@uos.ac.kr", wrong(changed.code()))).isEqualTo(429);
+    }
+
+    @Test
+    void confirmedEmailCanBeLinkedForFiveMinutesByThatAccountOnly() {
+        assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);
+        store.allowLink(1L, 9L, EMAIL);
+        clock.advance(Duration.ofMinutes(5).minusMillis(1));
+        store.cleanupExpired();
+        assertThat(store.requireLinkableAccount(1L).universityEmail()).isEqualTo(EMAIL);
+        assertThatThrownBy(() -> store.requireLinkableAccount(2L)).isInstanceOf(IllegalArgumentException.class);
+        clock.advance(Duration.ofMillis(1));
+        assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);
+        store.cleanupExpired();
+        assertThat(states()).isEmpty();
     }
 
     @Test
