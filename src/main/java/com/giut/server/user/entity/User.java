@@ -117,6 +117,7 @@ public class User {
         switch (oauthProvider) {
             case KAKAO -> user.kakaoId = oauthProviderId;
             case APPLE -> user.appleId = oauthProviderId;
+            default -> throw new IllegalStateException("회원 ID를 저장할 컬럼이 없는 로그인 제공자입니다: " + oauthProvider);
         }
         user.role = Role.STUDENT;
         user.status = Status.ACTIVE;
