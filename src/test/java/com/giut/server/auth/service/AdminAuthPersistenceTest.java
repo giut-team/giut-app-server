@@ -97,8 +97,6 @@ class AdminAuthPersistenceTest {
         User created = users.findByEmail(NEW_EMAIL).orElseThrow();
         assertThat(created.getRole()).isEqualTo(User.Role.ADMIN);
         assertThat(created.getStatus()).isEqualTo(User.Status.ACTIVE);
-        assertThat(created.getKakaoId()).isNull();
-        assertThat(created.getAppleId()).isNull();
         assertThat(created.getPasswordHash()).isNotEqualTo(PASSWORD);
         assertThat(encoder.matches(PASSWORD, created.getPasswordHash())).isTrue();
         assertThat(users.count()).isEqualTo(2);

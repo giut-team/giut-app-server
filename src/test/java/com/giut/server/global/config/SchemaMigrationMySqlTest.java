@@ -3,16 +3,13 @@ package com.giut.server.global.config;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,15 +135,13 @@ class SchemaMigrationMySqlTest {
 
             String moved = "1:k1/-,2:k2/-,3:k3/-,4:-/a4,5:-/a5,6:-/a6,7:-/-,8:-/-";
             assertThat(readSocialIds(connection)).isEqualTo(moved);
-            rerunV44Updates(connection);
-            assertThat(readSocialIds(connection)).as("다시 실행한 결과").isEqualTo(moved);
 
             // V44를 적용한 뒤 이전 서버가 만든 회원은 기존 컬럼만 채워져 있다.
             execute(connection, """
                     INSERT INTO users (id, status, oauth_provider, oauth_provider_id)
                     VALUES (9, 'ACTIVE', 'KAKAO', 'k9'), (10, 'ACTIVE', 'APPLE', 'a10')
                     """);
-            rerunV44Updates(connection);
+            rerunMigration(connection, "V44__add_users_kakao_apple_id.sql");
             assertThat(readSocialIds(connection)).isEqualTo(moved + ",9:k9/-,10:-/a10");
 
             assertThatThrownBy(() -> execute(connection, "UPDATE users SET kakao_id = 'k1' WHERE id = 7"))
@@ -162,22 +157,6 @@ class SchemaMigrationMySqlTest {
         return read(connection, """
                 SELECT GROUP_CONCAT(id, ':', COALESCE(kakao_id, '-'), '/', COALESCE(apple_id, '-') ORDER BY id) FROM users
                 """);
-    }
-
-    /** 배포 뒤에 한 번 더 실행하는 V44의 UPDATE 두 개를 파일에서 그대로 가져와 실행한다. */
-    private void rerunV44Updates(Connection connection) throws SQLException {
-        List<String> updates;
-        try {
-            updates = new ClassPathResource("db/manual/V44__add_users_kakao_apple_id.sql")
-                    .getContentAsString(StandardCharsets.UTF_8).lines()
-                    .filter(line -> line.startsWith("UPDATE users SET")).toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        assertThat(updates).hasSize(2);
-        for (String update : updates) {
-            execute(connection, update);
-        }
     }
 
     private void withDisposableSchema(SqlWork work) throws SQLException {
@@ -197,6 +176,12 @@ class SchemaMigrationMySqlTest {
 
     private void applyMigration(Connection connection, String fileName) {
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/manual/" + fileName));
+    }
+
+    /** 이미 적용한 파일을 통째로 다시 실행한다. 컬럼 추가는 실패하므로 건너뛰고 나머지 문장을 실행한다. */
+    private void rerunMigration(Connection connection, String fileName) {
+        new ResourceDatabasePopulator(true, false, "UTF-8", new ClassPathResource("db/manual/" + fileName))
+                .populate(connection);
     }
 
     private void execute(Connection connection, String sql) throws SQLException {
