@@ -47,10 +47,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByIdInAndStatus(Collection<Long> ids, User.Status status);
 
-    List<KakaoUnlinkTarget> findByStatusAndOauthProviderAndKakaoUnlinkedAtIsNullOrderById(
-            User.Status status,
-            User.OAuthProvider oauthProvider
-    );
+    List<KakaoUnlinkTarget> findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(User.Status status);
 
     @Transactional
     @Modifying

@@ -140,6 +140,18 @@ class KakaoUnlinkWorkerTest {
     }
 
     @Test
+    void unlinksKakaoLinkedLaterToAppleMemberByKakaoId() {
+        User member = member(User.OAuthProvider.APPLE, "apple-id", User.Status.DELETED);
+        ReflectionTestUtils.setField(member, "kakaoId", MEMBER_ID);
+        users.saveAndFlush(member);
+
+        worker.unlinkWithdrawnMembers();
+
+        assertThat(requested).containsExactly(MEMBER_ID);
+        assertThat(users.findById(member.getId()).orElseThrow().getKakaoUnlinkedAt()).isNotNull();
+    }
+
+    @Test
     void failedMemberDoesNotBlockLaterOnesAndOnlyThatMemberIsRetried(CapturedOutput output) {
         Long failing = member(User.OAuthProvider.KAKAO, FAILING_ID, User.Status.DELETED).getId();
         member(User.OAuthProvider.KAKAO, NOT_LINKED_ID, User.Status.DELETED);
@@ -183,7 +195,7 @@ class KakaoUnlinkWorkerTest {
         };
         AtomicInteger lookups = new AtomicInteger();
         UserRepository repository = mock(UserRepository.class, invocation -> {
-            if (invocation.getMethod().getName().startsWith("findByStatusAndOauthProvider")) {
+            if (invocation.getMethod().getName().startsWith("findByStatusAndKakaoId")) {
                 lookups.incrementAndGet();
             }
             return invocation.getMethod().invoke(users, invocation.getArguments());
@@ -212,8 +224,8 @@ class KakaoUnlinkWorkerTest {
     void failedLookupDoesNotStopTheNextScheduledRun() {
         AtomicInteger lookups = new AtomicInteger();
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findByStatusAndOauthProviderAndKakaoUnlinkedAtIsNullOrderById(
-                User.Status.DELETED, User.OAuthProvider.KAKAO)).thenAnswer(invocation -> {
+        when(repository.findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(
+                User.Status.DELETED)).thenAnswer(invocation -> {
             if (lookups.incrementAndGet() == 1) {
                 throw new QueryTimeoutException("DB 응답 없음");
             }
@@ -252,8 +264,8 @@ class KakaoUnlinkWorkerTest {
                     assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
                 });
 
-        verify(repository, times(runs ? 1 : 0)).findByStatusAndOauthProviderAndKakaoUnlinkedAtIsNullOrderById(
-                User.Status.DELETED, User.OAuthProvider.KAKAO);
+        verify(repository, times(runs ? 1 : 0)).findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(
+                User.Status.DELETED);
     }
 
     @Test

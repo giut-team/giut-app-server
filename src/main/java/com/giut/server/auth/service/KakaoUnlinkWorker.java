@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 탈퇴한 회원의 카카오 연결을 끊는다. 탈퇴한 카카오 회원 중 연결을 끊은 시각이 없는 회원이 곧 할 일 목록이다.
+ * 탈퇴한 회원의 카카오 연결을 끊는다. 카카오 회원 ID가 있는 탈퇴 회원 중 연결을 끊은 시각이 없는 회원이 곧 할 일 목록이다.
  * 성공한 회원에게만 시각을 남기므로, 실패한 회원은 다음 실행에서 다시 시도한다. 어드민 키가 없으면 실행하지 않는다.
  *
  * <p>카카오 응답을 기다리느라 다른 예약 작업을 막지 않도록 전용 스레드 하나에서 DB 트랜잭션 없이 실행한다.
@@ -60,13 +60,13 @@ class KakaoUnlinkWorker {
     }
 
     void unlinkWithdrawnMembers() {
-        for (KakaoUnlinkTarget member : userRepository.findByStatusAndOauthProviderAndKakaoUnlinkedAtIsNullOrderById(
-                User.Status.DELETED, User.OAuthProvider.KAKAO)) {
+        for (KakaoUnlinkTarget member : userRepository.findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(
+                User.Status.DELETED)) {
             if (executor.isShutdown()) {
                 return;
             }
             try {
-                kakaoService.unlink(member.getOauthProviderId());
+                kakaoService.unlink(member.getKakaoId());
                 userRepository.markKakaoUnlinked(member.getId(), LocalDateTime.now());
                 log.info("Kakao member unlinked. userId={}", member.getId());
             } catch (RuntimeException e) {
