@@ -94,6 +94,7 @@ class AdminUniversityVerificationPersistenceTest {
     @AfterEach
     void cleanUp() {
         pendingStates().clear();
+        ((Map<?, ?>) ReflectionTestUtils.getField(codeStore, "emailFailures")).clear();
         profiles.deleteAll();
         users.deleteAll();
     }

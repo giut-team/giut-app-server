@@ -14,11 +14,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Process-local code lifecycle and verification lockout, serialized per account. */
+/** Process-local code lifecycle and verification lockout, serialized per account and per university email. */
 @Component
 public class UniversityEmailVerificationCodeStore {
     private static final Duration CODE_TTL = Duration.ofMinutes(5);
@@ -27,6 +28,8 @@ public class UniversityEmailVerificationCodeStore {
     private static final int MAX_FAILURES = 5;
 
     private final Map<Long, VerificationState> states = new ConcurrentHashMap<>();
+    /** 소셜 계정을 여러 개 만들어 한 학교 이메일의 코드를 계속 맞혀 보는 것을 막는다. 항상 states를 잠근 안에서만 잠근다. */
+    private final Map<String, FailureLimit> emailFailures = new ConcurrentHashMap<>();
     private final SecureRandom random = new SecureRandom();
     private final PasswordEncoder encoder;
     private final UniversityEmailSendRateLimiter sendRateLimiter;
@@ -49,7 +52,11 @@ public class UniversityEmailVerificationCodeStore {
             Instant now = clock.instant();
             VerificationState state = previous == null ? new VerificationState() : previous;
             state.prune(now);
-            requireNotBlocked(state, now);
+            requireNotBlocked(state.failures, now);
+            emailFailures.computeIfPresent(emailKey(email), (key, limit) -> {
+                requireNotBlocked(limit, now);
+                return limit;
+            });
             sendRateLimiter.acquire(memberId);
             String code = String.format("%06d", random.nextInt(1_000_000));
             Instant expiresAt = now.plus(CODE_TTL);
@@ -66,30 +73,37 @@ public class UniversityEmailVerificationCodeStore {
         states.computeIfPresent(memberId, (id, state) -> {
             Instant now = clock.instant();
             state.prune(now);
-            if (state.blockedUntil != null) {
-                failure.set(blocked(now, state.blockedUntil));
-            } else {
-                StoredCode stored = state.codes.get(email);
-                if (stored == null) {
-                    failure.set(new IllegalArgumentException("인증코드 요청 내역이 없거나 만료되었습니다."));
-                } else if (encoder.matches(code, stored.hash())) {
-                    state.codes.remove(email);
-                    failure.set(null);
-                } else {
-                    state.failures.addLast(now);
-                    if (state.failures.size() >= MAX_FAILURES) {
-                        state.blockedUntil = now.plus(LOCKOUT);
-                        state.codes.clear();
-                        failure.set(blocked(now, state.blockedUntil));
-                    } else {
-                        failure.set(new IllegalArgumentException("인증코드가 일치하지 않습니다."));
-                    }
-                }
-            }
+            emailFailures.compute(emailKey(email), (key, previous) -> {
+                FailureLimit emailLimit = previous == null ? new FailureLimit() : previous;
+                emailLimit.prune(now);
+                failure.set(check(state, emailLimit, email, code, now));
+                return emailLimit.isEmpty() ? null : emailLimit;
+            });
             return state;
         });
         // Throw outside compute so the fifth failure/lockout is retained even on HTTP/DB rollback.
         if (failure.get() != null) throw failure.get();
+    }
+
+    /** @return 코드가 맞으면 null, 아니면 던질 예외 */
+    private RuntimeException check(VerificationState state, FailureLimit emailLimit, String email, String code, Instant now) {
+        if (state.failures.isBlocked(now)) return blocked(now, state.failures.blockedUntil);
+        if (emailLimit.isBlocked(now)) return blocked(now, emailLimit.blockedUntil);
+        StoredCode stored = state.codes.get(email);
+        if (stored == null) return new IllegalArgumentException("인증코드 요청 내역이 없거나 만료되었습니다.");
+        if (encoder.matches(code, stored.hash())) {
+            state.codes.remove(email);
+            emailLimit.clear();
+            return null;
+        }
+        state.failures.record(now);
+        emailLimit.record(now);
+        if (state.failures.isBlocked(now)) {
+            state.codes.clear();
+            return blocked(now, state.failures.blockedUntil);
+        }
+        if (emailLimit.isBlocked(now)) return blocked(now, emailLimit.blockedUntil);
+        return new IllegalArgumentException("인증코드가 일치하지 않습니다.");
     }
 
     /** 학교 인증까지 끝난 뒤에만 부른다. 코드가 맞아도 인증하지 못했으면 오답 횟수를 남겨야 한다. */
@@ -112,12 +126,21 @@ public class UniversityEmailVerificationCodeStore {
     public void cleanupExpired() {
         states.keySet().forEach(memberId -> states.computeIfPresent(memberId, (id, state) -> {
             state.prune(clock.instant());
-            return state.codes.isEmpty() && state.failures.isEmpty() && state.blockedUntil == null ? null : state;
+            return state.codes.isEmpty() && state.failures.isEmpty() ? null : state;
+        }));
+        emailFailures.keySet().forEach(email -> emailFailures.computeIfPresent(email, (key, limit) -> {
+            limit.prune(clock.instant());
+            return limit.isEmpty() ? null : limit;
         }));
     }
 
-    private void requireNotBlocked(VerificationState state, Instant now) {
-        if (state.blockedUntil != null) throw blocked(now, state.blockedUntil);
+    private void requireNotBlocked(FailureLimit limit, Instant now) {
+        if (limit.isBlocked(now)) throw blocked(now, limit.blockedUntil);
+    }
+
+    /** 대소문자만 바꿔 횟수를 늘리지 못하게 한다. */
+    private static String emailKey(String email) {
+        return email.toLowerCase(Locale.ROOT);
     }
 
     private TooManyRequestsException blocked(Instant now, Instant until) {
@@ -130,11 +153,37 @@ public class UniversityEmailVerificationCodeStore {
 
     private static final class VerificationState {
         private final Map<String, StoredCode> codes = new HashMap<>();
-        private final Deque<Instant> failures = new ArrayDeque<>();
-        private Instant blockedUntil;
+        private final FailureLimit failures = new FailureLimit();
 
         private void prune(Instant now) {
             codes.values().removeIf(code -> !now.isBefore(code.expiresAt()));
+            failures.prune(now);
+        }
+    }
+
+    /** 최근 30분 동안 오답이 5회 쌓이면 30분간 막는다. */
+    private static final class FailureLimit {
+        private final Deque<Instant> failures = new ArrayDeque<>();
+        private Instant blockedUntil;
+
+        private boolean isBlocked(Instant now) {
+            return blockedUntil != null && now.isBefore(blockedUntil);
+        }
+
+        private void record(Instant now) {
+            failures.addLast(now);
+            if (failures.size() >= MAX_FAILURES) blockedUntil = now.plus(LOCKOUT);
+        }
+
+        private void clear() {
+            failures.clear();
+        }
+
+        private boolean isEmpty() {
+            return failures.isEmpty() && blockedUntil == null;
+        }
+
+        private void prune(Instant now) {
             while (!failures.isEmpty() && !failures.peekFirst().isAfter(now.minus(FAILURE_WINDOW))) failures.removeFirst();
             if (blockedUntil != null && !now.isBefore(blockedUntil)) {
                 blockedUntil = null;

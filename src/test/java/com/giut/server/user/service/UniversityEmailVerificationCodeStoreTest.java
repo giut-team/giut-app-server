@@ -3,6 +3,8 @@ package com.giut.server.user.service;
 import com.giut.server.global.exception.TooManyRequestsException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -133,11 +135,43 @@ class UniversityEmailVerificationCodeStoreTest {
     }
 
     @Test
-    void otherAccountsAreNotBlocked() {
+    void wrongAnswersFromSeveralAccountsBlockOnlyThatEmailRegardlessOfCase() {
+        String upperCase = "STUDENT@uos.ac.kr";
         var first = store.issue(1L, EMAIL);
-        block(1L, EMAIL, first.code());
-        var other = store.issue(2L, EMAIL);
-        store.verify(2L, EMAIL, other.code());
+        var second = store.issue(2L, upperCase);
+        var secondOther = store.issue(2L, "other@uos.ac.kr");
+        for (int i = 0; i < 3; i++) assertThat(verifyStatus(1L, EMAIL, wrong(first.code()))).isEqualTo(400);
+        assertThat(verifyStatus(2L, upperCase, wrong(second.code()))).isEqualTo(400);
+
+        assertThatThrownBy(() -> store.verify(2L, upperCase, wrong(second.code())))
+                .isInstanceOfSatisfying(TooManyRequestsException.class, e ->
+                        assertThat(e.getRetryAfterSeconds()).isEqualTo(1800));
+        assertThat(verifyStatus(1L, EMAIL, first.code())).isEqualTo(429);
+        assertThatThrownBy(() -> store.issue(3L, EMAIL)).isInstanceOf(TooManyRequestsException.class);
+        assertThat(verifyStatus(2L, "other@uos.ac.kr", secondOther.code())).isEqualTo(200);
+
+        clock.advance(Duration.ofMinutes(30).minusMillis(1));
+        store.cleanupExpired();
+        assertThatThrownBy(() -> store.issue(3L, EMAIL)).isInstanceOf(TooManyRequestsException.class);
+        clock.advance(Duration.ofMillis(1));
+        var fresh = store.issue(3L, EMAIL);
+        store.verify(3L, EMAIL, fresh.code());
+        store.cleanupExpired();
+        assertThat(emailFailures()).isEmpty();
+    }
+
+    @Test
+    void correctCodeResetsOnlyTheEmailCountUntilSchoolVerificationFinishes() {
+        var first = store.issue(1L, EMAIL);
+        wrongFour(1L, EMAIL, first.code());
+        store.verify(1L, EMAIL, first.code());
+
+        var second = store.issue(2L, EMAIL);
+        wrongFour(2L, EMAIL, second.code());
+        store.verify(2L, EMAIL, second.code());
+
+        var changed = store.issue(1L, "changed@uos.ac.kr");
+        assertThat(verifyStatus(1L, "changed@uos.ac.kr", wrong(changed.code()))).isEqualTo(429);
     }
 
     @Test
@@ -212,16 +246,21 @@ class UniversityEmailVerificationCodeStoreTest {
         assertThatThrownBy(() -> store.issue(1L, EMAIL)).isInstanceOf(TooManyRequestsException.class);
     }
 
-    @Test
-    void concurrentWrongAnswersUseOnlyFiveHashChecksAndThenBlock() throws Exception {
-        var issued = store.issue(1L, EMAIL);
+    @ParameterizedTest
+    @ValueSource(ints = {1, 12})
+    void concurrentWrongAnswersUseOnlyFiveHashChecksAndThenBlock(int accounts) throws Exception {
+        var issued = new ArrayList<UniversityEmailVerificationCodeStore.IssuedCode>();
+        for (long id = 1; id <= accounts; id++) issued.add(store.issue(id, EMAIL));
         CountDownLatch start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(12)) {
             var results = new ArrayList<Future<Integer>>();
-            for (int i = 0; i < 12; i++) results.add(executor.submit(() -> {
-                if (!start.await(5, TimeUnit.SECONDS)) throw new AssertionError("start timeout");
-                return verifyStatus(1L, EMAIL, wrong(issued.code()));
-            }));
+            for (int i = 0; i < 12; i++) {
+                int account = i % accounts;
+                results.add(executor.submit(() -> {
+                    if (!start.await(5, TimeUnit.SECONDS)) throw new AssertionError("start timeout");
+                    return verifyStatus(account + 1L, EMAIL, wrong(issued.get(account).code()));
+                }));
+            }
             start.countDown();
             int ordinaryWrong = 0;
             int blocked = 0;
@@ -321,6 +360,7 @@ class UniversityEmailVerificationCodeStoreTest {
 
     private String wrong(String correct) { return "000000".equals(correct) ? "000001" : "000000"; }
     private Map<?, ?> states() { return (Map<?, ?>) ReflectionTestUtils.getField(store, "states"); }
+    private Map<?, ?> emailFailures() { return (Map<?, ?>) ReflectionTestUtils.getField(store, "emailFailures"); }
 
     private static final class MutableClock extends Clock {
         private volatile Instant now = Instant.parse("2026-10-28T00:00:00Z");
