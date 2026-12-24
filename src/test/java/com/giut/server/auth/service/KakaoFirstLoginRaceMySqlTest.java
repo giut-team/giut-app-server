@@ -211,7 +211,7 @@ class KakaoFirstLoginRaceMySqlTest {
                     return Proxy.newProxyInstance(UserRepository.class.getClassLoader(),
                             new Class<?>[]{UserRepository.class}, (proxy, method, args) -> {
                                 switch (method.getName()) {
-                                    case "findByOauthProviderAndOauthProviderId" -> gate.getObject().onProviderLookup();
+                                    case "findByKakaoId" -> gate.getObject().onProviderLookup();
                                     case "existsByEmail" -> gate.getObject().onEmailCheck();
                                     default -> { }
                                 }

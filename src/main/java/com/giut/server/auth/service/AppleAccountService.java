@@ -25,7 +25,7 @@ class AppleAccountService {
     /** @param refreshToken Apple이 주지 않았으면 null. 이미 저장한 토큰은 그대로 둔다. */
     @Transactional
     LoginResponse login(String appleUserId, String email, String fullName, String clientId, String refreshToken) {
-        User user = userRepository.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, appleUserId)
+        User user = userRepository.findByAppleId(appleUserId)
                 .orElseGet(() -> {
                     if (email == null || email.isBlank()) {
                         throw new AuthenticationFailedException("Apple 계정 이메일 정보를 확인할 수 없습니다.");

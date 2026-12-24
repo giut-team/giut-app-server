@@ -249,7 +249,8 @@ class UserWithdrawalPersistenceTest {
 
     @Test
     void socialLoginCannotRestoreWithdrawnAccountOrCreateADuplicate() throws Exception {
-        ReflectionTestUtils.setField(target, "oauthProvider", User.OAuthProvider.APPLE); users.saveAndFlush(target);
+        ReflectionTestUtils.setField(target, "oauthProvider", User.OAuthProvider.APPLE);
+        ReflectionTestUtils.setField(target, "appleId", target.getOauthProviderId()); users.saveAndFlush(target);
         mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
         Map<String, Object> claims = Map.of("sub", target.getOauthProviderId(), "email", target.getEmail());
         when(appleValidator.validateAndGetClaims(eq("callback-token"), any(), eq("nonce"))).thenReturn(claims);
