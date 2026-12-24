@@ -6,7 +6,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -27,13 +26,13 @@ public record PutMyProfileRequest(
         UserProfile.DepartmentType department,
 
         @Schema(description = "대표 역할 코드 목록. DEVELOPMENT, DESIGN, PLANNING, MARKETING 중 복수 선택할 수 있습니다.", example = "[\"DEVELOPMENT\", \"PLANNING\"]")
-        @NotEmpty(message = "대표 역할은 1개 이상 선택해야 합니다.")
-        @Size(max = 4, message = "대표 역할은 최대 4개까지 선택할 수 있습니다.")
+        @NotNull(message = "대표 역할은 1개 이상 선택해야 합니다.")
+        @Size(min = 1, max = 4, message = "대표 역할은 1개 이상 4개 이하로 선택해야 합니다.")
         List<@NotBlank(message = "대표 역할 코드는 비어 있을 수 없습니다.") String> primaryRoles,
 
         @Schema(description = "세부 역할 목록. 대표 역할과 같은 분야의 역할만 선택할 수 있습니다.", example = "[\"BACKEND_DEVELOPER\", \"DATA_ANALYST\"]")
-        @NotEmpty(message = "세부 역할은 1개 이상 선택해야 합니다.")
-        @Size(max = 3, message = "세부 역할은 최대 3개까지 선택할 수 있습니다.")
+        @NotNull(message = "세부 역할은 1개 이상 선택해야 합니다.")
+        @Size(min = 1, max = 3, message = "세부 역할은 1개 이상 3개 이하로 선택해야 합니다.")
         List<@NotBlank(message = "세부 역할 코드는 비어 있을 수 없습니다.") String> roles,
 
         @Schema(description = "현재 활동 상태", example = "LOOKING_FOR_TEAM", allowableValues = {"LOOKING_FOR_TEAM", "OPEN_TO_OFFERS", "RESTING"})

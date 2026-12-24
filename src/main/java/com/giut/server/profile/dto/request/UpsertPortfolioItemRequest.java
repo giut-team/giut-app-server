@@ -3,7 +3,7 @@ package com.giut.server.profile.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -51,8 +51,8 @@ public record UpsertPortfolioItemRequest(
         Integer teamSize,
 
         @Schema(description = "프로젝트에서 맡은 세부 역할 코드 목록", example = "[\"BACKEND_DEVELOPER\", \"DATA_ANALYST\"]")
-        @NotEmpty(message = "포트폴리오 역할은 1개 이상 선택해야 합니다.")
-        @Size(max = 3, message = "포트폴리오 역할은 최대 3개까지 선택할 수 있습니다.")
+        @NotNull(message = "포트폴리오 역할은 1개 이상 선택해야 합니다.")
+        @Size(min = 1, max = 3, message = "포트폴리오 역할은 1개 이상 3개 이하로 선택해야 합니다.")
         List<@NotBlank(message = "역할 코드는 비어 있을 수 없습니다.") String> roles,
 
         @Schema(description = "상세 화면에서 렌더링할 Markdown 원문", example = "## 프로젝트 소개\\n\\n분리배출 캠페인의 일정과 산출물을 관리했습니다.")
