@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserProfileRepository extends JpaRepository<UserProfile, Long> {
@@ -47,8 +48,8 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
                   )
               )
               AND (:activityStatus IS NULL OR profile.activity_status = :activityStatus)
-              AND (:departmentType IS NULL OR profile.department_type = :departmentType)
-              AND (:grade IS NULL OR profile.grade = :grade)
+              AND (:filterDepartments = FALSE OR profile.department_type IN (:departmentTypes))
+              AND (:filterGrades = FALSE OR profile.grade IN (:grades))
               AND (
                   :skillTagId IS NULL
                   OR EXISTS (
@@ -58,6 +59,20 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
                       WHERE userProfileTag.user_id = profile.user_id
                         AND tag.id = :skillTagId
                         AND tag.tag_type = 'SKILL'
+                  )
+              )
+              AND (
+                  :keywordPattern IS NULL
+                  OR LOWER(profileUser.nickname) LIKE :keywordPattern ESCAPE '!'
+                  OR LOWER(profile.bio) LIKE :keywordPattern ESCAPE '!'
+                  OR profile.department_type IN (:keywordDepartmentTypes)
+                  OR EXISTS (
+                      SELECT 1
+                      FROM user_profile_tags keywordProfileTag
+                      JOIN profile_tags keywordTag ON keywordTag.id = keywordProfileTag.tag_id
+                      WHERE keywordProfileTag.user_id = profile.user_id
+                        AND keywordTag.tag_type = 'SKILL'
+                        AND keywordTag.normalized_name LIKE :keywordPattern ESCAPE '!'
                   )
               )
             """;
@@ -74,9 +89,13 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
             @Param("primaryRole") String primaryRole,
             @Param("roleCode") String roleCode,
             @Param("activityStatus") String activityStatus,
-            @Param("departmentType") String departmentType,
-            @Param("grade") Short grade,
+            @Param("filterDepartments") boolean filterDepartments,
+            @Param("departmentTypes") List<String> departmentTypes,
+            @Param("filterGrades") boolean filterGrades,
+            @Param("grades") List<Short> grades,
             @Param("skillTagId") Long skillTagId,
+            @Param("keywordPattern") String keywordPattern,
+            @Param("keywordDepartmentTypes") List<String> keywordDepartmentTypes,
             Pageable pageable
     );
 }

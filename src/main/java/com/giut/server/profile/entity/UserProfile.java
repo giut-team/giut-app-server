@@ -8,6 +8,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.util.Arrays;
+import java.util.List;
 
 @Entity @Table(name = "user_profiles") @Getter @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserProfile extends BaseTimeEntity {
@@ -165,6 +166,13 @@ public class UserProfile extends BaseTimeEntity {
                     .filter(department -> department.displayName.equals(value) || department.name().equals(value))
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("지원하지 않는 학과입니다: " + value));
+        }
+
+        /** 학과명에 검색어가 들어간 학과를 찾는다. */
+        public static List<DepartmentType> searchByName(String keyword) {
+            return Arrays.stream(values())
+                    .filter(department -> department.displayName.contains(keyword))
+                    .toList();
         }
     }
 
