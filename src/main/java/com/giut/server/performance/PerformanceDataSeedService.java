@@ -37,7 +37,7 @@ public class PerformanceDataSeedService {
     public PerformanceSeedResult generate(PerformanceSeedProperties properties) {
         properties.validate();
 
-        var existingMeasurementUser = userRepository.findByEmail(MEASUREMENT_USER_EMAIL);
+        var existingMeasurementUser = userRepository.findByEmailAndRole(MEASUREMENT_USER_EMAIL, User.Role.ADMIN);
         if (existingMeasurementUser.isPresent()) {
             return PerformanceSeedResult.alreadyExists(existingMeasurementUser.get().getId());
         }

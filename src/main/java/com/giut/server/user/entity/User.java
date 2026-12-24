@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
 @Getter
 @Table(name = "users", uniqueConstraints = {
         @UniqueConstraint(name = "uk_users_kakao_id", columnNames = "kakao_id"),
-        @UniqueConstraint(name = "uk_users_apple_id", columnNames = "apple_id")})
+        @UniqueConstraint(name = "uk_users_apple_id", columnNames = "apple_id")},
+        indexes = @Index(name = "idx_users_email", columnList = "email"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
 
@@ -39,7 +40,7 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, length = 255)
     private String email;
 
     @Column(name = "password_hash", length = 255)

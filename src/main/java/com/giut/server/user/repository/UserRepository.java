@@ -17,6 +17,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailAndRole(String email, User.Role role);
+
     boolean existsByUniversityEmail(String universityEmail);
 
     boolean existsByIdAndUniversityVerifiedAtIsNotNull(Long id);
@@ -25,7 +27,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByIdAndStatus(Long id, User.Status status);
 
-    Optional<User> findByEmail(String email);
+    Optional<User> findByEmailAndRole(String email, User.Role role);
 
     // User 행을 사용자 범위 뮤텍스로 빌려 써서, 같은 사용자에 대한 동시 요청이 서로의
     // 조회-수정 결과를 덮어쓰지 않도록 직렬화한다(예: 포트폴리오 쇼케이스 순서 재배치).

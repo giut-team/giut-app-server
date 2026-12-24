@@ -70,6 +70,7 @@ jobs:
             --tests '*.PortfolioItemConcurrencyMySqlTest' \
             --tests '*.KakaoFirstLoginRaceMySqlTest' \
             --tests '*.AppleLoginRaceMySqlTest' \
+            --tests '*.AdminSignupRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
             --tests '*.NotificationMySqlTest'
@@ -85,6 +86,7 @@ jobs:
               "com.giut.server.profile.service.PortfolioItemConcurrencyMySqlTest",
               "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
               "com.giut.server.auth.controller.AppleLoginRaceMySqlTest",
+              "com.giut.server.auth.service.AdminSignupRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
