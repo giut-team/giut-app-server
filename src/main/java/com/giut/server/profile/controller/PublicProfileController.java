@@ -38,7 +38,7 @@ public class PublicProfileController {
     @GetMapping
     @Operation(
             summary = "전체 공개 프로필 조회",
-            description = "프로필 공개가 켜져 있고 현재 활동 상태가 휴식 중이 아닌 사용자 프로필을 페이지 단위로 조회합니다. 대표 역할, 세부 역할, 활동 상태, 학과, 학년, 기술 스택으로 필터링할 수 있으며 여러 필터는 AND 조건으로 적용됩니다. page는 0부터 시작하며 페이지당 5개로 고정됩니다."
+            description = "프로필 공개가 켜져 있고 현재 활동 상태가 휴식 중이 아닌 사용자 프로필을 페이지 단위로 조회합니다. 대표 역할, 세부 역할, 활동 상태, 학과, 학년, 기술 스택으로 필터링할 수 있으며 여러 필터는 AND 조건으로 적용됩니다. 학과와 학년은 여러 개를 보낼 수 있고, 그중 하나에 해당하면 조회됩니다. keyword는 닉네임, 학과명, 소개, 기술 스택 이름 중 하나라도 검색어를 포함하는 프로필을 찾습니다. page는 0부터 시작하며, size는 기본 10, 최대 20입니다."
     )
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
@@ -50,14 +50,14 @@ public class PublicProfileController {
                             mediaType = "application/json",
                             schema = @Schema(implementation = PublicProfileListResponse.class),
                             examples = @ExampleObject(
-                                    value = "{\"profiles\":[{\"userId\":1,\"nickname\":\"김민재\",\"universityVerified\":true,\"profileImageUrl\":\"https://cdn.giut.com/profiles/1.png\",\"activityStatus\":\"LOOKING_FOR_TEAM\",\"activityStatusName\":\"팀 찾는 중\",\"primaryRoles\":[{\"code\":\"DEVELOPMENT\",\"name\":\"개발\"}],\"departmentName\":\"컴퓨터과학부\",\"grade\":3,\"bio\":\"AI로 더 편리한 캠퍼스 서비스를 만들고 싶어요.\",\"skills\":[{\"id\":1,\"type\":\"SKILL\",\"name\":\"Python\"}]}],\"page\":0,\"size\":5,\"totalElements\":24,\"totalPages\":5,\"hasNext\":true}"
+                                    value = "{\"profiles\":[{\"userId\":1,\"nickname\":\"김민재\",\"universityVerified\":true,\"profileImageUrl\":\"https://cdn.giut.com/profiles/1.png\",\"activityStatus\":\"LOOKING_FOR_TEAM\",\"activityStatusName\":\"팀 찾는 중\",\"primaryRoles\":[{\"code\":\"DEVELOPMENT\",\"name\":\"개발\"}],\"departmentName\":\"컴퓨터과학부\",\"grade\":3,\"bio\":\"AI로 더 편리한 캠퍼스 서비스를 만들고 싶어요.\",\"skills\":[{\"id\":1,\"type\":\"SKILL\",\"name\":\"Python\"}]}],\"page\":0,\"size\":10,\"totalElements\":24,\"totalPages\":3,\"hasNext\":true}"
                             )
                     )
             ),
             // 실패 응답
             @ApiResponse(
                     responseCode = "400",
-                    description = "page, grade, skillTagId 또는 필터 값 오류",
+                    description = "page, size, keyword, grade, skillTagId 또는 필터 값 오류",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ResultDto.class),

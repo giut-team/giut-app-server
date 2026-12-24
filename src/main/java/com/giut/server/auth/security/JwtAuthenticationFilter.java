@@ -7,14 +7,18 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.Cookie;
 import lombok.AllArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.GenericFilterBean;
 
 import java.io.IOException;
+import java.util.Set;
 
 @AllArgsConstructor
 public class JwtAuthenticationFilter extends GenericFilterBean {
+
+    private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
     private final JwtProvider jwtProvider;
 
@@ -40,6 +44,12 @@ public class JwtAuthenticationFilter extends GenericFilterBean {
 
         if(bearerToken != null && bearerToken.startsWith("Bearer ")) {
             return bearerToken.substring(7);
+        }
+
+        // 쿠키는 브라우저가 자동으로 보내므로, 출처를 알 수 없는 쓰기 요청의 인증에는 쓰지 않는다.
+        // Origin이 있는 요청은 앞단의 CORS 필터가 허용 목록으로 검사한다.
+        if (!SAFE_METHODS.contains(request.getMethod()) && request.getHeader(HttpHeaders.ORIGIN) == null) {
+            return null;
         }
 
         Cookie[] cookies = request.getCookies();

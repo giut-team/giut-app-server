@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -87,7 +88,7 @@ class AdminAuthPersistenceTest {
     void activeAdminWithoutUniversityVerificationCanCreateAnotherAdmin(String path, boolean cookie) throws Exception {
         User admin = saveAdmin();
         assertThat(admin.getUniversityVerifiedAt()).isNull();
-        mvc.perform(withToken(signup(path), jwt.generateAccessToken(admin), cookie))
+        mvc.perform(withTokenFromWeb(signup(path), jwt.generateAccessToken(admin), cookie))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(NEW_EMAIL))
                 .andExpect(jsonPath("$.role").value("ADMIN"))
@@ -111,7 +112,7 @@ class AdminAuthPersistenceTest {
             student.verifyUniversityEmail("student@uos.ac.kr");
         }
         student = users.saveAndFlush(student);
-        mvc.perform(withToken(signup(path), jwt.generateAccessToken(student), cookie))
+        mvc.perform(withTokenFromWeb(signup(path), jwt.generateAccessToken(student), cookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
         assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
@@ -139,7 +140,7 @@ class AdminAuthPersistenceTest {
         User admin = saveAdmin();
         String token = jwt.generateAccessToken(admin);
         users.deleteById(admin.getId());
-        mvc.perform(withToken(signup(SIGNUP), token, true))
+        mvc.perform(withTokenFromWeb(signup(SIGNUP), token, true))
                 .andExpect(status().isForbidden());
         assertThat(users.count()).isZero();
     }
@@ -188,8 +189,8 @@ class AdminAuthPersistenceTest {
         assertThat(jwt.getUserIdAsLong(adminToken)).isEqualTo(admin.getId());
         assertThat(users.findById(student.getId()).orElseThrow().getRole()).isEqualTo(User.Role.STUDENT);
         assertThat(users.findById(student.getId()).orElseThrow().getUniversityVerifiedAt()).isNull();
-        mvc.perform(withToken(signup(SIGNUP), studentToken, cookie)).andExpect(status().isForbidden());
-        mvc.perform(withToken(post("/api/admin/alerts/discord/test").servletPath("/api/admin/alerts/discord/test"),
+        mvc.perform(withTokenFromWeb(signup(SIGNUP), studentToken, cookie)).andExpect(status().isForbidden());
+        mvc.perform(withTokenFromWeb(post("/api/admin/alerts/discord/test").servletPath("/api/admin/alerts/discord/test"),
                         studentToken, cookie)).andExpect(status().isForbidden());
         assertThat(users.count()).isEqualTo(2);
     }
@@ -335,7 +336,7 @@ class AdminAuthPersistenceTest {
     @ValueSource(booleans = {false, true})
     void removedHyphenatedSignupPathReturnsNotFoundWithoutCreatingAnAccount(boolean cookie) throws Exception {
         User admin = saveAdmin();
-        mvc.perform(withToken(signup("/api/admin/auth/sign-up"), jwt.generateAccessToken(admin), cookie))
+        mvc.perform(withTokenFromWeb(signup("/api/admin/auth/sign-up"), jwt.generateAccessToken(admin), cookie))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404));
         assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
@@ -369,6 +370,12 @@ class AdminAuthPersistenceTest {
     private MockHttpServletRequestBuilder withToken(MockHttpServletRequestBuilder request, String token, boolean cookie) {
         return cookie ? request.cookie(new Cookie("giut_access_token", token))
                 : request.header("Authorization", "Bearer " + token);
+    }
+
+    /** 웹은 쿠키와 Origin을 함께 보내고, 앱은 Origin 없이 Bearer만 보낸다. */
+    private MockHttpServletRequestBuilder withTokenFromWeb(
+            MockHttpServletRequestBuilder request, String token, boolean cookie) {
+        return withToken(cookie ? request.header(HttpHeaders.ORIGIN, "http://localhost:3000") : request, token, cookie);
     }
 
     private void assertLoginRejected(String email, String password) throws Exception {
