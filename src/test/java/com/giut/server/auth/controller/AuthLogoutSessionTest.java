@@ -7,6 +7,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -127,13 +129,14 @@ class AuthLogoutSessionTest {
         assertThat(users.findById(student.getId()).orElseThrow().getTokenVersion()).isEqualTo(versionBefore);
     }
 
-    @Test
-    void logoutWithCookieFromDisallowedOriginIsForbiddenAndKeepsTokens() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"https://evil.example", "null"})
+    void logoutWithCookieFromDisallowedOriginIsForbiddenAndKeepsTokens(String origin) throws Exception {
         User student = saveStudent();
         String token = jwt.generateAccessToken(student);
         long versionBefore = student.getTokenVersion();
 
-        mvc.perform(post(LOGOUT).header(HttpHeaders.ORIGIN, "https://evil.example")
+        mvc.perform(post(LOGOUT).header(HttpHeaders.ORIGIN, origin)
                         .cookie(new Cookie(ACCESS_COOKIE, token)))
                 .andExpect(status().isForbidden());
 
