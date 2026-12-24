@@ -102,7 +102,8 @@ public class UniversityEmailVerificationController {
             + "사용자별 최근 30분 동안 오답 5회가 누적되면 모든 대기 코드를 무효화하고 즉시 30분간 인증과 메일 발송을 차단합니다. "
             + "재발급·이메일 변경·관리자 인증 해제로 오답 횟수나 차단이 초기화되지 않습니다. "
             + "정상 인증 성공 시 오답 횟수는 초기화됩니다. 차단 중 요청해도 기간은 연장되지 않습니다. "
-            + "유효한 코드가 없거나 만료된 요청·입력 형식 오류는 오답으로 집계하지 않습니다.")
+            + "유효한 코드가 없거나 만료된 요청·입력 형식 오류는 오답으로 집계하지 않습니다. "
+            + "이미 인증에 사용된 이메일인지는 코드가 맞을 때만 409로 알려 주며, 그 코드는 다시 쓸 수 없습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             // 성공 응답
@@ -131,6 +132,7 @@ public class UniversityEmailVerificationController {
                     description = "인증할 사용자를 찾을 수 없음",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Resource not Found : 회원을 찾을 수 없습니다.\",\"code\":404}"))
             ),
+            @ApiResponse(responseCode = "409", description = "코드는 맞지만 이미 인증에 사용된 학교 이메일"),
             @ApiResponse(responseCode = "429", description = "오답 5회 도달 또는 오답 차단 중",
                     headers = @Header(name = "Retry-After", description = "차단 해제까지 남은 초", schema = @Schema(type = "integer", example = "1800")),
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),

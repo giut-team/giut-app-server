@@ -24,7 +24,6 @@ public class UniversityEmailVerificationService {
     public UniversityEmailSendResponse sendCode(Long memberId, UniversityEmailSendRequest request) {
         String universityEmail = request.getUniversityEmail();
         validateUniversityEmail(universityEmail);
-        validateNotUsedUniversityEmail(universityEmail);
 
         var issued = codeStore.issue(memberId, universityEmail);
         mailService.sendUniversityVerificationCode(universityEmail, issued.code());
@@ -44,10 +43,9 @@ public class UniversityEmailVerificationService {
         // A verification already in progress must finish before a later revocation.
         User user = userRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("회원을 찾을 수 없습니다."));
-        // sendCode 때도 같은 검사를 했지만, 그 사이 다른 계정이 같은 학교 이메일을 먼저 인증했을 수 있어 재검사.
-        validateNotUsedUniversityEmail(universityEmail);
-
         codeStore.verify(memberId, universityEmail, request.getCode());
+        // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
+        validateNotUsedUniversityEmail(universityEmail);
         user.verifyUniversityEmail(universityEmail);
 
         return new UniversityEmailVerifyResponse(

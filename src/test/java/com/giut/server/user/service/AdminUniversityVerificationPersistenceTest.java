@@ -25,6 +25,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -59,6 +60,7 @@ class AdminUniversityVerificationPersistenceTest {
     private static final String STATUS = "/api/members/university-email/status";
     private static final String SEND = "/api/members/university-email/send";
     private static final String VERIFY = "/api/members/university-email/verify";
+    private static final String USED_EMAIL = "revoke-target@uos.ac.kr";
 
     @Autowired private WebApplicationContext context;
     @Autowired private JwtProvider jwt;
@@ -79,7 +81,7 @@ class AdminUniversityVerificationPersistenceTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         admin = users.saveAndFlush(User.createAdmin("revoke-admin@example.com", "hash", "관리자"));
         target = student("target");
-        target.verifyUniversityEmail("revoke-target@uos.ac.kr");
+        target.verifyUniversityEmail(USED_EMAIL);
         ReflectionTestUtils.setField(target, "updatedAt", LocalDateTime.of(2020, 1, 1, 0, 0));
         target = users.saveAndFlush(target);
         other = users.saveAndFlush(student("other"));
@@ -92,9 +94,9 @@ class AdminUniversityVerificationPersistenceTest {
         users.deleteAll();
     }
 
-    @Test
-    void fifthWrongAnswerReturns429AndBlocksBothEndpointsWithoutLosingLockoutOnRollback() throws Exception {
-        String email = "wrong-limit@uos.ac.kr";
+    @ParameterizedTest
+    @ValueSource(strings = {"wrong-limit@uos.ac.kr", USED_EMAIL})
+    void fifthWrongAnswerReturns429AndBlocksBothEndpointsWithoutLosingLockoutOnRollback(String email) throws Exception {
         String correct = issueCode(other, email);
         String wrong = "000000".equals(correct) ? "000001" : "000000";
         for (int i = 0; i < 4; i++) {
@@ -118,6 +120,39 @@ class AdminUniversityVerificationPersistenceTest {
         assertThat(stored.getUniversityVerifiedAt()).isNull();
         assertThat(stored.getUniversityEmail()).isNull();
         issueCode(target, "unaffected-after-wrong@uos.ac.kr");
+    }
+
+    @Test
+    void usedEmailGetsSameResponsesAsUnusedEmailWithoutCorrectCode() throws Exception {
+        String unused = "never-used@uos.ac.kr";
+        assertThat(rejectedVerification(USED_EMAIL, "000000"))
+                .isEqualTo(rejectedVerification(unused, "000000"))
+                .contains("인증코드 요청 내역이 없거나 만료되었습니다.");
+
+        String usedCode = issueCode(other, USED_EMAIL);
+        String unusedCode = issueCode(other, unused);
+        assertThat(rejectedVerification(USED_EMAIL, "000000".equals(usedCode) ? "000001" : "000000"))
+                .isEqualTo(rejectedVerification(unused, "000000".equals(unusedCode) ? "000001" : "000000"))
+                .contains("인증코드가 일치하지 않습니다.");
+    }
+
+    @Test
+    void correctCodeForUsedEmailReturns409OnceAndKeepsBothUsersUnchanged() throws Exception {
+        LocalDateTime verifiedAt = users.findById(target.getId()).orElseThrow().getUniversityVerifiedAt();
+        String code = issueCode(other, USED_EMAIL);
+
+        mvc.perform(as(other, verification(USED_EMAIL, code)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(409))
+                .andExpect(jsonPath("$.message").value("이미 인증에 사용된 학교 이메일입니다."));
+        mvc.perform(as(other, verification(USED_EMAIL, code))).andExpect(status().isBadRequest());
+
+        User requester = users.findById(other.getId()).orElseThrow();
+        assertThat(requester.getUniversityEmail()).isNull();
+        assertThat(requester.getUniversityVerifiedAt()).isNull();
+        User owner = users.findById(target.getId()).orElseThrow();
+        assertThat(owner.getUniversityEmail()).isEqualTo(USED_EMAIL);
+        assertThat(owner.getUniversityVerifiedAt()).isEqualTo(verifiedAt);
     }
 
     @Test
@@ -388,10 +423,18 @@ class AdminUniversityVerificationPersistenceTest {
     private String issueCode(User user, String email) throws Exception {
         mvc.perform(as(user, post(SEND)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"universityEmail\":\"" + email + "\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$.universityEmail").value(email))
+                .andExpect(jsonPath("$.expiresAt").isNotEmpty());
         ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
         verify(mail).sendUniversityVerificationCode(eq(email), code.capture());
         return code.getValue();
+    }
+
+    private String rejectedVerification(String email, String code) throws Exception {
+        return mvc.perform(as(other, verification(email, code))).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
     private MockHttpServletRequestBuilder verification(String email, String code) {
