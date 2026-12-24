@@ -3,6 +3,7 @@ package com.giut.server.profile.dto.request;
 import com.giut.server.profile.entity.ProfileRole;
 import com.giut.server.profile.entity.UserProfile;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
@@ -55,5 +56,11 @@ public record PublicProfileSearchRequest(
         return department == null || department.isBlank()
                 ? null
                 : UserProfile.DepartmentType.from(department.trim());
+    }
+
+    @AssertTrue(message = "요청한 페이지가 너무 큽니다.")
+    @Schema(hidden = true)
+    public boolean isOffsetSupported() {
+        return (long) pageOrDefault() * sizeOrDefault() <= Integer.MAX_VALUE;
     }
 }
