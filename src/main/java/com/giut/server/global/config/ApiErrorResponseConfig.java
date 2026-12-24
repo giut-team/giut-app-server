@@ -64,9 +64,7 @@ public class ApiErrorResponseConfig {
                 }
                 if ((method == PathItem.HttpMethod.POST && path.contains("/applications"))
                         || path.endsWith("/auth/signup")
-                        || (method == PathItem.HttpMethod.DELETE && path.equals("/api/users/me"))
-                        || path.endsWith("/university-email/send")
-                        || path.endsWith("/university-email/verify")) {
+                        || (method == PathItem.HttpMethod.DELETE && path.equals("/api/users/me"))) {
                     addError(responses, "409");
                 }
                 addError(responses, "500");
