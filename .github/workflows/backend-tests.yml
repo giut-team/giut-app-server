@@ -71,6 +71,7 @@ jobs:
             --tests '*.KakaoFirstLoginRaceMySqlTest' \
             --tests '*.AppleLoginRaceMySqlTest' \
             --tests '*.AdminSignupRaceMySqlTest' \
+            --tests '*.AdminLoginEmailCollationMySqlTest' \
             --tests '*.AccountLinkRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
@@ -88,6 +89,7 @@ jobs:
               "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
               "com.giut.server.auth.controller.AppleLoginRaceMySqlTest",
               "com.giut.server.auth.service.AdminSignupRaceMySqlTest",
+              "com.giut.server.auth.service.AdminLoginEmailCollationMySqlTest",
               "com.giut.server.auth.service.AccountLinkRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",

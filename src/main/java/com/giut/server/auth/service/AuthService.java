@@ -68,7 +68,9 @@ public class AuthService {
         String email = normalizeEmail(request.getEmail());
         adminLoginRateLimiter.acquire(email, clientIp);
 
+        // MySQL은 설정에 따라 admin과 ádmin을 같은 이메일로 찾는다. 글자를 바꿔 횟수 제한을 피하지 못하게 다시 비교한다.
         User user = userRepository.findByEmailAndRole(request.getEmail(), User.Role.ADMIN)
+                .filter(admin -> normalizeEmail(admin.getEmail()).equals(email))
                 .orElseThrow(() -> new AuthenticationFailedException("이메일 또는 비밀번호가 올바르지 않습니다."));
 
         // 관리자 이메일이 아닐 때/활성 상태가 아닐 때/비밀번호가 틀렸을 때 메시지를 전부 동일하게 둬서,
