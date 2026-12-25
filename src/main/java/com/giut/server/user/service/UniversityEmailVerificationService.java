@@ -11,6 +11,7 @@ import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.user.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -24,11 +25,10 @@ public class UniversityEmailVerificationService {
     public UniversityEmailSendResponse sendCode(Long memberId, UniversityEmailSendRequest request) {
         String universityEmail = request.getUniversityEmail();
         validateUniversityEmail(universityEmail);
-        validateNotUsedUniversityEmail(universityEmail);
 
-        var issued = codeStore.issue(memberId, universityEmail);
-        mailService.sendUniversityVerificationCode(universityEmail, issued.code());
-        return new UniversityEmailSendResponse(universityEmail, issued.expiresAt());
+        var expiresAt = codeStore.issue(memberId, universityEmail,
+                code -> mailService.sendUniversityVerificationCode(universityEmail, code));
+        return new UniversityEmailSendResponse(universityEmail, expiresAt);
     }
 
     public boolean isUniversityVerified(Long memberId) {
@@ -44,11 +44,12 @@ public class UniversityEmailVerificationService {
         // A verification already in progress must finish before a later revocation.
         User user = userRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("회원을 찾을 수 없습니다."));
-        // sendCode 때도 같은 검사를 했지만, 그 사이 다른 계정이 같은 학교 이메일을 먼저 인증했을 수 있어 재검사.
-        validateNotUsedUniversityEmail(universityEmail);
-
         codeStore.verify(memberId, universityEmail, request.getCode());
+        // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
+        validateNotUsedUniversityEmail(universityEmail);
         user.verifyUniversityEmail(universityEmail);
+        flushUniversityEmail();
+        codeStore.clearFailures(memberId);
 
         return new UniversityEmailVerifyResponse(
                 user.getId(),
@@ -82,6 +83,15 @@ public class UniversityEmailVerificationService {
     private void validateNotUsedUniversityEmail(String universityEmail) {
         if (userRepository.existsByUniversityEmail(universityEmail)) {
             throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.");
+        }
+    }
+
+    private void flushUniversityEmail() {
+        try {
+            userRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            // 다른 계정이 같은 이메일을 동시에 인증하면 사전 검사를 통과해도 unique 제약에 걸린다.
+            throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.", e);
         }
     }
 

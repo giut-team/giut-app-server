@@ -83,6 +83,10 @@ public class User {
     @ColumnDefault("0")
     private long tokenVersion = 0L;
 
+    /** 탈퇴한 카카오 회원의 카카오 연결을 끊은 시각. 아직 끊지 않았으면 null */
+    @Column(name = "kakao_unlinked_at")
+    private LocalDateTime kakaoUnlinkedAt;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
