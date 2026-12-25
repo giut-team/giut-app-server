@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * 같은 신규 회원의 첫 카카오 로그인이 동시에 들어올 때를 MySQL의 실제 unique 제약으로 확인한다.
- * 두 요청이 회원 조회·이메일 확인을 모두 통과한 뒤 저장하도록 이메일 확인에서 서로를 기다리게 한다.
+ * 두 요청이 모두 "회원이 없다"는 조회 결과를 받은 뒤 저장하도록, 회원 조회가 끝난 자리에서 서로를 기다리게 한다.
  * 운영과 같은 요청 단위 EntityManager(Open Session In View)에서 재시도가 동작하는지 보려고 컨트롤러로 요청한다.
  * 직접 켤 때만 실행한다. 폐기용 스키마이므로 공유 DB를 가리키면 안 된다.
  */
@@ -102,15 +102,16 @@ class KakaoFirstLoginRaceMySqlTest {
     }
 
     @Test
-    void differentKakaoAccountsWithSameEmailAtOnceRejectTheLaterOneWithConflict() throws Exception {
+    void differentKakaoAccountsWithSameEmailAtOnceCreateTwoMembers() throws Exception {
         stubKakaoAccount("token-a", "1001", "shared@example.com");
         stubKakaoAccount("token-b", "1002", "shared@example.com");
 
         List<MockHttpServletResponse> responses = loginConcurrently("token-a", "token-b");
 
-        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(200, 409);
-        assertThat(users.count()).isEqualTo(1);
-        assertThat(gate.providerLookups()).as("충돌한 요청이 다시 조회했는지").isEqualTo(3);
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(200, 200);
+        assertThat(memberId(responses.get(0))).isNotEqualTo(memberId(responses.get(1)));
+        assertThat(users.count()).isEqualTo(2);
+        assertThat(gate.providerLookups()).as("재시도 없이 한 번씩 조회").isEqualTo(2);
     }
 
     private List<MockHttpServletResponse> loginConcurrently(String firstToken, String secondToken) throws Exception {
@@ -147,14 +148,12 @@ class KakaoFirstLoginRaceMySqlTest {
                         .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE).body(body).build()));
     }
 
-    /** 처음 두 번의 이메일 확인이 서로를 기다리게 해 두 요청 모두 저장 직전까지 가게 하고, 회원 조회 횟수를 센다. */
+    /** 처음 두 번의 회원 조회가 결과를 받은 뒤 서로를 기다리게 해 두 요청 모두 저장 직전까지 가게 하고, 조회 횟수를 센다. */
     static class RaceGate {
-        private final AtomicInteger emailChecks = new AtomicInteger();
         private final AtomicInteger providerLookups = new AtomicInteger();
         private volatile CyclicBarrier barrier;
 
         void arm() {
-            emailChecks.set(0);
             providerLookups.set(0);
             barrier = new CyclicBarrier(2);
         }
@@ -167,21 +166,15 @@ class KakaoFirstLoginRaceMySqlTest {
             return providerLookups.get();
         }
 
-        void onProviderLookup() {
-            if (barrier != null) {
-                providerLookups.incrementAndGet();
-            }
-        }
-
-        void onEmailCheck() {
+        void onProviderLookupFinished() {
             CyclicBarrier current = barrier;
-            if (current == null || emailChecks.incrementAndGet() > 2) {
+            if (current == null || providerLookups.incrementAndGet() > 2) {
                 return;
             }
             try {
                 current.await(10, TimeUnit.SECONDS);
             } catch (Exception e) {
-                throw new IllegalStateException("두 요청이 이메일 확인에서 만나지 못했다", e);
+                throw new IllegalStateException("두 요청이 회원 조회 뒤에서 만나지 못했다", e);
             }
         }
     }
@@ -210,13 +203,12 @@ class KakaoFirstLoginRaceMySqlTest {
                     }
                     return Proxy.newProxyInstance(UserRepository.class.getClassLoader(),
                             new Class<?>[]{UserRepository.class}, (proxy, method, args) -> {
-                                switch (method.getName()) {
-                                    case "findByKakaoId" -> gate.getObject().onProviderLookup();
-                                    case "existsByEmail" -> gate.getObject().onEmailCheck();
-                                    default -> { }
-                                }
                                 try {
-                                    return method.invoke(bean, args);
+                                    Object result = method.invoke(bean, args);
+                                    if (method.getName().equals("findByKakaoId")) {
+                                        gate.getObject().onProviderLookupFinished();
+                                    }
+                                    return result;
                                 } catch (InvocationTargetException e) {
                                     throw e.getCause();
                                 }

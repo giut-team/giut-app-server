@@ -136,7 +136,7 @@ class UserBlockPersistenceTest {
     @Test
     void publicProfileListAppliesRequestedPageSizeAndRejectsSizeOutOfRange() throws Exception {
         for (int i = 0; i < 20; i++) user("size-" + i, true);
-        User filtered = users.findByEmail("size-0@example.com").orElseThrow();
+        User filtered = users.findByEmailAndRole("size-0@example.com", User.Role.STUDENT).orElseThrow();
         em.createNativeQuery("UPDATE user_profiles SET grade = 4, department_type = 'ECONOMICS', "
                         + "activity_status = 'OPEN_TO_OFFERS' WHERE user_id = :id")
                 .setParameter("id", filtered.getId()).executeUpdate();

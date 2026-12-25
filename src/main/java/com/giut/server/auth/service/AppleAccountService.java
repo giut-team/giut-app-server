@@ -5,7 +5,6 @@ import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
-import com.giut.server.global.exception.ConflictException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -59,10 +58,6 @@ class AppleAccountService {
     }
 
     private User createAppleUser(String appleUserId, String email, String fullName) {
-        if (userRepository.existsByEmail(email)) {
-            throw new ConflictException("이미 동일한 이메일로 가입된 계정이 있습니다.");
-        }
-
         // Apple은 사용자 이름을 최초 1회 인가 응답에서만 내려주므로, 재시도·이후 로그인에서는 null일 수 있다.
         String nickname = fullName != null && !fullName.isBlank()
                 ? truncate(fullName, User.MAX_NICKNAME_LENGTH)

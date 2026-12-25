@@ -23,8 +23,7 @@ final class LoginConflictRetry {
             if (violation == null) {
                 throw e;
             }
-            // 다른 요청이 먼저 저장했다. 롤백된 뒤 새 트랜잭션에서 다시 조회하면 그 요청이 저장한 값을 찾아 로그인되고,
-            // 다른 계정과 이메일이 겹친 경우는 409가 된다.
+            // 다른 요청이 먼저 저장했다. 롤백된 뒤 새 트랜잭션에서 다시 조회하면 그 요청이 저장한 값을 찾아 로그인된다.
             log.info("{} login retried after unique constraint conflict. constraint={}",
                     provider, violation.getConstraintName());
             return memberLogin.get();

@@ -95,7 +95,7 @@ class AdminAuthPersistenceTest {
                 .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.accessToken").doesNotExist());
 
-        User created = users.findByEmail(NEW_EMAIL).orElseThrow();
+        User created = users.findByEmailAndRole(NEW_EMAIL, User.Role.ADMIN).orElseThrow();
         assertThat(created.getRole()).isEqualTo(User.Role.ADMIN);
         assertThat(created.getStatus()).isEqualTo(User.Status.ACTIVE);
         assertThat(created.getPasswordHash()).isNotEqualTo(PASSWORD);
@@ -115,7 +115,7 @@ class AdminAuthPersistenceTest {
         mvc.perform(withTokenFromWeb(signup(path), jwt.generateAccessToken(student), cookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
-        assertThat(users.existsByEmail(NEW_EMAIL)).isFalse();
+        assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
         assertThat(users.count()).isEqualTo(1);
     }
 
@@ -132,7 +132,7 @@ class AdminAuthPersistenceTest {
         mvc.perform(withToken(signup(path), oldToken, false))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
-        assertThat(users.existsByEmail(NEW_EMAIL)).isFalse();
+        assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
     }
 
     @Test
@@ -153,7 +153,7 @@ class AdminAuthPersistenceTest {
         User student = users.saveAndFlush(User.createOAuthUser(
                 "direct@example.com", "학생", User.OAuthProvider.APPLE, "admin-auth-direct"));
         assertThatThrownBy(() -> service.signUp(student.getId(), request)).isInstanceOf(ForbiddenException.class);
-        assertThat(users.existsByEmail(NEW_EMAIL)).isFalse();
+        assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
     }
 
     @Test
@@ -288,6 +288,23 @@ class AdminAuthPersistenceTest {
     }
 
     @Test
+    void studentWithTheSameEmailBlocksNeitherAdminSignupNorAdminLogin() throws Exception {
+        User admin = saveAdmin();
+        User student = users.saveAndFlush(User.createOAuthUser(
+                NEW_EMAIL, "학생", User.OAuthProvider.KAKAO, "admin-auth-same-email"));
+
+        mvc.perform(withToken(signup(SIGNUP), jwt.generateAccessToken(admin), false)).andExpect(status().isOk());
+        String body = mvc.perform(login(NEW_EMAIL, PASSWORD))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"))
+                .andReturn().getResponse().getContentAsString();
+
+        User created = users.findByEmailAndRole(NEW_EMAIL, User.Role.ADMIN).orElseThrow();
+        assertThat(created.getId()).isNotEqualTo(student.getId());
+        assertThat(jwt.getUserIdAsLong(JSON.readTree(body).get("accessToken").asText())).isEqualTo(created.getId());
+        assertThat(users.count()).isEqualTo(3);
+    }
+
+    @Test
     void signupValidationAndDuplicateEmailStillRejectWithoutPartialWrites() throws Exception {
         User admin = saveAdmin();
         String token = jwt.generateAccessToken(admin);
@@ -322,7 +339,7 @@ class AdminAuthPersistenceTest {
         mvc.perform(withTokenFromWeb(signup("/api/admin/auth/sign-up"), jwt.generateAccessToken(admin), cookie))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404));
-        assertThat(users.existsByEmail(NEW_EMAIL)).isFalse();
+        assertThat(users.existsByEmailAndRole(NEW_EMAIL, User.Role.ADMIN)).isFalse();
         assertThat(users.count()).isEqualTo(1);
     }
 

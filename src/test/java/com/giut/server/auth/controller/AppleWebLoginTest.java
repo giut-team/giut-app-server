@@ -254,15 +254,24 @@ class AppleWebLoginTest {
     }
 
     @Test
-    void callbackReturnsConflictWhenAnotherAccountUsesTheSameEmail() throws Exception {
-        User existing = users.save(User.createOAuthUser(EMAIL, "학생", User.OAuthProvider.KAKAO, "kakao-user"));
+    void callbackCreatesSeparateMemberWhenKakaoMemberUsesTheSameEmail() throws Exception {
+        Long existingId = users.save(User.createOAuthUser(EMAIL, "기존", User.OAuthProvider.KAKAO, "kakao-user")).getId();
+        User existing = users.findById(existingId).orElseThrow();
         stubAppleKeys();
         stubAppleToken(HttpStatus.OK, tokenResponse(APPLE_USER_ID));
 
         mvc.perform(callbackRequest(APPLE_USER_ID))
-                .andExpect(status().isConflict())
-                .andExpect(cookie().doesNotExist("giut_access_token"));
-        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+                .andExpect(status().isFound())
+                .andExpect(cookie().exists("giut_access_token"))
+                .andExpect(cookie().exists("giut_refresh_token"));
+
+        assertThat(users.count()).isEqualTo(2);
+        assertThat(users.findById(existingId)).get().usingRecursiveComparison().isEqualTo(existing);
+        assertThat(users.findByAppleId(APPLE_USER_ID)).get().satisfies(created -> {
+            assertThat(created.getId()).isNotEqualTo(existingId);
+            assertThat(created.getEmail()).isEqualTo(EMAIL);
+            assertThat(created.getKakaoId()).isNull();
+        });
     }
 
     @Test

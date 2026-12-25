@@ -29,16 +29,16 @@ public class AuthService {
     @Transactional
     public SignUpResponse signUp(Long adminUserId, SignUpRequest request) {
         // 관리자 계정은 누구나 가입할 수 없고, 기존 활성 관리자만 새 관리자를 만들 수 있다.
-        if (adminUserId == null
-                || !userRepository.existsByIdAndRoleAndStatus(adminUserId, User.Role.ADMIN, User.Status.ACTIVE)) {
-            throw new ForbiddenException("활성 관리자만 관리자 계정을 생성할 수 있습니다.");
-        }
+        // 요청한 관리자를 잠가, 같은 요청이 동시에 와도 둘 다 이메일 중복 확인을 통과하지 않게 한다.
+        userRepository.findByIdForUpdate(adminUserId)
+                .filter(admin -> admin.getRole() == User.Role.ADMIN && admin.getStatus() == User.Status.ACTIVE)
+                .orElseThrow(() -> new ForbiddenException("활성 관리자만 관리자 계정을 생성할 수 있습니다."));
 
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("비밀번호가 일치하지 않습니다.");
         }
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmailAndRole(request.getEmail(), User.Role.ADMIN)) {
             throw new ConflictException("이미 사용 중인 이메일입니다.");
         }
 
@@ -61,12 +61,12 @@ public class AuthService {
 
     @Transactional
     public LoginResponse login(LoginRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmailAndRole(request.getEmail(), User.Role.ADMIN)
                 .orElseThrow(() -> new AuthenticationFailedException("이메일 또는 비밀번호가 올바르지 않습니다."));
 
-        // 이메일이 존재하지 않을 때/관리자가 아닐 때/비밀번호가 틀렸을 때 메시지를 전부 동일하게 둬서,
+        // 관리자 이메일이 아닐 때/활성 상태가 아닐 때/비밀번호가 틀렸을 때 메시지를 전부 동일하게 둬서,
         // 어느 조건에서 막혔는지로 계정 존재 여부·권한이 노출되지 않게 한다.
-        if (user.getRole() != User.Role.ADMIN || user.getStatus() != User.Status.ACTIVE) {
+        if (user.getStatus() != User.Status.ACTIVE) {
             throw new AuthenticationFailedException("이메일 또는 비밀번호가 올바르지 않습니다.");
         }
 

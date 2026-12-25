@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
-import com.giut.server.global.exception.ConflictException;
 import com.giut.server.auth.exception.AppleApiException;
 import com.giut.server.auth.security.AppleJwtValidator;
 import lombok.RequiredArgsConstructor;
@@ -89,7 +88,7 @@ public class AppleService {
             String email = appleJwtValidator.extractEmail(claims);
             return LoginConflictRetry.login("Apple", () -> appleAccountService.login(
                     appleUserId, email, fullName, clientId, tokenResponse.refreshToken()));
-        } catch (AuthenticationFailedException | ConflictException e) {
+        } catch (AuthenticationFailedException e) {
             throw e;
         } catch (IllegalArgumentException | ParseException e) {
             log.info("Apple identity token rejected. reason={}", e.getMessage());
