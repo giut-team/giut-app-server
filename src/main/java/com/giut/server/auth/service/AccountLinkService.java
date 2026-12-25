@@ -39,11 +39,13 @@ public class AccountLinkService {
     public LoginResponse link(Long newAccountId) {
         LinkableAccount linkable = codeStore.requireLinkableAccount(newAccountId);
         // 인증번호를 확인한 뒤 두 계정이 바뀌었거나 같은 요청이 동시에 왔을 수 있어, 잠근 뒤 다시 확인한다.
-        User newAccount = userRepository.findByIdForUpdate(newAccountId).orElseThrow(() -> notLinkable(null));
-        User existing = userRepository.findByIdForUpdate(linkable.userId())
-                .filter(user -> linkable.universityEmail().equals(user.getUniversityEmail()))
-                .orElseThrow(() -> notLinkable(null));
-        if (!accountLinkPolicy.canLink(newAccount, existing)) {
+        // 회원 두 명을 잠그는 차단·추천과 교착되지 않도록 같은 순서로, ID가 작은 계정부터 잠근다.
+        User first = lockUser(Math.min(newAccountId, linkable.userId()));
+        User second = lockUser(Math.max(newAccountId, linkable.userId()));
+        User newAccount = first.getId().equals(newAccountId) ? first : second;
+        User existing = first.getId().equals(newAccountId) ? second : first;
+        if (!linkable.universityEmail().equals(existing.getUniversityEmail())
+                || !accountLinkPolicy.canLink(newAccount, existing)) {
             throw notLinkable(null);
         }
 
@@ -63,6 +65,10 @@ public class AccountLinkService {
                 jwtProvider.generateRefreshToken(existing),
                 "Bearer"
         );
+    }
+
+    private User lockUser(Long userId) {
+        return userRepository.findByIdForUpdate(userId).orElseThrow(() -> notLinkable(null));
     }
 
     /** 같은 소셜 회원 ID가 두 행에 있으면 UNIQUE에 걸리므로, 옮기기 전에 삭제를 먼저 반영한다. */

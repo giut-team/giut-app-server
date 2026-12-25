@@ -170,6 +170,23 @@ class AccountLinkPersistenceTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** 두 계정을 ID 순서로 잠그므로, 인증하지 않은 계정을 먼저 만들었으면 어느 쪽을 지울지 뒤바뀔 수 있다. */
+    @ParameterizedTest
+    @EnumSource(OAuthProvider.class)
+    void deletesUnverifiedAccountEvenWhenItsIdIsSmaller(OAuthProvider verified) throws Exception {
+        LoginResponse added = login(other(verified), "second");
+        User existing = verifiedMember(verified, "first");
+        assertThat(added.getId()).isLessThan(existing.getId());
+
+        confirmEmail(added).andExpect(jsonPath("$.accountLink.provider").value(verified.name()));
+        mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(existing.getId()));
+
+        assertThat(login(verified, "first").getId()).isEqualTo(existing.getId());
+        assertThat(login(other(verified), "second").getId()).isEqualTo(existing.getId());
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
+    }
+
     @ParameterizedTest
     @EnumSource(OAuthProvider.class)
     void withdrawalOfLinkedMemberDisconnectsBothProviders(OAuthProvider first) throws Exception {

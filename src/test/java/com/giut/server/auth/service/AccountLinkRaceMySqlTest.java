@@ -5,6 +5,7 @@ import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.user.entity.User;
+import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +36,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -48,7 +50,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * 한 기존 계정으로 연결하는 요청이 동시에 오거나 관리자의 인증 해제와 겹칠 때를 MySQL의 실제 행 잠금으로 확인한다.
+ * 한 기존 계정으로 연결하는 요청이 동시에 오거나 관리자의 인증 해제, 기존 회원의 차단과 겹칠 때를
+ * MySQL의 실제 행 잠금으로 확인한다.
  * 직접 켤 때만 실행한다. 폐기용 스키마이므로 공유 DB를 가리키면 안 된다.
  */
 @EnabledIfEnvironmentVariable(named = "GIUT_AUTH_MYSQL_TEST", matches = "true")
@@ -73,6 +76,7 @@ class AccountLinkRaceMySqlTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserBlockRepository blocks;
     @Autowired private AppleRefreshTokenRepository appleTokens;
     @Autowired private NotificationRepository notifications;
     @Autowired private KakaoAccountService kakaoAccounts;
@@ -100,6 +104,7 @@ class AccountLinkRaceMySqlTest {
         executor.shutdownNow();
         notifications.deleteAll();
         appleTokens.deleteAll();
+        blocks.deleteAll();
         users.deleteAll();
     }
 
@@ -167,6 +172,32 @@ class AccountLinkRaceMySqlTest {
                 assertThat(token.getUser().getId()).isEqualTo(linkFirst ? existingId : added.getId()));
     }
 
+    /** 차단은 ID가 작은 회원부터 잠근다. 연결이 새 계정부터 잠그면 서로 기다리다 교착된다. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void linkAndBlockOfNewAccountAtOnceFinishInOrder(boolean linkFirst) throws Exception {
+        LoginResponse added = confirmedAppleLogin("apple-1");
+
+        CompletableFuture<MockHttpServletResponse> first =
+                CompletableFuture.supplyAsync(() -> linkFirst ? link(added) : block(added), executor);
+        gate.awaitFirstRead();
+        CompletableFuture<MockHttpServletResponse> second =
+                CompletableFuture.supplyAsync(() -> linkFirst ? block(added) : link(added), executor);
+        int firstStatus = first.get(30, TimeUnit.SECONDS).getStatus();
+        int secondStatus = second.get(30, TimeUnit.SECONDS).getStatus();
+
+        assertThat(List.of(firstStatus, secondStatus))
+                .isEqualTo(linkFirst ? List.of(200, 404) : List.of(200, 409));
+        assertThat(gate.sawLockWait()).as("두 번째 요청이 잠금을 기다렸는지").isTrue();
+        assertThat(users.findById(existingId).orElseThrow().getAppleId()).isEqualTo(linkFirst ? "apple-1" : null);
+        assertThat(users.findById(added.getId()).map(User::getAppleId))
+                .isEqualTo(linkFirst ? Optional.empty() : Optional.of("apple-1"));
+        assertThat(blocks.count()).isEqualTo(linkFirst ? 0 : 1);
+        assertThat(appleTokens.findAll()).singleElement().satisfies(token ->
+                assertThat(token.getUser().getId()).isEqualTo(linkFirst ? existingId : added.getId()));
+        assertThat(notifications.count()).isEqualTo(linkFirst ? 1 : 0);
+    }
+
     private LoginResponse confirmedAppleLogin(String appleId) {
         LoginResponse account = appleAccounts.login(
                 appleId, appleId + "@example.com", "새 회원", "com.giut.test", "token-" + appleId);
@@ -188,6 +219,11 @@ class AccountLinkRaceMySqlTest {
     private MockHttpServletResponse revoke(User admin) {
         String path = "/api/admin/users/" + existingId + "/university-verification";
         return perform(delete(path).servletPath(path), jwt.generateAccessToken(admin));
+    }
+
+    private MockHttpServletResponse block(LoginResponse target) {
+        String path = "/api/users/" + target.getId() + "/block";
+        return perform(post(path).servletPath(path), jwt.generateAccessToken(users.findById(existingId).orElseThrow()));
     }
 
     private MockHttpServletResponse perform(MockHttpServletRequestBuilder request, String accessToken) {
