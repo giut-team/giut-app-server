@@ -14,6 +14,7 @@ import com.giut.server.notification.repository.PushDeliveryRepository;
 import com.giut.server.notification.repository.PushDeviceRepository;
 import com.giut.server.user.entity.User;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ import java.util.stream.Collectors;
  * 작업자와 다른 bean으로 두어 트랜잭션 proxy가 항상 적용되게 한다(추출 작업의 JobStore와 같은 구조).
  */
 @Component
+@Slf4j
 @RequiredArgsConstructor
 public class PushDeliveryStore {
     private static final int CANDIDATE_FACTOR = 4;
@@ -84,25 +86,33 @@ public class PushDeliveryStore {
 
     /**
      * Expo 발송 결과를 반영한다. 입력과 tickets는 같은 순서다. 임대를 잃은(회수·재선점된) 행은 건드리지 않는다.
+     * 성공 처리의 벌크 갱신은 영속성 컨텍스트를 먼저 flush한 뒤 clear한다. 호출자는 관리 중인 다른 엔티티를
+     * 계속 수정하는 외부 트랜잭션에서 호출하지 않아야 한다(현재 발송 작업자는 별도 트랜잭션에서 호출).
      *
      * @return 자격 증명 설정 오류 건수(운영자 조치 필요)
      */
     @Transactional
     public int recordTickets(List<ClaimedPush> claimed, List<PushTicket> tickets, Instant now) {
         int configurationErrors = 0;
+        int unrecordedSuccesses = 0;
         for (int i = 0; i < claimed.size(); i++) {
             ClaimedPush push = claimed.get(i);
             PushTicket ticket = tickets.get(i);
             if (ticket.ok()) {
                 // UPDATE 자체의 행 잠금과 임대 조건을 함께 사용해 선점 상태를 원자적으로 확인한다.
-                deliveries.markSentIfLeased(push.deliveryId(), push.leaseToken(), ticket.id(),
+                int updated = deliveries.markSentIfLeased(push.deliveryId(), push.leaseToken(), ticket.id(),
                         now.plus(properties.receiptDelay()), now);
+                if (updated == 0) unrecordedSuccesses++;
                 continue;
             }
             PushDelivery delivery = leased(push);
             if (delivery != null) {
                 configurationErrors += applyError(delivery, ticket.error(), ticket.message(), now);
             }
+        }
+        if (unrecordedSuccesses > 0) {
+            log.warn("PUSH_SUCCESS_TICKET_NOT_RECORDED count={}: delivery missing or lease changed; a retry may duplicate delivery",
+                    unrecordedSuccesses);
         }
         return configurationErrors;
     }

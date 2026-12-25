@@ -22,10 +22,14 @@ import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
@@ -228,7 +232,8 @@ class PushDispatchPersistenceTest {
     }
 
     @Test
-    void oldSuccessTicketCannotOverwriteRecoveredAndReclaimedDelivery() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void oldSuccessTicketCannotOverwriteRecoveredAndReclaimedDelivery(CapturedOutput output) {
         device(member, "install-member-1", "ExponentPushToken[member]");
         notify(member, "lease-race");
         Instant firstAt = Instant.now().plusSeconds(1);
@@ -241,11 +246,13 @@ class PushDispatchPersistenceTest {
         assertThat(current.getFirst().leaseToken()).isNotEqualTo(old.getFirst().leaseToken());
 
         store.recordTickets(old, List.of(PushTicket.ok("old-ticket")), retryAt);
+        assertThat(output).contains("PUSH_SUCCESS_TICKET_NOT_RECORDED count=1");
         PushDelivery stillLeased = deliveries.findById(current.getFirst().deliveryId()).orElseThrow();
         assertThat(stillLeased.getStatus()).isEqualTo(Status.SENDING);
         assertThat(stillLeased.getLeaseToken()).isEqualTo(current.getFirst().leaseToken());
         assertThat(stillLeased.getTicketId()).isNull();
         assertThat(stillLeased.getErrorCode()).isEqualTo("LEASE_EXPIRED");
+        assertThat(stillLeased.getErrorMessage()).isNotNull();
 
         store.recordTickets(current, List.of(PushTicket.ok("current-ticket")), retryAt);
         PushDelivery sent = deliveries.findById(current.getFirst().deliveryId()).orElseThrow();
@@ -278,6 +285,94 @@ class PushDispatchPersistenceTest {
         assertThat(devices.findById(disabledDeviceId).orElseThrow().isActive()).isFalse();
         long activeDeviceId = disabledDeviceId == first.getId() ? second.getId() : first.getId();
         assertThat(devices.findById(activeDeviceId).orElseThrow().isActive()).isTrue();
+    }
+
+    @Test
+    void conditionalSuccessUpdateRejectsWrongLeaseAndNonSendingStatus() {
+        device(member, "install-conditional", "ExponentPushToken[conditional]");
+        notify(member, "conditional-update");
+        Instant now = Instant.now().plusSeconds(1);
+        var claimed = store.claim(1, now).getFirst();
+        int wrongLease = transactions.execute(status -> deliveries.markSentIfLeased(
+                claimed.deliveryId(), "wrong-lease", "wrong-ticket", now.plus(properties.receiptDelay()), now));
+        assertThat(wrongLease).isZero();
+        assertThat(deliveries.findById(claimed.deliveryId()).orElseThrow().getStatus()).isEqualTo(Status.SENDING);
+
+        // Keep the matching token to isolate the state predicate itself.
+        transactions.executeWithoutResult(status -> {
+            var delivery = deliveries.findById(claimed.deliveryId()).orElseThrow();
+            ReflectionTestUtils.setField(delivery, "status", Status.PENDING);
+        });
+        int wrongStatus = transactions.execute(status -> deliveries.markSentIfLeased(
+                claimed.deliveryId(), claimed.leaseToken(), "wrong-ticket", now.plus(properties.receiptDelay()), now));
+        assertThat(wrongStatus).isZero();
+        assertThat(deliveries.findById(claimed.deliveryId()).orElseThrow().getStatus()).isEqualTo(Status.PENDING);
+        transactions.executeWithoutResult(status -> {
+            var delivery = deliveries.findById(claimed.deliveryId()).orElseThrow();
+            ReflectionTestUtils.setField(delivery, "status", Status.SENDING);
+        });
+
+        int success = transactions.execute(status -> deliveries.markSentIfLeased(
+                claimed.deliveryId(), claimed.leaseToken(), "valid-ticket", now.plus(properties.receiptDelay()), now));
+        assertThat(success).isEqualTo(1);
+        int alreadySent = transactions.execute(status -> deliveries.markSentIfLeased(
+                claimed.deliveryId(), claimed.leaseToken(), "another-ticket", now.plus(properties.receiptDelay()), now));
+        assertThat(alreadySent).isZero();
+        var delivery = deliveries.findById(claimed.deliveryId()).orElseThrow();
+        assertThat(delivery.getStatus()).isEqualTo(Status.SENT);
+        assertThat(delivery.getTicketId()).isEqualTo("valid-ticket");
+    }
+
+    @Test
+    void successUpdateRefreshesPreviouslyLoadedDeliveryInSameTransaction() {
+        device(member, "install-context", "ExponentPushToken[context]");
+        notify(member, "context-refresh");
+        Instant now = Instant.now().plusSeconds(1);
+        var claimed = store.claim(1, now);
+        assertThat(claimed).hasSize(1);
+        transactions.executeWithoutResult(status -> {
+            var previouslyLoaded = deliveries.findById(claimed.getFirst().deliveryId()).orElseThrow();
+            assertThat(previouslyLoaded.getStatus()).isEqualTo(Status.SENDING);
+            store.recordTickets(claimed, List.of(PushTicket.ok("context-ticket")), now);
+            var afterUpdate = deliveries.findById(claimed.getFirst().deliveryId()).orElseThrow();
+            assertThat(afterUpdate.getStatus()).isEqualTo(Status.SENT);
+            assertThat(afterUpdate.getTicketId()).isEqualTo("context-ticket");
+        });
+    }
+
+    @Test
+    void failureBeforeSuccessIsFlushedBeforePersistenceContextIsCleared() {
+        device(member, "install-failure-first", "ExponentPushToken[failure]");
+        device(member, "install-success-second", "ExponentPushToken[success]");
+        notify(member, "mixed-failure-first");
+        Instant now = Instant.now().plusSeconds(1);
+        var claimed = store.claim(10, now);
+        assertThat(claimed).hasSize(2);
+        store.recordTickets(claimed, List.of(PushTicket.error("DeviceNotRegistered", "gone"),
+                PushTicket.ok("second-ticket")), now);
+        var failure = deliveries.findById(claimed.getFirst().deliveryId()).orElseThrow();
+        var success = deliveries.findById(claimed.getLast().deliveryId()).orElseThrow();
+        assertThat(failure.getStatus()).isEqualTo(Status.FAILED);
+        assertThat(failure.getErrorCode()).isEqualTo("DeviceNotRegistered");
+        assertThat(devices.findById(failure.getDevice().getId()).orElseThrow().isActive()).isFalse();
+        assertThat(success.getStatus()).isEqualTo(Status.SENT);
+        assertThat(success.getTicketId()).isEqualTo("second-ticket");
+    }
+
+    @Test
+    void duplicateDeliveryCannotOverwriteSuccessWithStaleManagedState() {
+        device(member, "install-duplicate", "ExponentPushToken[duplicate]");
+        notify(member, "duplicate-delivery");
+        Instant now = Instant.now().plusSeconds(1);
+        var original = store.claim(1, now).getFirst();
+        var wrong = new PushDeliveryStore.ClaimedPush(original.deliveryId(), "wrong-lease", original.message());
+        store.recordTickets(List.of(wrong, original, original), List.of(
+                PushTicket.error("DeviceNotRegistered", "gone"), PushTicket.ok("valid-ticket"),
+                PushTicket.error("DeviceNotRegistered", "gone")), now);
+        var result = deliveries.findById(original.deliveryId()).orElseThrow();
+        assertThat(result.getStatus()).isEqualTo(Status.SENT);
+        assertThat(result.getTicketId()).isEqualTo("valid-ticket");
+        assertThat(devices.findById(result.getDevice().getId()).orElseThrow().isActive()).isTrue();
     }
 
     @Test
