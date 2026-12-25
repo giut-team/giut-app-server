@@ -15,7 +15,14 @@ PREPARE drop_email_unique FROM @drop_email_unique;
 EXECUTE drop_email_unique;
 DEALLOCATE PREPARE drop_email_unique;
 -- 2) 관리자 로그인이 쓰는 일반 인덱스. 이미 있으면 건너뛴다.
-ALTER TABLE users ADD INDEX idx_users_email (email);
+SET @add_email_index = (
+    SELECT IF(COUNT(*) = 0, 'ALTER TABLE users ADD INDEX idx_users_email (email)', 'DO 0')
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'idx_users_email'
+);
+PREPARE add_email_index FROM @add_email_index;
+EXECUTE add_email_index;
+DEALLOCATE PREPARE add_email_index;
 -- 확인: idx_users_email 한 줄만 나오고 Non_unique가 1이어야 한다. 배포한 뒤에도 확인한다.
 -- 이전 서버가 다시 시작하면 ddl-auto=update가 중복 금지를 다시 만들 수 있다. 그러면 1)을 다시 실행한다.
 -- SHOW INDEX FROM users WHERE Column_name = 'email';

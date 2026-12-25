@@ -181,10 +181,28 @@ class SchemaMigrationMySqlTest {
                     .isInstanceOf(SQLIntegrityConstraintViolationException.class)
                     .hasMessageContaining("uk_university_email");
 
-            rerunMigration(connection, "V45__allow_duplicate_users_email.sql");
+            applyMigration(connection, "V45__allow_duplicate_users_email.sql");
             assertThat(readIndexes(connection)).isEqualTo(indexes);
             assertThat(read(connection, "SELECT GROUP_CONCAT(id, ':', email ORDER BY id) FROM users"))
                     .isEqualTo("1:same@example.invalid,2:same@example.invalid");
+        });
+    }
+
+    @Test
+    void v45RemovesUniqueIndexWhenEmailIndexAlreadyExists() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, """
+                    CREATE TABLE users (
+                        id BIGINT PRIMARY KEY,
+                        email VARCHAR(255) NOT NULL,
+                        UNIQUE KEY email (email),
+                        KEY idx_users_email (email)
+                    )
+                    """);
+
+            applyMigration(connection, "V45__allow_duplicate_users_email.sql");
+
+            assertThat(readIndexes(connection)).isEqualTo("idx_users_email:email:1,PRIMARY:id:0");
         });
     }
 
@@ -221,7 +239,7 @@ class SchemaMigrationMySqlTest {
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/manual/" + fileName));
     }
 
-    /** 이미 적용한 파일을 통째로 다시 실행한다. 컬럼·인덱스 추가는 실패하므로 건너뛰고 나머지 문장을 실행한다. */
+    /** 이미 적용한 파일을 통째로 다시 실행한다. 이미 있는 컬럼을 추가하는 문장은 실패하므로 건너뛰고 나머지 문장을 실행한다. */
     private void rerunMigration(Connection connection, String fileName) {
         new ResourceDatabasePopulator(true, false, "UTF-8", new ClassPathResource("db/manual/" + fileName))
                 .populate(connection);
