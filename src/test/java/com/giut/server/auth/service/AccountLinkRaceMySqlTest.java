@@ -153,10 +153,10 @@ class AccountLinkRaceMySqlTest {
         User admin = users.saveAndFlush(User.createAdmin("admin@example.com", "unused", "관리자"));
 
         CompletableFuture<MockHttpServletResponse> first =
-                CompletableFuture.supplyAsync(() -> linkFirst ? link(added) : revoke(admin), executor);
+                CompletableFuture.supplyAsync(() -> linkFirst ? link(added) : revoke(admin, existingId), executor);
         gate.awaitFirstRead();
         CompletableFuture<MockHttpServletResponse> second =
-                CompletableFuture.supplyAsync(() -> linkFirst ? revoke(admin) : link(added), executor);
+                CompletableFuture.supplyAsync(() -> linkFirst ? revoke(admin, existingId) : link(added), executor);
         int firstStatus = first.get(30, TimeUnit.SECONDS).getStatus();
         int secondStatus = second.get(30, TimeUnit.SECONDS).getStatus();
 
@@ -170,6 +170,37 @@ class AccountLinkRaceMySqlTest {
         assertThat(users.existsById(added.getId())).isEqualTo(!linkFirst);
         assertThat(appleTokens.findAll()).singleElement().satisfies(token ->
                 assertThat(token.getUser().getId()).isEqualTo(linkFirst ? existingId : added.getId()));
+    }
+
+    /** 새 계정은 해제해도 회원 정보가 그대로라, 연결이 잠근 뒤 승인을 다시 읽어야만 해제된 것을 안다. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void linkAndRevocationOfNewAccountAtOnceFinishInOrder(boolean linkFirst) throws Exception {
+        LoginResponse added = confirmedAppleLogin("apple-1");
+        User admin = users.saveAndFlush(User.createAdmin("admin@example.com", "unused", "관리자"));
+        gate.watch(added.getId());
+
+        CompletableFuture<MockHttpServletResponse> first = CompletableFuture.supplyAsync(
+                () -> linkFirst ? link(added) : revoke(admin, added.getId()), executor);
+        gate.awaitFirstRead();
+        CompletableFuture<MockHttpServletResponse> second = CompletableFuture.supplyAsync(
+                () -> linkFirst ? revoke(admin, added.getId()) : link(added), executor);
+        int firstStatus = first.get(30, TimeUnit.SECONDS).getStatus();
+        int secondStatus = second.get(30, TimeUnit.SECONDS).getStatus();
+
+        assertThat(List.of(firstStatus, secondStatus))
+                .isEqualTo(linkFirst ? List.of(200, 404) : List.of(204, 400));
+        assertThat(gate.sawLockWait()).as("두 번째 요청이 잠금을 기다렸는지").isTrue();
+        User existing = users.findById(existingId).orElseThrow();
+        assertThat(existing.getUniversityEmail()).isEqualTo(UNIVERSITY_EMAIL);
+        assertThat(existing.getUniversityVerifiedAt()).isNotNull();
+        assertThat(existing.getKakaoId()).isEqualTo("kakao");
+        assertThat(existing.getAppleId()).isEqualTo(linkFirst ? "apple-1" : null);
+        assertThat(users.findById(added.getId()).map(User::getAppleId))
+                .isEqualTo(linkFirst ? Optional.empty() : Optional.of("apple-1"));
+        assertThat(appleTokens.findAll()).singleElement().satisfies(token ->
+                assertThat(token.getUser().getId()).isEqualTo(linkFirst ? existingId : added.getId()));
+        assertThat(notifications.count()).isEqualTo(linkFirst ? 1 : 0);
     }
 
     /** 차단은 ID가 작은 회원부터 잠근다. 연결이 새 계정부터 잠그면 서로 기다리다 교착된다. */
@@ -216,8 +247,8 @@ class AccountLinkRaceMySqlTest {
         return perform(post(path).servletPath(path), account.getAccessToken());
     }
 
-    private MockHttpServletResponse revoke(User admin) {
-        String path = "/api/admin/users/" + existingId + "/university-verification";
+    private MockHttpServletResponse revoke(User admin, Long userId) {
+        String path = "/api/admin/users/" + userId + "/university-verification";
         return perform(delete(path).servletPath(path), jwt.generateAccessToken(admin));
     }
 
@@ -236,13 +267,13 @@ class AccountLinkRaceMySqlTest {
     }
 
     /**
-     * 기존 계정을 잠그고 먼저 읽은 요청을 세워 둔다. 다른 요청이 잠금을 기다리는 것이 보이면 다시 보낸다.
-     * 잠금이 없으면 다른 요청도 기존 계정을 읽으므로, 그때도 보내서 둘 다 조건을 확인하게 한다.
+     * 지켜보는 계정(처음에는 기존 계정)을 잠그고 먼저 읽은 요청을 세워 둔다. 다른 요청이 잠금을 기다리는 것이 보이면 다시 보낸다.
+     * 잠금이 없으면 다른 요청도 그 계정을 읽으므로, 그때도 보내서 둘 다 조건을 확인하게 한다.
      */
     static class RaceGate {
         private final DataSource dataSource;
-        private final AtomicInteger existingReads = new AtomicInteger();
-        private volatile Long existingId;
+        private final AtomicInteger watchedReads = new AtomicInteger();
+        private volatile Long watchedId;
         private volatile CountDownLatch firstRead = new CountDownLatch(1);
         private volatile boolean sawLockWait;
 
@@ -250,15 +281,15 @@ class AccountLinkRaceMySqlTest {
             this.dataSource = dataSource;
         }
 
-        void watch(Long existingId) {
-            existingReads.set(0);
+        void watch(Long watchedId) {
+            watchedReads.set(0);
             sawLockWait = false;
             firstRead = new CountDownLatch(1);
-            this.existingId = existingId;
+            this.watchedId = watchedId;
         }
 
         void awaitFirstRead() throws InterruptedException {
-            assertThat(firstRead.await(10, TimeUnit.SECONDS)).as("첫 요청이 기존 계정을 읽었는지").isTrue();
+            assertThat(firstRead.await(10, TimeUnit.SECONDS)).as("첫 요청이 지켜보는 계정을 읽었는지").isTrue();
         }
 
         boolean sawLockWait() {
@@ -266,19 +297,19 @@ class AccountLinkRaceMySqlTest {
         }
 
         void onUserLocked(Object userId) throws Exception {
-            if (!userId.equals(existingId) || existingReads.incrementAndGet() > 1) {
+            if (!userId.equals(watchedId) || watchedReads.incrementAndGet() > 1) {
                 return;
             }
             firstRead.countDown();
             long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
             while (System.nanoTime() < deadline) {
                 sawLockWait = isWaitingForUserLock();
-                if (sawLockWait || existingReads.get() > 1) {
+                if (sawLockWait || watchedReads.get() > 1) {
                     return;
                 }
                 Thread.sleep(25);
             }
-            throw new IllegalStateException("다른 요청이 잠금에도 기존 계정 조회에도 도착하지 않았다");
+            throw new IllegalStateException("다른 요청이 잠금에도 계정 조회에도 도착하지 않았다");
         }
 
         private boolean isWaitingForUserLock() throws SQLException {

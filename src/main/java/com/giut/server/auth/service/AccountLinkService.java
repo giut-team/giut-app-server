@@ -37,14 +37,16 @@ public class AccountLinkService {
     /** @return 기존 계정으로 로그인한 결과. 새 계정은 삭제된다. */
     @Transactional
     public LoginResponse link(Long newAccountId) {
-        LinkableAccount linkable = codeStore.requireLinkableAccount(newAccountId);
-        // 인증번호를 확인한 뒤 두 계정이 바뀌었거나 같은 요청이 동시에 왔을 수 있어, 잠근 뒤 다시 확인한다.
+        Long existingId = codeStore.requireLinkableAccount(newAccountId).userId();
         // 회원 두 명을 잠그는 차단·추천과 교착되지 않도록 같은 순서로, ID가 작은 계정부터 잠근다.
-        User first = lockUser(Math.min(newAccountId, linkable.userId()));
-        User second = lockUser(Math.max(newAccountId, linkable.userId()));
+        User first = lockUser(Math.min(newAccountId, existingId));
+        User second = lockUser(Math.max(newAccountId, existingId));
         User newAccount = first.getId().equals(newAccountId) ? first : second;
         User existing = first.getId().equals(newAccountId) ? second : first;
-        if (!linkable.universityEmail().equals(existing.getUniversityEmail())
+        // 잠금을 기다리는 동안 승인이 만료되거나 취소되고 두 계정도 바뀔 수 있어, 잠근 뒤 다시 확인한다.
+        LinkableAccount linkable = codeStore.requireLinkableAccount(newAccountId);
+        if (!linkable.userId().equals(existingId)
+                || !linkable.universityEmail().equals(existing.getUniversityEmail())
                 || !accountLinkPolicy.canLink(newAccount, existing)) {
             throw notLinkable(null);
         }
