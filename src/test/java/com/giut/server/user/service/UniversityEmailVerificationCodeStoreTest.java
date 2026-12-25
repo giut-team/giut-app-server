@@ -72,6 +72,7 @@ class UniversityEmailVerificationCodeStoreTest {
         var first = issue(1L, EMAIL);
         wrongFour(1L, EMAIL, first.code());
         store.verify(1L, EMAIL, first.code());
+        store.clearFailures(1L);
         var second = issue(1L, EMAIL);
         wrongFour(1L, EMAIL, second.code());
         assertThatCode(() -> store.verify(1L, EMAIL, second.code())).doesNotThrowAnyException();

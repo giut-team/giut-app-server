@@ -81,7 +81,6 @@ public class UniversityEmailVerificationCodeStore {
                     failure.set(new IllegalArgumentException("인증코드 요청 내역이 없거나 만료되었습니다."));
                 } else if (encoder.matches(code, stored.hash())) {
                     state.codes.remove(email);
-                    state.failures.clear();
                     failure.set(null);
                 } else {
                     state.failures.addLast(now);
@@ -98,6 +97,14 @@ public class UniversityEmailVerificationCodeStore {
         });
         // Throw outside compute so the fifth failure/lockout is retained even on HTTP/DB rollback.
         if (failure.get() != null) throw failure.get();
+    }
+
+    /** 학교 인증까지 끝난 뒤에만 부른다. 코드가 맞아도 인증하지 못했으면 오답 횟수를 남겨야 한다. */
+    public void clearFailures(Long memberId) {
+        states.computeIfPresent(memberId, (id, state) -> {
+            state.failures.clear();
+            return state;
+        });
     }
 
     /** Revocation removes codes only; it must not reset an attacker's failure budget or lockout. */

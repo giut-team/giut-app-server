@@ -11,6 +11,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class UniversityEmailVerificationServiceTest {
@@ -58,16 +59,16 @@ class UniversityEmailVerificationServiceTest {
     }
 
     @Test
-    void invalidAndAlreadyUsedEmailsDoNotConsumeQuota() {
+    void alreadyUsedEmailsConsumeQuotaLikeOthersButInvalidEmailsDoNot() {
         when(users.existsByUniversityEmail("used@uos.ac.kr")).thenReturn(true);
         for (int i = 0; i < 6; i++) {
             assertThatThrownBy(() -> service.sendCode(1L, request("invalid@example.com")))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> service.sendCode(1L, request("used@uos.ac.kr")))
-                    .isInstanceOf(com.giut.server.global.exception.ConflictException.class);
         }
-        for (int i = 0; i < 5; i++) service.sendCode(1L, request("valid@uos.ac.kr"));
-        verify(mail, times(5)).sendUniversityVerificationCode(anyString(), anyString());
+        for (int i = 0; i < 5; i++) service.sendCode(1L, request("used@uos.ac.kr"));
+        assertThatThrownBy(() -> service.sendCode(1L, request("used@uos.ac.kr")))
+                .isInstanceOf(TooManyRequestsException.class);
+        verify(mail, times(5)).sendUniversityVerificationCode(eq("used@uos.ac.kr"), anyString());
     }
 
     private UniversityEmailSendRequest request(String email) {
