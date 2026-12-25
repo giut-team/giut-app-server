@@ -26,12 +26,15 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,6 +59,10 @@ class AdminAuthPersistenceTest {
     private static final String PASSWORD = "Test-password-123!";
     private static final String NEW_EMAIL = "new-admin@example.com";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final AtomicInteger LAST_CLIENT = new AtomicInteger();
+
+    /** 로그인 실패 횟수는 서버에 남는다. 테스트끼리 이어지지 않게 테스트마다 다른 IP를 쓴다. */
+    private final String clientIp = "203.0.113." + LAST_CLIENT.incrementAndGet();
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
@@ -287,6 +294,56 @@ class AdminAuthPersistenceTest {
         assertLoginRejected(admin.getEmail(), PASSWORD);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"admin@example.com", "missing@example.com"})
+    void sixthLoginIsBlockedTheSameWayWhetherOrNotTheAdministratorExists(String email) throws Exception {
+        saveAdmin();
+        for (int i = 0; i < 5; i++) {
+            // 대소문자만 바꿔도 같은 이메일로 센다.
+            assertLoginRejected(i % 2 == 0 ? email : email.toUpperCase(), "wrong-password");
+        }
+        String retryAfter = mvc.perform(login(email, PASSWORD))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value(429))
+                .andExpect(jsonPath("$.message").value("로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요."))
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andReturn().getResponse().getHeader(HttpHeaders.RETRY_AFTER);
+        assertThat(Long.parseLong(retryAfter)).isBetween(1700L, 1800L);
+    }
+
+    @Test
+    void loginFailuresAreCountedPerRealIpHeaderOrConnectedAddress() throws Exception {
+        saveAdmin();
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(loginFrom("198.51.100.1", null, "wrong-password")).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(loginFrom("198.51.100.1", null, PASSWORD)).andExpect(status().isTooManyRequests());
+        mvc.perform(loginFrom("198.51.100.2", null, PASSWORD)).andExpect(status().isOk());
+        // nginx 뒤에서는 연결한 주소가 모두 같으므로 X-Real-IP로 구분해야 한다.
+        mvc.perform(loginFrom("198.51.100.1", "198.51.100.3", PASSWORD)).andExpect(status().isOk());
+    }
+
+    @Test
+    void successfulLoginClearsEarlierFailures() throws Exception {
+        User admin = saveAdmin();
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 4; i++) {
+                assertLoginRejected(admin.getEmail(), "wrong-password");
+            }
+            mvc.perform(login(admin.getEmail(), PASSWORD)).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void apiDocsShowBothLoginSuccessAndRateLimitResponses() throws Exception {
+        String responses = "$.paths['/api/admin/auth/login'].post.responses";
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath(responses + "['429'].headers['Retry-After']").exists())
+                .andExpect(jsonPath(responses + "['200'].content..['$ref']").value("#/components/schemas/LoginResponse"));
+    }
+
     @Test
     void studentWithTheSameEmailBlocksNeitherAdminSignupNorAdminLogin() throws Exception {
         User admin = saveAdmin();
@@ -363,8 +420,16 @@ class AdminAuthPersistenceTest {
     }
 
     private MockHttpServletRequestBuilder login(String email, String password) throws Exception {
-        return post(LOGIN).servletPath(LOGIN).contentType(MediaType.APPLICATION_JSON)
+        return post(LOGIN).servletPath(LOGIN).contentType(MediaType.APPLICATION_JSON).header("X-Real-IP", clientIp)
                 .content(JSON.writeValueAsString(Map.of("email", email, "password", password)));
+    }
+
+    private MockHttpServletRequestBuilder loginFrom(String connectedAddress, String realIp, String password)
+            throws Exception {
+        MockHttpServletRequestBuilder request = post(LOGIN).servletPath(LOGIN).contentType(MediaType.APPLICATION_JSON)
+                .remoteAddress(connectedAddress)
+                .content(JSON.writeValueAsString(Map.of("email", "admin@example.com", "password", password)));
+        return realIp == null ? request : request.header("X-Real-IP", realIp);
     }
 
     private MockHttpServletRequestBuilder withToken(MockHttpServletRequestBuilder request, String token, boolean cookie) {
