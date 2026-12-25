@@ -1,6 +1,6 @@
 package com.giut.server.user.service;
 
-import com.giut.server.auth.exception.AuthenticationFailedException;
+import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.AppleJwtValidator;
 import com.giut.server.auth.security.JwtProvider;
@@ -305,7 +305,7 @@ class UserWithdrawalPersistenceTest {
     }
 
     @Test
-    void socialLoginCannotRestoreWithdrawnAccountOrCreateADuplicate() throws Exception {
+    void socialLoginAfterWithdrawalJoinsAsNewMemberWithoutRestoringTheOldAccount() throws Exception {
         ReflectionTestUtils.setField(target, "oauthProvider", User.OAuthProvider.APPLE);
         ReflectionTestUtils.setField(target, "appleId", target.getOauthProviderId()); users.saveAndFlush(target);
         mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
@@ -315,10 +315,12 @@ class UserWithdrawalPersistenceTest {
         when(appleValidator.validateAndGetClaims(eq("exchange-token"), any())).thenReturn(claims);
         when(appleValidator.extractAppleUserId(claims)).thenReturn(target.getOauthProviderId());
         when(appleValidator.extractEmail(claims)).thenReturn(target.getEmail());
-        assertThatThrownBy(() -> apple.loginWithApple("code", "callback-token", "이름", "nonce"))
-                .isInstanceOf(AuthenticationFailedException.class);
-        assertThat(users.count()).isEqualTo(2);
-        assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+        LoginResponse joined = apple.loginWithApple("code", "callback-token", "이름", "nonce");
+        assertThat(users.count()).isEqualTo(3);
+        assertThat(users.findById(joined.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
+        User withdrawn = users.findById(target.getId()).orElseThrow();
+        assertThat(withdrawn.getStatus()).isEqualTo(User.Status.DELETED);
+        assertThat(withdrawn.getAppleId()).as("저장된 토큰이 없으면 탈퇴할 때 지운다").isNull();
     }
 
     @Test

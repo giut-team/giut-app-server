@@ -1,5 +1,6 @@
 package com.giut.server.user.service;
 
+import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.profile.entity.UserProfile;
@@ -21,6 +22,7 @@ public class UserWithdrawalService {
     private final TeamRepository teamRepository;
     private final UserPersonalDataRepository personalDataRepository;
     private final UserProfileRepository userProfileRepository;
+    private final AppleRefreshTokenRepository appleRefreshTokenRepository;
 
     @Transactional
     public void withdraw(Long userId) {
@@ -45,5 +47,12 @@ public class UserWithdrawalService {
         // 신고 기록이 프로필 행을 참조하므로 행은 두고 내용만 비운다.
         userProfileRepository.findById(user.getId()).ifPresent(profile ->
                 profile.update(UserProfile.ActivityStatus.RESTING, null, null, null, null, false, "[]"));
+        // 예약 작업은 끊을 연결이 남은 회원만 처리하므로, 더 끊을 것이 없는 소셜 회원 ID는 여기서 지운다.
+        if (user.getKakaoUnlinkedAt() != null) {
+            user.releaseSocialId(User.OAuthProvider.KAKAO);
+        }
+        if (!appleRefreshTokenRepository.existsByUser_Id(user.getId())) {
+            user.releaseSocialId(User.OAuthProvider.APPLE);
+        }
     }
 }

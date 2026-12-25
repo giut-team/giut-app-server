@@ -202,7 +202,11 @@ class AccountLinkPersistenceTest {
 
         verify(kakao).unlink(first == OAuthProvider.KAKAO ? "first" : "second");
         verify(apple).revokeRefreshToken(first == OAuthProvider.APPLE ? "token-first" : "token-second", APPLE_CLIENT);
-        assertThat(users.findById(existing.getId()).orElseThrow().getKakaoUnlinkedAt()).isNotNull();
+        assertThat(users.findById(existing.getId()).orElseThrow()).satisfies(withdrawn -> {
+            assertThat(withdrawn.getKakaoUnlinkedAt()).isNotNull();
+            assertThat(withdrawn.getKakaoId()).isNull();
+            assertThat(withdrawn.getAppleId()).isNull();
+        });
         assertThat(appleTokens.count()).isZero();
     }
 

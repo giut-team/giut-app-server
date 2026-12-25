@@ -136,6 +136,34 @@ class AppleTokenRevocationWorkerTest {
     }
 
     @Test
+    void appleIdIsErasedOnlyAfterEveryTokenIsRevoked() throws Exception {
+        User member = member("member", User.Status.ACTIVE);
+        save(member, WEB, "web-token");
+        Long failing = save(member, APP, "app-token");
+        User withoutToken = member("without-token", User.Status.ACTIVE);
+        for (User withdrawing : List.of(member, withoutToken)) {
+            MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                    .perform(delete("/api/users/me").servletPath("/api/users/me")
+                            .header("Authorization", "Bearer " + jwt.generateAccessToken(withdrawing)))
+                    .andExpect(status().isNoContent());
+        }
+        assertThat(users.findById(withoutToken.getId()).orElseThrow().getAppleId()).isNull();
+        apple = revocation -> revocation.token().equals("app-token")
+                ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.OK;
+
+        worker.revokeWithdrawnMembers();
+
+        assertThat(remainingIds()).containsExactly(failing);
+        assertThat(users.findById(member.getId()).orElseThrow().getAppleId()).isEqualTo("apple-member");
+
+        apple = revocation -> HttpStatus.OK;
+        worker.revokeWithdrawnMembers();
+
+        assertThat(tokens.count()).isZero();
+        assertThat(users.findById(member.getId()).orElseThrow().getAppleId()).isNull();
+    }
+
+    @Test
     void failedTokensDoNotBlockLaterOnesAndAreRetriedNextRun(CapturedOutput output) {
         Long rejected = save(member("rejected", User.Status.DELETED), WEB, "rejected-token");
         Long misconfigured = save(member("misconfigured", User.Status.DELETED), MISCONFIGURED, "misconfigured-token");

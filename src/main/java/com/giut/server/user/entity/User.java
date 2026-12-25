@@ -185,7 +185,7 @@ public class User {
         this.updatedAt = LocalDateTime.now();
     }
 
-    /** 탈퇴한 회원의 개인정보를 지운다. 카카오·Apple 회원 ID는 연결을 끊는 데 필요해 남긴다. */
+    /** 탈퇴한 회원의 개인정보를 지운다. 카카오·Apple 회원 ID는 연결을 끊는 데 필요해 남기고 {@link #releaseSocialId}로 따로 지운다. */
     public void erasePersonalInfo() {
         // email은 NULL을 넣을 수 없어 회원마다 다른 값으로 바꾼다.
         this.email = "withdrawn-" + id;
@@ -194,6 +194,14 @@ public class User {
         this.universityEmail = null;
         this.universityVerifiedAt = null;
         this.oauthProviderId = null;
+    }
+
+    /** 같은 소셜 계정으로 새 회원이 가입할 수 있게 회원 ID를 비운다. */
+    public void releaseSocialId(OAuthProvider provider) {
+        switch (provider) {
+            case KAKAO -> this.kakaoId = null;
+            case APPLE -> this.appleId = null;
+        }
     }
 
     /** 발급된 모든 토큰을 서버 측에서 무효화한다(로그아웃용). */
