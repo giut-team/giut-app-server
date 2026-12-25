@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 public class User {
 
     public static final int MAX_NICKNAME_LENGTH = 50;
+    public static final String WITHDRAWN_NICKNAME = "탈퇴한 회원";
 
     public enum Role {
         STUDENT,
@@ -182,6 +183,17 @@ public class User {
         }
         this.status = Status.DELETED;
         this.updatedAt = LocalDateTime.now();
+    }
+
+    /** 탈퇴한 회원의 개인정보를 지운다. 카카오·Apple 회원 ID는 연결을 끊는 데 필요해 남긴다. */
+    public void erasePersonalInfo() {
+        // email은 NULL을 넣을 수 없어 회원마다 다른 값으로 바꾼다.
+        this.email = "withdrawn-" + id;
+        this.nickname = WITHDRAWN_NICKNAME;
+        this.studentNo = null;
+        this.universityEmail = null;
+        this.universityVerifiedAt = null;
+        this.oauthProviderId = null;
     }
 
     /** 발급된 모든 토큰을 서버 측에서 무효화한다(로그아웃용). */

@@ -135,7 +135,7 @@ class KakaoUnlinkWorkerTest {
                     assertThat(unlinked.getId()).isEqualTo(member.getId());
                     assertThat(unlinked.getStatus()).isEqualTo(User.Status.DELETED);
                     assertThat(unlinked.getUpdatedAt()).isEqualTo(withdrawn.getUpdatedAt());
-                    assertThat(unlinked.getOauthProviderId()).isEqualTo(MEMBER_ID);
+                    assertThat(unlinked.getKakaoId()).isEqualTo(MEMBER_ID);
                 });
     }
 

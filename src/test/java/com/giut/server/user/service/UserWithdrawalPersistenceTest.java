@@ -1,6 +1,7 @@
 package com.giut.server.user.service;
 
 import com.giut.server.auth.exception.AuthenticationFailedException;
+import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.AppleJwtValidator;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.auth.service.AppleService;
@@ -12,18 +13,26 @@ import com.giut.server.chat.event.ChatMessageEvent;
 import com.giut.server.chat.repository.*;
 import com.giut.server.chat.security.ChatSubscriptionInterceptor;
 import com.giut.server.competition.entity.Competition;
+import com.giut.server.competition.entity.CompetitionScrap;
 import com.giut.server.competition.repository.CompetitionRepository;
+import com.giut.server.competition.repository.CompetitionScrapRepository;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.profile.entity.ProfileRecommendation;
 import com.giut.server.profile.entity.UserProfile;
+import com.giut.server.profile.repository.ProfileRecommendationRepository;
 import com.giut.server.profile.repository.ProfileShareLinkRepository;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.profile.service.ProfileShareLinkService;
 import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.entity.TeamMember;
+import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.support.PersonalDataFixture;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,6 +78,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
         "DISCORD_PROFILE_REPORT_ENABLED=false", "app.oauth.cookie-secure=true",
+        "apple.token-encryption-key=dGVzdC1vbmx5LWFwcGxlLXRva2VuLWtleS0zMi1ieXQ=",
         "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
 })
 class UserWithdrawalPersistenceTest {
@@ -91,10 +101,16 @@ class UserWithdrawalPersistenceTest {
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AppleService apple;
+    @Autowired private AppleRefreshTokenRepository appleRefreshTokens;
+    @Autowired private TeamApplicationRepository applications;
+    @Autowired private ProfileRecommendationRepository recommendations;
+    @Autowired private CompetitionScrapRepository scraps;
+    @Autowired private EntityManager em;
     @MockitoBean private AppleJwtValidator appleValidator;
     @MockitoBean private AppleTokenClient appleTokens;
     @MockitoBean private SimpMessagingTemplate messaging;
     private MockMvc mvc;
+    private PersonalDataFixture personalData;
     private User target;
     private User viewer;
 
@@ -103,6 +119,7 @@ class UserWithdrawalPersistenceTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         jdbc.execute("CREATE ALIAS IF NOT EXISTS JSON_QUOTE FOR 'com.giut.server.profile.support.H2ProfileJsonFunctions.jsonQuote'");
         jdbc.execute("CREATE ALIAS IF NOT EXISTS JSON_CONTAINS FOR 'com.giut.server.profile.support.H2ProfileJsonFunctions.jsonContains'");
+        personalData = new PersonalDataFixture(em, new TransactionTemplate(transactions), jdbc);
         target = student("target");
         viewer = student("viewer");
     }
@@ -110,13 +127,14 @@ class UserWithdrawalPersistenceTest {
     @AfterEach
     void cleanUp() {
         messages.deleteAll(); roomMembers.deleteAll(); rooms.deleteAll();
+        applications.deleteAll(); recommendations.deleteAll(); scraps.deleteAll();
         teamMembers.deleteAll(); teams.deleteAll(); competitions.deleteAll();
-        links.deleteAll(); profiles.deleteAll(); users.deleteAll();
+        personalData.deleteAll(); appleRefreshTokens.deleteAll(); users.deleteAll();
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void withdrawsSelfWithOrWithoutSchoolVerificationAndPreservesPersonalData(boolean verified) throws Exception {
+    void withdrawsSelfWithOrWithoutSchoolVerificationAndErasesPersonalInfo(boolean verified) throws Exception {
         if (!verified) { target.revokeUniversityVerification(); target = users.saveAndFlush(target); }
         LocalDateTime before = target.getUpdatedAt();
         String token = jwt.generateAccessToken(target);
@@ -135,15 +153,49 @@ class UserWithdrawalPersistenceTest {
         User stored = users.findById(target.getId()).orElseThrow();
         assertThat(stored.getStatus()).isEqualTo(User.Status.DELETED);
         assertThat(stored.getUpdatedAt()).isAfterOrEqualTo(before);
-        assertThat(stored.getEmail()).isEqualTo(target.getEmail());
-        assertThat(stored.getNickname()).isEqualTo(target.getNickname());
-        assertThat(stored.getOauthProviderId()).isEqualTo(target.getOauthProviderId());
-        assertThat(stored.getUniversityEmail()).isEqualTo(target.getUniversityEmail());
-        assertThat(stored.getUniversityVerifiedAt()).isEqualTo(target.getUniversityVerifiedAt());
+        assertThat(stored.getEmail()).isEqualTo("withdrawn-" + target.getId());
+        assertThat(stored.getNickname()).isEqualTo("탈퇴한 회원");
+        assertThat(stored.getOauthProviderId()).isNull();
+        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityVerifiedAt()).isNull();
         assertThat(stored.getCreatedAt()).isEqualTo(target.getCreatedAt());
-        assertThat(profiles.findById(target.getId()).orElseThrow().getBio()).isEqualTo("보존할 소개");
+        assertThat(profiles.findById(target.getId()).orElseThrow().getBio()).isNull();
         assertThat(users.findById(viewer.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
         assertThat(users.count()).isEqualTo(2);
+    }
+
+    @Test
+    void erasesEveryKindOfOwnPersonalDataAndKeepsOtherMembersAndSharedRecords() throws Exception {
+        Team team = team(viewer);
+        personalData.save(target.getId(), viewer.getId());
+        personalData.save(viewer.getId(), target.getId());
+        TeamApplication application = applications.saveAndFlush(
+                TeamApplication.create(team.getId(), target.getId(), "BACKEND", "지원합니다"));
+        ProfileRecommendation recommendation = recommendations.saveAndFlush(ProfileRecommendation.create(target, viewer));
+        CompetitionScrap scrap = scraps.saveAndFlush(CompetitionScrap.create(target, competitions.findAll().getFirst()));
+        assertThat(personalData.ownedRows(target.getId())).allSatisfy((table, rows) -> assertThat(rows).as(table).hasSize(1));
+        var viewerData = personalData.ownedRows(viewer.getId());
+        var viewerRows = personalData.memberRows(viewer.getId());
+
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+
+        assertThat(personalData.ownedRows(target.getId())).allSatisfy((table, rows) -> assertThat(rows).as(table).isEmpty());
+        assertThat(users.findById(target.getId()).orElseThrow().getStudentNo()).isNull();
+        assertThat(profiles.findById(target.getId()).orElseThrow()).satisfies(profile -> {
+            assertThat(profile.getDepartment()).isEqualTo(UserProfile.DepartmentType.COMPUTER_SCIENCE);
+            assertThat(profile.getActivityStatus()).isEqualTo(UserProfile.ActivityStatus.RESTING);
+            assertThat(profile.isSearchable()).isFalse();
+            assertThat(profile).extracting("grade", "gender", "profileImageUrl", "bio").containsOnlyNulls();
+        });
+        assertThat(personalData.reportOf(target.getId()))
+                .containsEntry("snapshot_nickname", "탈퇴한 회원").containsEntry("snapshot_bio", null)
+                .containsEntry("snapshot_profile_image_url", null)
+                .containsEntry("reason", "OTHER").containsEntry("description", "신고 설명");
+        assertThat(personalData.ownedRows(viewer.getId())).isEqualTo(viewerData);
+        assertThat(personalData.memberRows(viewer.getId())).isEqualTo(viewerRows);
+        assertThat(applications.findById(application.getId()).orElseThrow().getMessage()).isEqualTo("지원합니다");
+        assertThat(recommendations.existsById(recommendation.getId())).isTrue();
+        assertThat(scraps.existsById(scrap.getId())).isTrue();
     }
 
     @Test
@@ -186,12 +238,17 @@ class UserWithdrawalPersistenceTest {
     void leaderMustArchiveEveryTeamBeforeWithdrawal(String status) throws Exception {
         Team team = team(target);
         ReflectionTestUtils.setField(team, "status", Team.Status.valueOf(status)); teams.saveAndFlush(team);
+        personalData.save(target.getId(), viewer.getId());
+        var data = personalData.ownedRows(target.getId());
+        var rows = personalData.memberRows(target.getId());
         if (status.equals("ARCHIVED")) {
             mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
         } else {
             mvc.perform(as(target, delete(PATH))).andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value(409)).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
             assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
+            assertThat(personalData.ownedRows(target.getId())).as("거절되면 아무것도 지우지 않는다").isEqualTo(data);
+            assertThat(personalData.memberRows(target.getId())).isEqualTo(rows);
             team.archive(); teams.saveAndFlush(team);
             mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
         }
@@ -213,7 +270,7 @@ class UserWithdrawalPersistenceTest {
         mvc.perform(as(viewer, get(share))).andExpect(status().isNotFound());
         mvc.perform(as(viewer, get(share + "/target"))).andExpect(status().isNotFound());
         assertThat(profiles.existsById(target.getId())).isTrue();
-        assertThat(links.count()).isEqualTo(1);
+        assertThat(links.count()).isZero();
     }
 
     @Test

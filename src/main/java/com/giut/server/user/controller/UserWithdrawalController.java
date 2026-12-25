@@ -28,7 +28,7 @@ public class UserWithdrawalController {
 
     @DeleteMapping
     @ApiResponse(responseCode = "204", description = "탈퇴 완료 (응답 본문 없음)", content = @Content)
-    @Operation(summary = "회원 탈퇴", description = "로그인한 일반 회원 본인을 DELETED로 변경합니다. 학교 인증 전에도 가능하며 관리자 계정은 403, 보관되지 않은 팀의 팀장은 409입니다. 성공 시 204와 로그인 쿠키 만료 헤더를 반환합니다. 데이터는 보존하며 탈퇴 후 기존 토큰의 인증된 접근과 프로필 노출은 차단합니다. 이미 탈퇴한 계정의 토큰 재사용은 403입니다.")
+    @Operation(summary = "회원 탈퇴", description = "로그인한 일반 회원 본인을 DELETED로 변경합니다. 학교 인증 전에도 가능하며 관리자 계정은 403, 보관되지 않은 팀의 팀장은 409입니다. 성공 시 204와 로그인 쿠키 만료 헤더를 반환합니다. 이메일·학교 인증·프로필·포트폴리오·알림 같은 개인정보는 바로 지우고 복구할 수 없습니다. 팀·채팅·지원 기록은 남고 닉네임은 \"탈퇴한 회원\"으로 바뀝니다. 탈퇴 후 기존 토큰의 인증된 접근은 차단합니다. 이미 탈퇴한 계정의 토큰 재사용은 403입니다.")
     public ResponseEntity<Void> withdraw(Authentication authentication, HttpServletResponse response) {
         service.withdraw(Long.valueOf(authentication.getName()));
         cookieService.clearLoginCookies(response);
