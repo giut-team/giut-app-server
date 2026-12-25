@@ -41,10 +41,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForChat(@Param("userId") Long userId);
 
-    Optional<User> findByOauthProviderAndOauthProviderId(
-            User.OAuthProvider oauthProvider,
-            String oauthProviderId
-    );
+    Optional<User> findByKakaoId(String kakaoId);
+
+    Optional<User> findByAppleId(String appleId);
 
     List<User> findAllByIdInAndStatus(Collection<Long> ids, User.Status status);
 
