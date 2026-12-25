@@ -609,6 +609,10 @@ class AdminCompetitionListPersistenceTest {
         mvc.perform(as(admin, get(PATH).param("page", "2")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(12))
                 .andExpect(jsonPath("$.competitions").isEmpty());
+        // page × size가 정수 범위 안인 가장 큰 페이지
+        mvc.perform(as(admin, get(PATH).param("size", "20").param("page", "107374182")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(12))
+                .andExpect(jsonPath("$.competitions").isEmpty());
     }
 
     @Test
@@ -689,6 +693,11 @@ class AdminCompetitionListPersistenceTest {
                 new String[]{"size", "0"}, new String[]{"size", "21"}, new String[]{"keyword", "x".repeat(101)},
                 new String[]{"category", "INVALID"}, new String[]{"publicationStatus", "INVALID"})) {
             mvc.perform(as(admin, get(PATH).param(param[0], param[1]))).andExpect(status().isBadRequest());
+        }
+        for (var tooLarge : List.of(get(PATH).param("page", "2147483647"),
+                get(PATH).param("size", "20").param("page", "107374183"))) {
+            mvc.perform(as(admin, tooLarge)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("요청한 페이지가 너무 큽니다."));
         }
     }
 

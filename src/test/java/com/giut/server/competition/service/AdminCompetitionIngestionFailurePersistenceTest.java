@@ -143,6 +143,10 @@ class AdminCompetitionIngestionFailurePersistenceTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(4))
                 .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.hasNext").value(false))
                 .andExpect(jsonPath("$.failures.length()").value(1));
+        // page × size가 정수 범위 안인 가장 큰 페이지
+        mvc.perform(as(admin, get(PATH).param("size", "100").param("page", "21474836")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.failures").isEmpty());
     }
 
     @Test
@@ -154,9 +158,15 @@ class AdminCompetitionIngestionFailurePersistenceTest {
                 new String[]{"from", "yesterday", "to", DAY3.toString()},
                 new String[]{"failureType", "UNKNOWN", "to", DAY3.toString()},
                 new String[]{"size", "101", "to", DAY3.toString()},
+                new String[]{"size", "0", "to", DAY3.toString()},
                 new String[]{"page", "-1", "to", DAY3.toString()})) {
             mvc.perform(as(admin, get(PATH).param(params[0], params[1]).param(params[2], params[3])))
                     .andExpect(status().isBadRequest());
+        }
+        for (var tooLarge : List.of(get(PATH).param("page", "2147483647"),
+                get(PATH).param("size", "100").param("page", "21474837"))) {
+            mvc.perform(as(admin, tooLarge)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("요청한 페이지가 너무 큽니다."));
         }
     }
 

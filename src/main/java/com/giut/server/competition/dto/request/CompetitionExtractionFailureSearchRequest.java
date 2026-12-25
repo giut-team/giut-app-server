@@ -1,6 +1,7 @@
 package com.giut.server.competition.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
@@ -32,5 +33,12 @@ public record CompetitionExtractionFailureSearchRequest(
 ) {
     public int pageOrDefault() { return page == null ? 0 : page; }
     public int sizeOrDefault() { return size == null ? 20 : size; }
+
+    @AssertTrue(message = "요청한 페이지가 너무 큽니다.")
+    @Schema(hidden = true)
+    public boolean isOffsetSupported() {
+        return (long) pageOrDefault() * sizeOrDefault() <= Integer.MAX_VALUE;
+    }
+
     public String normalizedErrorCode() { return errorCode == null || errorCode.isBlank() ? null : errorCode.trim(); }
 }
