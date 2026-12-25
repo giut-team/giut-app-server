@@ -74,6 +74,23 @@ class UniversityEmailVerificationServiceTest {
         verify(mail, times(5)).sendUniversityVerificationCode(eq("used@uos.ac.kr"), anyString());
     }
 
+    @Test
+    void caseAndPlusAliasShareRecipientQuotaButMailGoesToEnteredAddress() {
+        for (int i = 0; i < 5; i++) service.sendCode(1L, request("minsu@uos.ac.kr"));
+        for (int i = 0; i < 3; i++) service.sendCode(2L, request("MINSU@uos.ac.kr"));
+        for (int i = 0; i < 2; i++) service.sendCode(2L, request("minsu+1@uos.ac.kr"));
+
+        for (String sameEmail : new String[]{"minsu@uos.ac.kr", "MINSU@uos.ac.kr", "minsu+2@uos.ac.kr"}) {
+            assertThatThrownBy(() -> service.sendCode(3L, request(sameEmail)))
+                    .isInstanceOf(TooManyRequestsException.class);
+        }
+
+        verify(mail, times(5)).sendUniversityVerificationCode(eq("minsu@uos.ac.kr"), anyString());
+        verify(mail, times(3)).sendUniversityVerificationCode(eq("MINSU@uos.ac.kr"), anyString());
+        verify(mail, times(2)).sendUniversityVerificationCode(eq("minsu+1@uos.ac.kr"), anyString());
+        verifyNoMoreInteractions(mail);
+    }
+
     private UniversityEmailSendRequest request(String email) {
         var request = new UniversityEmailSendRequest();
         ReflectionTestUtils.setField(request, "universityEmail", email);
