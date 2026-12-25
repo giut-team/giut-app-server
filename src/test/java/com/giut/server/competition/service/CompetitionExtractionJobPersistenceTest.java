@@ -791,7 +791,18 @@ class CompetitionExtractionJobPersistenceTest {
                 .andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(as(get(FAILURES).param("from", now.toString()).param("to", now.toString()), admin))
                 .andExpect(status().isBadRequest());
-        mvc.perform(as(get(FAILURES).param("size", "101"), admin)).andExpect(status().isBadRequest());
+        for (String[] param : List.of(new String[]{"size", "101"}, new String[]{"size", "0"}, new String[]{"page", "-1"})) {
+            mvc.perform(as(get(FAILURES).param(param[0], param[1]), admin)).andExpect(status().isBadRequest());
+        }
+        // page × size가 정수 범위 안인 가장 큰 페이지는 빈 목록이고, 그다음부터 거절한다.
+        mvc.perform(as(get(FAILURES).param("size", "100").param("page", "21474836"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.failures").isEmpty());
+        for (var tooLarge : List.of(get(FAILURES).param("page", "2147483647"),
+                get(FAILURES).param("size", "100").param("page", "21474837"))) {
+            mvc.perform(as(tooLarge, admin)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("요청한 페이지가 너무 큽니다."));
+        }
 
         // 일반 회원과 비로그인은 볼 수 없다.
         mvc.perform(as(get(FAILURES), member)).andExpect(status().isForbidden());

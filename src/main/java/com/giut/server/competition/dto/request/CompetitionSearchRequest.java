@@ -3,6 +3,7 @@ package com.giut.server.competition.dto.request;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.dto.response.CompetitionRecruitmentStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
@@ -63,6 +64,12 @@ public record CompetitionSearchRequest(
 
     public int sizeOrDefault() {
         return size == null ? 10 : size;
+    }
+
+    @AssertTrue(message = "요청한 페이지가 너무 큽니다.")
+    @Schema(hidden = true)
+    public boolean isOffsetSupported() {
+        return (long) pageOrDefault() * sizeOrDefault() <= Integer.MAX_VALUE;
     }
 
     public String normalizedKeyword() {
