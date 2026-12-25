@@ -4,6 +4,7 @@ import com.giut.server.auth.exception.AuthenticationFailedException;
 
 import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.global.dto.ResultDto;
+import com.giut.server.user.exception.MailDeliveryException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -57,6 +58,21 @@ class GlobalExceptionHandlerTest {
         verify(discordAlertService).notifyServerError(request, exception);
 
         handler.handleAuthentication(new AuthenticationFailedException("인증 실패"));
+        verifyNoMoreInteractions(discordAlertService);
+    }
+
+    @Test
+    void mailDeliveryFailureReturns503AndNotifiesDiscordWithoutExposingCause() {
+        MailDeliveryException exception = new MailDeliveryException(
+                "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+                new RuntimeException("smtp.internal:587 connection refused"));
+
+        ResponseEntity<ResultDto> response = handler.handleMailDelivery(exception, request);
+
+        assertError(response, 503);
+        assertThat(response.getBody().getMessage())
+                .isEqualTo("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        verify(discordAlertService).notifyServerError(request, exception);
         verifyNoMoreInteractions(discordAlertService);
     }
 

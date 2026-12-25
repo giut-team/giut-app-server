@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /** Process-local code lifecycle and verification lockout, serialized per account and per university email. */
 @Component
@@ -46,25 +47,27 @@ public class UniversityEmailVerificationCodeStore {
         this.clock = clock;
     }
 
-    public IssuedCode issue(Long memberId, String email) {
-        AtomicReference<IssuedCode> issued = new AtomicReference<>();
+    /**
+     * 새 코드는 발송이 성공한 뒤에만 저장한다. 발송이 실패하면 먼저 받은 코드가 그대로 남는다.
+     * 메일 서버를 기다리는 동안 회원별 잠금을 잡지 않도록 compute 밖에서 보낸다.
+     */
+    public LocalDateTime issue(Long memberId, String email, Consumer<String> sender) {
         states.compute(memberId, (id, previous) -> {
-            Instant now = clock.instant();
-            VerificationState state = previous == null ? new VerificationState() : previous;
-            state.prune(now);
-            requireNotBlocked(state.failures, now);
-            emailFailures.computeIfPresent(emailKey(email), (key, limit) -> {
-                requireNotBlocked(limit, now);
-                return limit;
-            });
+            VerificationState state = requireNotBlocked(previous, email, clock.instant());
             sendRateLimiter.acquire(memberId);
-            String code = String.format("%06d", random.nextInt(1_000_000));
-            Instant expiresAt = now.plus(CODE_TTL);
-            state.codes.put(email, new StoredCode(encoder.encode(code), expiresAt));
-            issued.set(new IssuedCode(code, LocalDateTime.ofInstant(expiresAt, clock.getZone())));
             return state;
         });
-        return issued.get();
+        String code = String.format("%06d", random.nextInt(1_000_000));
+        sender.accept(code);
+
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(CODE_TTL);
+        states.compute(memberId, (id, previous) -> {
+            VerificationState state = requireNotBlocked(previous, email, now);
+            state.codes.put(email, new StoredCode(encoder.encode(code), expiresAt));
+            return state;
+        });
+        return LocalDateTime.ofInstant(expiresAt, clock.getZone());
     }
 
     public void verify(Long memberId, String email, String code) {
@@ -157,6 +160,18 @@ public class UniversityEmailVerificationCodeStore {
         }));
     }
 
+    /** 회원과 학교 이메일 중 하나라도 차단됐으면 거절한다. */
+    private VerificationState requireNotBlocked(VerificationState previous, String email, Instant now) {
+        VerificationState state = previous == null ? new VerificationState() : previous;
+        state.prune(now);
+        requireNotBlocked(state.failures, now);
+        emailFailures.computeIfPresent(emailKey(email), (key, limit) -> {
+            requireNotBlocked(limit, now);
+            return limit;
+        });
+        return state;
+    }
+
     private void requireNotBlocked(FailureLimit limit, Instant now) {
         if (limit.isBlocked(now)) throw blocked(now, limit.blockedUntil);
     }
@@ -171,7 +186,6 @@ public class UniversityEmailVerificationCodeStore {
         return new TooManyRequestsException("인증코드 오답 횟수를 초과했습니다. 30분간 인증과 메일 발송이 제한됩니다.", seconds);
     }
 
-    public record IssuedCode(String code, LocalDateTime expiresAt) {}
     /** 인증번호를 확인한 학교 이메일과, 그때 그 이메일로 인증돼 있던 회원 */
     public record LinkableAccount(Long userId, String universityEmail, Instant expiresAt) {}
     private record StoredCode(String hash, Instant expiresAt) {}
