@@ -2,6 +2,7 @@ package com.giut.server.user.service;
 
 import com.giut.server.global.exception.TooManyRequestsException;
 import com.giut.server.user.dto.request.UniversityEmailSendRequest;
+import com.giut.server.user.exception.MailDeliveryException;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -45,11 +46,11 @@ class UniversityEmailVerificationServiceTest {
 
     @Test
     void failedMailAttemptsAlsoConsumeQuota() {
-        doThrow(new IllegalStateException("synthetic mail failure"))
+        doThrow(new MailDeliveryException("synthetic mail failure", null))
                 .when(mail).sendUniversityVerificationCode(anyString(), anyString());
         for (int i = 0; i < 5; i++) {
             assertThatThrownBy(() -> service.sendCode(1L, request("target@uos.ac.kr")))
-                    .isInstanceOf(IllegalStateException.class);
+                    .isInstanceOf(MailDeliveryException.class);
         }
         assertThatThrownBy(() -> service.sendCode(1L, request("target@uos.ac.kr")))
                 .isInstanceOf(TooManyRequestsException.class);

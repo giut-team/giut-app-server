@@ -26,9 +26,9 @@ public class UniversityEmailVerificationService {
         validateUniversityEmail(universityEmail);
         validateNotUsedUniversityEmail(universityEmail);
 
-        var issued = codeStore.issue(memberId, universityEmail);
-        mailService.sendUniversityVerificationCode(universityEmail, issued.code());
-        return new UniversityEmailSendResponse(universityEmail, issued.expiresAt());
+        var expiresAt = codeStore.issue(memberId, universityEmail,
+                code -> mailService.sendUniversityVerificationCode(universityEmail, code));
+        return new UniversityEmailSendResponse(universityEmail, expiresAt);
     }
 
     public boolean isUniversityVerified(Long memberId) {
