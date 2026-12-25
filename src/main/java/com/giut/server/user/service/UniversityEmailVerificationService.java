@@ -5,6 +5,7 @@ import com.giut.server.user.dto.request.UniversityEmailVerifyRequest;
 import com.giut.server.user.dto.response.UniversityEmailSendResponse;
 import com.giut.server.user.dto.response.UniversityEmailVerifyResponse;
 import com.giut.server.user.entity.User;
+import com.giut.server.user.exception.AccountLinkAvailableException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
@@ -21,6 +22,7 @@ public class UniversityEmailVerificationService {
     private final UserRepository userRepository;
     private final MailService mailService;
     private final UniversityEmailVerificationCodeStore codeStore;
+    private final AccountLinkPolicy accountLinkPolicy;
 
     public UniversityEmailSendResponse sendCode(Long memberId, UniversityEmailSendRequest request) {
         String universityEmail = request.getUniversityEmail();
@@ -46,7 +48,8 @@ public class UniversityEmailVerificationService {
                 .orElseThrow(() -> new ResourceNotFoundException("회원을 찾을 수 없습니다."));
         codeStore.verify(memberId, universityEmail, request.getCode());
         // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
-        validateNotUsedUniversityEmail(universityEmail);
+        userRepository.findByUniversityEmail(universityEmail)
+                .ifPresent(existing -> rejectUsedUniversityEmail(user, existing));
         user.verifyUniversityEmail(universityEmail);
         flushUniversityEmail();
         codeStore.clearFailures(memberId);
@@ -80,10 +83,12 @@ public class UniversityEmailVerificationService {
         }
     }
 
-    private void validateNotUsedUniversityEmail(String universityEmail) {
-        if (userRepository.existsByUniversityEmail(universityEmail)) {
+    private void rejectUsedUniversityEmail(User user, User existing) {
+        if (!accountLinkPolicy.canLink(user, existing)) {
             throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.");
         }
+        codeStore.allowLink(user.getId(), existing.getId(), existing.getUniversityEmail());
+        throw new AccountLinkAvailableException(existing.getOauthProvider());
     }
 
     private void flushUniversityEmail() {

@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDateTime;
@@ -31,9 +32,13 @@ public class User {
         DELETED
     }
 
+    @Getter
+    @RequiredArgsConstructor
     public enum OAuthProvider {
-        KAKAO,
-        APPLE
+        KAKAO("카카오"),
+        APPLE("Apple");
+
+        private final String displayName;
     }
 
     @Id
@@ -144,6 +149,24 @@ public class User {
         }
         this.universityEmail = null;
         this.universityVerifiedAt = null;
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    /** 회원마다 카카오 하나, Apple 하나만 저장하므로 두 계정의 로그인 제공자가 겹치지 않아야 옮길 수 있다. */
+    public boolean canTakeSocialIdsOf(User other) {
+        return (other.kakaoId != null || other.appleId != null)
+                && (kakaoId == null || other.kakaoId == null)
+                && (appleId == null || other.appleId == null);
+    }
+
+    /** 삭제한 계정의 로그인 수단을 이 회원으로 옮긴다. 이메일과 처음 가입한 제공자는 그대로 둔다. */
+    public void takeSocialIdsOf(User deleted) {
+        if (deleted.kakaoId != null) {
+            this.kakaoId = deleted.kakaoId;
+        }
+        if (deleted.appleId != null) {
+            this.appleId = deleted.appleId;
+        }
         this.updatedAt = LocalDateTime.now();
     }
 

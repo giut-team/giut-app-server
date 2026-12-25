@@ -20,8 +20,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmailAndRole(String email, User.Role role);
 
-    boolean existsByUniversityEmail(String universityEmail);
-
     boolean existsByIdAndUniversityVerifiedAtIsNotNull(Long id);
 
     boolean existsByIdAndRoleAndStatus(Long id, User.Role role, User.Status status);
@@ -36,6 +34,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") Long userId);
 
+    Optional<User> findByUniversityEmail(String universityEmail);
+
     @Lock(LockModeType.PESSIMISTIC_READ)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))
     @Query("select u from User u where u.id = :userId")
@@ -47,10 +47,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByIdInAndStatus(Collection<Long> ids, User.Status status);
 
-    List<KakaoUnlinkTarget> findByStatusAndOauthProviderAndKakaoUnlinkedAtIsNullOrderById(
-            User.Status status,
-            User.OAuthProvider oauthProvider
-    );
+    List<KakaoUnlinkTarget> findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(User.Status status);
 
     @Transactional
     @Modifying

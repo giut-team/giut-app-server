@@ -128,6 +128,19 @@ class UniversityVerificationAuthorizationFilterTest {
     }
 
     @Test
+    void unverifiedUserCanReachOnlyTheExactAccountLinkPostRoutes() throws Exception {
+        authenticateAsStudent("42");
+
+        assertThat(invoke("POST", "/api/auth/account-link").continued()).isTrue();
+        assertThat(invoke("POST", "/api/auth/account-link/mobile").continued()).isTrue();
+        verifyNoInteractions(userRepository);
+
+        assertDenied(invoke("GET", "/api/auth/account-link"));
+        assertDenied(invoke("POST", "/api/auth/account-link/other"));
+        assertDenied(invoke("POST", "/api/auth/account-link/mobile/extra"));
+    }
+
+    @Test
     void verifiedUserCanAccessOtherApis() throws Exception {
         authenticateAsStudent("42");
         when(userRepository.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn(true);
