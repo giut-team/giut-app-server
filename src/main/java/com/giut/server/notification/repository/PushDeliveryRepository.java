@@ -51,7 +51,7 @@ public interface PushDeliveryRepository extends JpaRepository<PushDelivery, Long
     Optional<PushDelivery> lockById(@Param("id") Long id);
 
     /** 성공 티켓은 현재 임대가 일치할 때만 단일 PK UPDATE로 반영한다. */
-    @Modifying(flushAutomatically = true)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update PushDelivery d
             set d.status = com.giut.server.notification.entity.PushDelivery.Status.SENT,

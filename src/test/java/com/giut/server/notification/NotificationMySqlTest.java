@@ -196,6 +196,28 @@ class NotificationMySqlTest {
     }
 
     @Test
+    void mixedTicketResultsSurviveContextClearOnMySql() {
+        devices.saveAndFlush(PushDevice.register(member, "install-mysql-mixed-1", "ExponentPushToken[mysql-mixed-1]",
+                PushDevice.Platform.ANDROID, null, Instant.now()));
+        devices.saveAndFlush(PushDevice.register(member, "install-mysql-mixed-2", "ExponentPushToken[mysql-mixed-2]",
+                PushDevice.Platform.ANDROID, null, Instant.now()));
+        Instant now = Instant.now().plusSeconds(1);
+        transactions.executeWithoutResult(status -> notificationService.createAll(List.of(new NotificationCommand(
+                member.getId(), Notification.Type.SYSTEM, "제목", "본문", null, null, "mysql-mixed")), now));
+        var claimed = store.claim(2, now);
+        assertThat(claimed).hasSize(2);
+        store.recordTickets(claimed, List.of(PushGateway.PushTicket.error("DeviceNotRegistered", "gone"),
+                PushGateway.PushTicket.ok("mysql-success")), now);
+        var failed = deliveries.findById(claimed.getFirst().deliveryId()).orElseThrow();
+        var sent = deliveries.findById(claimed.getLast().deliveryId()).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(com.giut.server.notification.entity.PushDelivery.Status.FAILED);
+        assertThat(failed.getErrorCode()).isEqualTo("DeviceNotRegistered");
+        assertThat(devices.findById(failed.getDevice().getId()).orElseThrow().isActive()).isFalse();
+        assertThat(sent.getStatus()).isEqualTo(com.giut.server.notification.entity.PushDelivery.Status.SENT);
+        assertThat(sent.getTicketId()).isEqualTo("mysql-success");
+    }
+
+    @Test
     void manualV30ScriptUpgradesAnOldEnumNotificationTableAndIsRepeatable() throws Exception {
         DriverManagerDataSource scratch = new DriverManagerDataSource(String.format(ROOT_URL, "giut_v30_check"),
                 "root", "giut-local-test");
