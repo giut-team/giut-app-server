@@ -25,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Opt-in only: 루프백의 폐기 가능한 MySQL 스키마만 사용한다. 공유·운영 DB를 가리키게 바꾸지 않는다.
@@ -144,6 +146,53 @@ class NotificationMySqlTest {
         assertThat(total).isPositive().isLessThanOrEqualTo(30);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM push_deliveries WHERE status = 'SENDING'", Integer.class))
                 .isEqualTo(total);
+    }
+
+    @Test
+    void oldSuccessWaitsForRecoveryAndCannotOverwriteItsResult() throws Exception {
+        devices.saveAndFlush(PushDevice.register(member, "install-mysql-race", "ExponentPushToken[mysql-race]",
+                PushDevice.Platform.ANDROID, null, Instant.now()));
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).plusSeconds(1);
+        transactions.executeWithoutResult(status -> notificationService.createAll(List.of(new NotificationCommand(
+                member.getId(), Notification.Type.SYSTEM, "제목", "본문", null, null, "mysql-ticket-race")), now));
+        var old = store.claim(1, now);
+        assertThat(old).hasSize(1);
+        var executor = Executors.newSingleThreadExecutor();
+        try (Connection holder = jdbc.getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try {
+                // 복구 트랜잭션이 행을 먼저 수정했지만 아직 커밋하지 않은 상황.
+                try (PreparedStatement update = holder.prepareStatement("""
+                        UPDATE push_deliveries SET status='PENDING', lease_token=NULL,
+                            lease_expires_at=NULL, next_attempt_at='2000-01-01 00:00:00' WHERE id=?
+                        """)) {
+                    update.setLong(1, old.getFirst().deliveryId());
+                    assertThat(update.executeUpdate()).isEqualTo(1);
+                }
+                CountDownLatch started = new CountDownLatch(1);
+                Future<?> late = executor.submit(() -> {
+                    started.countDown();
+                    store.recordTickets(old, List.of(PushGateway.PushTicket.ok("old-ticket")), now);
+                });
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> late.get(200, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                holder.commit();
+                late.get(5, TimeUnit.SECONDS);
+            } finally {
+                holder.rollback();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        var waiting = deliveries.findById(old.getFirst().deliveryId()).orElseThrow();
+        assertThat(waiting.getStatus()).isEqualTo(com.giut.server.notification.entity.PushDelivery.Status.PENDING);
+        assertThat(waiting.getTicketId()).isNull();
+        var fresh = store.claim(1, now);
+        assertThat(fresh).hasSize(1);
+        store.recordTickets(fresh, List.of(PushGateway.PushTicket.ok("fresh-ticket")), now);
+        assertThat(deliveries.findById(fresh.getFirst().deliveryId()).orElseThrow().getTicketId())
+                .isEqualTo("fresh-ticket");
     }
 
     @Test

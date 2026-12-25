@@ -26,6 +26,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.Duration;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +98,9 @@ class PushDispatchMySqlBenchmarkTest {
 
     private volatile long expoDelayMillis;
     private final AtomicLong ticketIds = new AtomicLong();
+    private final Map<Long, LongAdder> fakeDeliveries = new ConcurrentHashMap<>();
+    private final List<Long> queueAgesMillis = Collections.synchronizedList(new ArrayList<>());
+    private volatile Instant enqueuedAt;
 
     @AfterEach
     void cleanUp() {
@@ -115,11 +120,13 @@ class PushDispatchMySqlBenchmarkTest {
         report.append("## 푸시 발송 처리량 (MySQL ").append(jdbc.queryForObject("SELECT VERSION()", String.class))
                 .append(")\n\n- 회원 ").append(MEMBERS).append("명, 기기 1대씩, 알림 1건씩 = 발송 대기 ").append(MEMBERS)
                 .append("건\n- 발송 작업자 스레드 1개, 묶음 크기 ").append(batchSize)
-                .append("건, Expo는 응답 지연만 흉내 내는 가짜 gateway\n\n");
+                .append("건, Expo는 응답 지연만 흉내 내는 가짜 gateway\n")
+                .append("- 대기 시간: 모든 건에 공통으로 적용한 생성 요청 시각부터 가짜 Expo 호출 시작까지 (생성·선점 처리 포함)\n")
+                .append("- SQL 수는 Hibernate statement 수이며 JdbcTemplate 검증 쿼리는 제외\n\n");
 
         Breakdown breakdown = measureBreakdown(memberIds, batchSize, report);
         report.append("\n### 전체 흐름: 발송 대기 ").append(MEMBERS).append("건을 비우는 시간 (2초 주기)\n\n")
-                .append("| Expo 응답 지연 | 걸린 시간(s) | 처리량(건/s) | 작업자 SQL 수 |\n|---:|---:|---:|---:|\n");
+                .append("| Expo 지연 | 시간(s) | 처리량(건/s) | SQL 수 | 대기 p95(ms) | 중복 | 실패 |\n|---:|---:|---:|---:|---:|---:|---:|\n");
         for (long delay : EXPO_DELAYS_MILLIS) {
             report.append(measureDrain(memberIds, delay));
         }
@@ -167,6 +174,8 @@ class PushDispatchMySqlBenchmarkTest {
     }
 
     private String measureDrain(List<Long> memberIds, long delayMillis) throws InterruptedException {
+        fakeDeliveries.clear();
+        queueAgesMillis.clear();
         createPending(memberIds, "drain-" + delayMillis, null);
         expoDelayMillis = delayMillis;
         SqlCounter.reset();
@@ -188,8 +197,18 @@ class PushDispatchMySqlBenchmarkTest {
         long workerSql = SqlCounter.ofThread(DISPATCH_THREAD);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM push_deliveries WHERE status = 'SENT'", Long.class))
                 .as("모든 발송이 성공으로 끝나야 처리량이 의미가 있다").isEqualTo(MEMBERS);
+        long failures = jdbc.queryForObject("SELECT COUNT(*) FROM push_deliveries WHERE status = 'FAILED'", Long.class);
+        long duplicates = fakeDeliveries.values().stream().mapToLong(count -> Math.max(0, count.sum() - 1)).sum();
+        assertThat(fakeDeliveries).hasSize(MEMBERS);
+        assertThat(queueAgesMillis).hasSize(MEMBERS);
+        assertThat(duplicates).as("가짜 Expo 중복 요청").isZero();
+        assertThat(failures).as("최종 실패 건수").isZero();
+        List<Long> sortedAges = new ArrayList<>(queueAgesMillis);
+        Collections.sort(sortedAges);
+        long ageP95 = sortedAges.get((int) Math.ceil(sortedAges.size() * .95) - 1);
         clearNotifications();
-        return String.format("| %d ms | %.1f | %.0f | %d |%n", delayMillis, seconds, MEMBERS / seconds, workerSql);
+        return String.format("| %d ms | %.1f | %.0f | %d | %d | %d | %d |%n",
+                delayMillis, seconds, MEMBERS / seconds, workerSql, ageP95, duplicates, failures);
     }
 
     private void appendProjection(StringBuilder report, Breakdown breakdown, int batchSize) {
@@ -235,7 +254,8 @@ class PushDispatchMySqlBenchmarkTest {
                 .toList();
         SqlCounter.reset();
         long start = System.nanoTime();
-        Integer created = transactions.execute(status -> notificationService.createAll(commands, Instant.now()));
+        enqueuedAt = Instant.now();
+        Integer created = transactions.execute(status -> notificationService.createAll(commands, enqueuedAt));
         double seconds = (System.nanoTime() - start) / 1e9;
         assertThat(created).isEqualTo(MEMBERS);
         if (report != null) {
@@ -255,6 +275,12 @@ class PushDispatchMySqlBenchmarkTest {
     }
 
     private List<PushTicket> fakeExpo(List<PushMessage> messages) throws InterruptedException {
+        long age = Math.max(0, Duration.between(enqueuedAt, Instant.now()).toMillis());
+        for (PushMessage message : messages) {
+            Long notificationId = ((Number) message.data().get("notificationId")).longValue();
+            fakeDeliveries.computeIfAbsent(notificationId, ignored -> new LongAdder()).increment();
+            queueAgesMillis.add(age);
+        }
         if (expoDelayMillis > 0) {
             Thread.sleep(expoDelayMillis);
         }

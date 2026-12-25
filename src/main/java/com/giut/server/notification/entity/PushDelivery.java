@@ -117,15 +117,6 @@ public class PushDelivery {
         return status == Status.SENDING && token != null && token.equals(leaseToken);
     }
 
-    public void markSent(String ticketId, Instant receiptCheckAt, Instant now) {
-        this.status = Status.SENT;
-        this.ticketId = ticketId;
-        this.sentAt = now;
-        this.receiptCheckAt = receiptCheckAt;
-        clearLease(now);
-        clearError();
-    }
-
     /** 시도가 남았으면 nextAttemptAt에 다시 대기시키고, 아니면 최종 실패로 끝낸다. */
     public void retryOrFail(int maxAttempts, Instant nextAttemptAt, String code, String message, Instant now) {
         if (attemptCount >= maxAttempts) {
@@ -174,11 +165,6 @@ public class PushDelivery {
         this.leaseToken = null;
         this.leaseExpiresAt = null;
         this.updatedAt = now;
-    }
-
-    private void clearError() {
-        this.errorCode = null;
-        this.errorMessage = null;
     }
 
     private static String truncate(String value) {

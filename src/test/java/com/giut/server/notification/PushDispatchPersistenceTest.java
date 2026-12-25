@@ -228,6 +228,59 @@ class PushDispatchPersistenceTest {
     }
 
     @Test
+    void oldSuccessTicketCannotOverwriteRecoveredAndReclaimedDelivery() {
+        device(member, "install-member-1", "ExponentPushToken[member]");
+        notify(member, "lease-race");
+        Instant firstAt = Instant.now().plusSeconds(1);
+        var old = store.claim(1, firstAt);
+        assertThat(old).hasSize(1);
+        assertThat(store.recoverExpiredLeases(firstAt.plus(properties.leaseDuration()).plusSeconds(1))).isEqualTo(1);
+        Instant retryAt = deliveries.findAll().getFirst().getNextAttemptAt();
+        var current = store.claim(1, retryAt);
+        assertThat(current).hasSize(1);
+        assertThat(current.getFirst().leaseToken()).isNotEqualTo(old.getFirst().leaseToken());
+
+        store.recordTickets(old, List.of(PushTicket.ok("old-ticket")), retryAt);
+        PushDelivery stillLeased = deliveries.findById(current.getFirst().deliveryId()).orElseThrow();
+        assertThat(stillLeased.getStatus()).isEqualTo(Status.SENDING);
+        assertThat(stillLeased.getLeaseToken()).isEqualTo(current.getFirst().leaseToken());
+        assertThat(stillLeased.getTicketId()).isNull();
+        assertThat(stillLeased.getErrorCode()).isEqualTo("LEASE_EXPIRED");
+
+        store.recordTickets(current, List.of(PushTicket.ok("current-ticket")), retryAt);
+        PushDelivery sent = deliveries.findById(current.getFirst().deliveryId()).orElseThrow();
+        assertThat(sent.getStatus()).isEqualTo(Status.SENT);
+        assertThat(sent.getTicketId()).isEqualTo("current-ticket");
+        assertThat(sent.getLeaseToken()).isNull();
+        assertThat(sent.getLeaseExpiresAt()).isNull();
+        assertThat(sent.getErrorCode()).isNull();
+        assertThat(sent.getErrorMessage()).isNull();
+        assertThat(sent.getSentAt()).isEqualTo(retryAt);
+        assertThat(sent.getReceiptCheckAt()).isEqualTo(retryAt.plus(properties.receiptDelay()));
+    }
+
+    @Test
+    void mixedSuccessAndDeviceFailureAreRecordedForTheirOwnDeliveries() {
+        PushDevice first = device(member, "install-member-1", "ExponentPushToken[first]");
+        PushDevice second = device(member, "install-member-2", "ExponentPushToken[second]");
+        notify(member, "mixed-ticket-results");
+        var claimed = store.claim(10, Instant.now().plusSeconds(1));
+        assertThat(claimed).hasSize(2);
+        store.recordTickets(claimed, List.of(PushTicket.ok("ok-ticket"),
+                PushTicket.error("DeviceNotRegistered", "gone")), Instant.now());
+        PushDelivery sent = deliveries.findById(claimed.get(0).deliveryId()).orElseThrow();
+        PushDelivery failed = deliveries.findById(claimed.get(1).deliveryId()).orElseThrow();
+        assertThat(sent.getStatus()).isEqualTo(Status.SENT);
+        assertThat(sent.getTicketId()).isEqualTo("ok-ticket");
+        assertThat(failed.getStatus()).isEqualTo(Status.FAILED);
+        assertThat(failed.getErrorCode()).isEqualTo("DeviceNotRegistered");
+        long disabledDeviceId = failed.getDevice().getId();
+        assertThat(devices.findById(disabledDeviceId).orElseThrow().isActive()).isFalse();
+        long activeDeviceId = disabledDeviceId == first.getId() ? second.getId() : first.getId();
+        assertThat(devices.findById(activeDeviceId).orElseThrow().isActive()).isTrue();
+    }
+
+    @Test
     void nonRetryableRequestFailureFailsImmediately() {
         device(member, "install-member-1", "ExponentPushToken[member]");
         notify(member, "first");
