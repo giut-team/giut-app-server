@@ -330,7 +330,7 @@ class AppleLoginRaceMySqlTest {
         }
 
         void onQueryFinished(String query) {
-            if (query.equals("findByOauthProviderAndOauthProviderId")) {
+            if (query.equals("findByAppleId")) {
                 memberLookups.incrementAndGet();
             }
             if (!query.equals(meetingQuery) || arrivals.incrementAndGet() > 2) {

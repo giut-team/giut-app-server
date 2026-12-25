@@ -3,6 +3,7 @@ package com.giut.server.global.config;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import java.sql.Connection;
@@ -112,6 +113,52 @@ class SchemaMigrationMySqlTest {
         });
     }
 
+    @Test
+    void v44MovesSocialIdsOfEveryMemberStatusAndRejectsDuplicates() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, """
+                    CREATE TABLE users (
+                        id BIGINT PRIMARY KEY,
+                        status VARCHAR(20) NOT NULL,
+                        oauth_provider VARCHAR(20),
+                        oauth_provider_id VARCHAR(100) UNIQUE
+                    )
+                    """);
+            execute(connection, """
+                    INSERT INTO users VALUES
+                        (1, 'ACTIVE', 'KAKAO', 'k1'), (2, 'SUSPENDED', 'KAKAO', 'k2'), (3, 'DELETED', 'KAKAO', 'k3'),
+                        (4, 'ACTIVE', 'APPLE', 'a4'), (5, 'SUSPENDED', 'APPLE', 'a5'), (6, 'DELETED', 'APPLE', 'a6'),
+                        (7, 'ACTIVE', NULL, NULL), (8, 'ACTIVE', NULL, NULL)
+                    """);
+
+            applyMigration(connection, "V44__add_users_kakao_apple_id.sql");
+
+            String moved = "1:k1/-,2:k2/-,3:k3/-,4:-/a4,5:-/a5,6:-/a6,7:-/-,8:-/-";
+            assertThat(readSocialIds(connection)).isEqualTo(moved);
+
+            // V44를 적용한 뒤 이전 서버가 만든 회원은 기존 컬럼만 채워져 있다.
+            execute(connection, """
+                    INSERT INTO users (id, status, oauth_provider, oauth_provider_id)
+                    VALUES (9, 'ACTIVE', 'KAKAO', 'k9'), (10, 'ACTIVE', 'APPLE', 'a10')
+                    """);
+            rerunMigration(connection, "V44__add_users_kakao_apple_id.sql");
+            assertThat(readSocialIds(connection)).isEqualTo(moved + ",9:k9/-,10:-/a10");
+
+            assertThatThrownBy(() -> execute(connection, "UPDATE users SET kakao_id = 'k1' WHERE id = 7"))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("uk_users_kakao_id");
+            assertThatThrownBy(() -> execute(connection, "UPDATE users SET apple_id = 'a4' WHERE id = 7"))
+                    .isInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("uk_users_apple_id");
+        });
+    }
+
+    private String readSocialIds(Connection connection) throws SQLException {
+        return read(connection, """
+                SELECT GROUP_CONCAT(id, ':', COALESCE(kakao_id, '-'), '/', COALESCE(apple_id, '-') ORDER BY id) FROM users
+                """);
+    }
+
     private void withDisposableSchema(SqlWork work) throws SQLException {
         String schema = "giut_migration_test_" + UUID.randomUUID().toString().replace("-", "");
         try (Connection connection = DriverManager.getConnection(
@@ -129,6 +176,12 @@ class SchemaMigrationMySqlTest {
 
     private void applyMigration(Connection connection, String fileName) {
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/manual/" + fileName));
+    }
+
+    /** 이미 적용한 파일을 통째로 다시 실행한다. 컬럼 추가는 실패하므로 건너뛰고 나머지 문장을 실행한다. */
+    private void rerunMigration(Connection connection, String fileName) {
+        new ResourceDatabasePopulator(true, false, "UTF-8", new ClassPathResource("db/manual/" + fileName))
+                .populate(connection);
     }
 
     private void execute(Connection connection, String sql) throws SQLException {

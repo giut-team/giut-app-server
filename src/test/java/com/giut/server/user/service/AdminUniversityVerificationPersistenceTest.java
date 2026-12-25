@@ -380,7 +380,7 @@ class AdminUniversityVerificationPersistenceTest {
         String otherCode = issueCode(other, "revoke-other-pending@uos.ac.kr");
         // A different user's key must not be removed just because its ID starts with the target ID.
         Long sameNumericPrefix = Long.parseLong(target.getId() + "0");
-        codeStore.issue(sameNumericPrefix, "prefix-other@uos.ac.kr");
+        codeStore.issue(sameNumericPrefix, "prefix-other@uos.ac.kr", code -> {});
 
         mvc.perform(as(admin, delete(path(target)))).andExpect(status().isNoContent());
         mvc.perform(as(target, verification("revoke-pending-one@uos.ac.kr", first)))

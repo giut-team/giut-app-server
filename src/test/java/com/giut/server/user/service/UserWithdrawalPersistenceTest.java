@@ -121,7 +121,7 @@ class UserWithdrawalPersistenceTest {
         LocalDateTime before = target.getUpdatedAt();
         String token = jwt.generateAccessToken(target);
         MockHttpServletRequestBuilder request = delete(PATH).param("userId", viewer.getId().toString());
-        if (verified) request.cookie(new Cookie("giut_access_token", token));
+        if (verified) request.header(HttpHeaders.ORIGIN, "http://localhost:3000").cookie(new Cookie("giut_access_token", token));
         else request.header("Authorization", "Bearer " + token);
         var result = mvc.perform(path(request)).andExpect(status().isNoContent())
                 .andExpect(content().string(""))
@@ -249,7 +249,8 @@ class UserWithdrawalPersistenceTest {
 
     @Test
     void socialLoginCannotRestoreWithdrawnAccountOrCreateADuplicate() throws Exception {
-        ReflectionTestUtils.setField(target, "oauthProvider", User.OAuthProvider.APPLE); users.saveAndFlush(target);
+        ReflectionTestUtils.setField(target, "oauthProvider", User.OAuthProvider.APPLE);
+        ReflectionTestUtils.setField(target, "appleId", target.getOauthProviderId()); users.saveAndFlush(target);
         mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
         Map<String, Object> claims = Map.of("sub", target.getOauthProviderId(), "email", target.getEmail());
         when(appleValidator.validateAndGetClaims(eq("callback-token"), any(), eq("nonce"))).thenReturn(claims);

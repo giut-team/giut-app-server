@@ -53,7 +53,8 @@ public class UniversityEmailVerificationController {
             + "초과 요청 시점부터 30분간 발송을 차단하고 429와 Retry-After(남은 초)를 반환합니다. "
             + "발송 한도 차단 중에도 기존 코드 인증은 가능하지만, 오답 5회 차단 중에는 인증과 발송 모두 불가합니다. "
             + "차단 중 재요청해도 차단 시간은 연장되지 않습니다. "
-            + "메일 전송 시도 실패도 횟수에 포함하며 서버 재시작 시 제한 기록은 초기화됩니다.")
+            + "메일 전송 시도 실패도 횟수에 포함하며, 실패하면 먼저 받은 코드를 만료 시각까지 쓸 수 있습니다. "
+            + "서버 재시작 시 제한 기록은 초기화됩니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             // 성공 응답
@@ -85,8 +86,13 @@ public class UniversityEmailVerificationController {
             ),
             @ApiResponse(
                     responseCode = "500",
-                    description = "서버 내부 오류 또는 이메일 발송 실패",
+                    description = "서버 내부 오류",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Internal server error\",\"code\":500}"))
+            ),
+            @ApiResponse(
+                    responseCode = "503",
+                    description = "이메일 발송 실패",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.\",\"code\":503}"))
             )
     })
     public ResponseEntity<UniversityEmailSendResponse> sendCode(

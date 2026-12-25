@@ -175,10 +175,12 @@ class AppleWebLoginTest {
                 .andExpect(cookie().exists("giut_access_token"))
                 .andExpect(cookie().exists("giut_refresh_token"));
 
-        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID))
+        assertThat(users.findByAppleId(APPLE_USER_ID))
                 .get().satisfies(user -> {
                     assertThat(user.getEmail()).isEqualTo(EMAIL);
                     assertThat(user.getNickname()).isEqualTo("홍길동");
+                    assertThat(user.getAppleId()).isEqualTo(APPLE_USER_ID);
+                    assertThat(user.getKakaoId()).isNull();
                 });
     }
 
@@ -356,7 +358,7 @@ class AppleWebLoginTest {
             assertThat(call.activeConnections()).as("%s 호출 중 active 커넥션", call.url()).isZero();
             assertThat(call.pendingConnections()).as("%s 호출 중 pending 커넥션", call.url()).isZero();
         });
-        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID)).isPresent();
+        assertThat(users.findByAppleId(APPLE_USER_ID)).isPresent();
     }
 
     @Test

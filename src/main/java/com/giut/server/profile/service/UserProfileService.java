@@ -35,6 +35,7 @@ import com.giut.server.profile.entity.UserProfileTag;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.global.util.LikePattern;
 import com.giut.server.profile.repository.ProfileRoleRepository;
 import com.giut.server.profile.repository.ActivityHistoryRepository;
 import com.giut.server.competition.repository.CompetitionScrapRepository;
@@ -70,8 +71,6 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class UserProfileService {
-
-    private static final int PUBLIC_PROFILE_PAGE_SIZE = 5;
 
     private final UserProfileRepository userProfileRepository;
 
@@ -127,6 +126,11 @@ public class UserProfileService {
      */
     @Transactional(readOnly = true)
     public PublicProfileListResponse getPublicProfiles(Long currentUserId, PublicProfileSearchRequest request) {
+        List<String> departmentTypes = request.departmentTypes().stream().map(Enum::name).toList();
+        List<Short> grades = request.grades();
+        String keyword = request.normalizedKeyword();
+        List<String> keywordDepartmentTypes = keyword == null ? List.of()
+                : UserProfile.DepartmentType.searchByName(keyword).stream().map(Enum::name).toList();
         Page<UserProfile> profilePage = userProfileRepository.findPublicProfiles(
                 UserProfile.ActivityStatus.RESTING.name(),
                 User.Status.ACTIVE.name(),
@@ -134,10 +138,14 @@ public class UserProfileService {
                 request.primaryRole() == null ? null : request.primaryRole().name(),
                 request.normalizedRole(),
                 request.activityStatus() == null ? null : request.activityStatus().name(),
-                request.departmentType() == null ? null : request.departmentType().name(),
-                request.grade(),
+                !departmentTypes.isEmpty(),
+                departmentTypes,
+                !grades.isEmpty(),
+                grades,
                 request.skillTagId(),
-                PageRequest.of(request.pageOrDefault(), PUBLIC_PROFILE_PAGE_SIZE)
+                keyword == null ? null : LikePattern.contains(keyword),
+                keywordDepartmentTypes,
+                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault())
         );
         List<UserProfile> profiles = profilePage.getContent();
         if (profiles.isEmpty()) {

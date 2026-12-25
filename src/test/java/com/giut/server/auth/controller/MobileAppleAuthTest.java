@@ -176,7 +176,7 @@ class MobileAppleAuthTest {
         stubAppleToken(HttpStatus.OK, tokenResponse(identityToken(WEB_CLIENT_ID, null, APPLE_USER_ID, 600)));
         mvc.perform(webCallbackRequest(identityToken(WEB_CLIENT_ID, NONCE, APPLE_USER_ID, 600)))
                 .andExpect(status().isFound());
-        Long webUserId = users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.APPLE, APPLE_USER_ID)
+        Long webUserId = users.findByAppleId(APPLE_USER_ID)
                 .orElseThrow().getId();
 
         stubAppleToken(HttpStatus.OK, tokenResponse(validExchangedToken()));

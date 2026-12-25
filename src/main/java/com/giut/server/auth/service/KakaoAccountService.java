@@ -20,10 +20,7 @@ class KakaoAccountService {
 
     @Transactional
     LoginResponse login(KakaoUserInfo kakaoUserInfo) {
-        User user = userRepository.findByOauthProviderAndOauthProviderId(
-                        User.OAuthProvider.KAKAO,
-                        kakaoUserInfo.providerId()
-                )
+        User user = userRepository.findByKakaoId(kakaoUserInfo.providerId())
                 .orElseGet(() -> createKakaoUser(kakaoUserInfo));
 
         if (user.getStatus() != User.Status.ACTIVE) {

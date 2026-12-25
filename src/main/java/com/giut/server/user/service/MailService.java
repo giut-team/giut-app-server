@@ -1,9 +1,11 @@
 package com.giut.server.user.service;
 
+import com.giut.server.user.exception.MailDeliveryException;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
@@ -35,8 +37,8 @@ public class MailService {
                     """.formatted(code), "text/html; charset=UTF-8");
 
             mailSender.send(message);
-        } catch (MessagingException e) {
-            throw new IllegalStateException("인증 메일 전송에 실패했습니다.", e);
+        } catch (MessagingException | MailException e) {
+            throw new MailDeliveryException("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
         }
     }
 }

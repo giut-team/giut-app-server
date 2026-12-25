@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -22,6 +23,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -150,8 +152,23 @@ class MobileKakaoAuthTest {
         mvc.perform(mobileLoginRequest()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("student@example.com"))
                 .andExpect(jsonPath("$.refreshToken").isString());
-        assertThat(users.findByOauthProviderAndOauthProviderId(User.OAuthProvider.KAKAO, "1234567890123456789"))
+        assertThat(users.findByKakaoId("1234567890123456789"))
                 .isPresent();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = User.Status.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    void inactiveMemberIsUnauthorizedWithoutCreatingAnother(User.Status inactive) throws Exception {
+        User member = User.createOAuthUser(
+                "student@example.com", "학생", User.OAuthProvider.KAKAO, "1234567890123456789");
+        ReflectionTestUtils.setField(member, "status", inactive);
+        users.saveAndFlush(member);
+        stubKakao(HttpMethod.GET, TOKEN_INFO, KAKAO_TOKEN, HttpStatus.OK,
+                "{\"app_id\":1234,\"expires_in\":3600,\"id\":1234567890123456789}");
+        stubKakao(HttpMethod.GET, USER_INFO, KAKAO_TOKEN, HttpStatus.OK, KAKAO_USER);
+
+        mvc.perform(mobileLoginRequest()).andExpect(status().isUnauthorized());
+        assertThat(users.count()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -161,6 +178,7 @@ class MobileKakaoAuthTest {
             "401, '{\"code\":-401}', 401",
             "400, '{\"code\":-2}', 401",
             "400, '{\"code\":-1}', 502",
+            "400, 'not-json', 502",
             "200, '{\"expires_in\":3600,\"id\":123}', 502",
             "500, '{}', 502"
     })

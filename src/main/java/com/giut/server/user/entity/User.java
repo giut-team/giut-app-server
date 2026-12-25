@@ -11,7 +11,9 @@ import java.time.LocalDateTime;
 
 @Entity
 @Getter
-@Table(name = "users")
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_users_kakao_id", columnNames = "kakao_id"),
+        @UniqueConstraint(name = "uk_users_apple_id", columnNames = "apple_id")})
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
 
@@ -53,6 +55,12 @@ public class User {
     @Column(name = "oauth_provider_id", unique = true, length = 100)
     private String oauthProviderId;
 
+    @Column(name = "kakao_id", length = 100)
+    private String kakaoId;
+
+    @Column(name = "apple_id", length = 100)
+    private String appleId;
+
     @Column(name = "student_no", unique = true, length = 30)
     private String studentNo;
 
@@ -73,6 +81,10 @@ public class User {
     @Column(name = "token_version", nullable = false)
     @ColumnDefault("0")
     private long tokenVersion = 0L;
+
+    /** 탈퇴한 카카오 회원의 카카오 연결을 끊은 시각. 아직 끊지 않았으면 null */
+    @Column(name = "kakao_unlinked_at")
+    private LocalDateTime kakaoUnlinkedAt;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
@@ -106,6 +118,11 @@ public class User {
         user.nickname = nickname;
         user.oauthProvider = oauthProvider;
         user.oauthProviderId = oauthProviderId;
+        switch (oauthProvider) {
+            case KAKAO -> user.kakaoId = oauthProviderId;
+            case APPLE -> user.appleId = oauthProviderId;
+            default -> throw new IllegalStateException("회원 ID를 저장할 컬럼이 없는 로그인 제공자입니다: " + oauthProvider);
+        }
         user.role = Role.STUDENT;
         user.status = Status.ACTIVE;
         user.createdAt = LocalDateTime.now();
