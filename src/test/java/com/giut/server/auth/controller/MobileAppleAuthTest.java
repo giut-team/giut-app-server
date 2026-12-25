@@ -213,7 +213,7 @@ class MobileAppleAuthTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = User.Status.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = User.Status.class, names = {"ACTIVE", "DELETED"}, mode = EnumSource.Mode.EXCLUDE)
     void inactiveMemberIsUnauthorizedWithoutChangingTheStoredRefreshToken(User.Status inactive) throws Exception {
         loginOnMobile("app-secret-1");
         User member = users.findAll().getFirst();

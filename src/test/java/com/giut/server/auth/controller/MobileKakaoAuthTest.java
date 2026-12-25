@@ -157,7 +157,7 @@ class MobileKakaoAuthTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = User.Status.class, names = "ACTIVE", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = User.Status.class, names = {"ACTIVE", "DELETED"}, mode = EnumSource.Mode.EXCLUDE)
     void inactiveMemberIsUnauthorizedWithoutCreatingAnother(User.Status inactive) throws Exception {
         User member = User.createOAuthUser(
                 "student@example.com", "학생", User.OAuthProvider.KAKAO, "1234567890123456789");

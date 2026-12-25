@@ -40,6 +40,20 @@ public class UserWithdrawalService {
         erasePersonalData(user);
     }
 
+    /**
+     * 탈퇴한 회원이 연결을 끊기 전에 같은 소셜 계정으로 다시 가입할 때, 예전 회원에게서 소셜 회원 ID를 뗀다.
+     * 예전 방식으로 탈퇴해 개인정보가 남아 있는 회원도 이때 지운다. 새 회원을 저장하기 전에 로그인 트랜잭션 안에서 부른다.
+     */
+    @Transactional
+    public void releaseSocialId(User withdrawn, User.OAuthProvider provider) {
+        // 같은 회원의 로그인이 동시에 오면 아래 삭제끼리 교착이 나므로 회원 행부터 잠가 차례로 처리한다.
+        userRepository.findByIdForUpdate(withdrawn.getId());
+        erasePersonalData(withdrawn);
+        withdrawn.releaseSocialId(provider);
+        // 같은 소셜 회원 ID가 두 행에 있으면 UNIQUE에 걸리므로 먼저 반영한다.
+        userRepository.flush();
+    }
+
     /** 팀·채팅·지원 기록과 추천·스크랩은 남긴다. 다른 회원에게는 "탈퇴한 회원"으로 보인다. */
     private void erasePersonalData(User user) {
         user.erasePersonalInfo();
