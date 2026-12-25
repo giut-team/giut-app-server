@@ -93,13 +93,14 @@ public class PushDeliveryStore {
         for (int i = 0; i < claimed.size(); i++) {
             ClaimedPush push = claimed.get(i);
             PushTicket ticket = tickets.get(i);
-            PushDelivery delivery = leased(push);
-            if (delivery == null) {
+            if (ticket.ok()) {
+                // UPDATE 자체의 행 잠금과 임대 조건을 함께 사용해 선점 상태를 원자적으로 확인한다.
+                deliveries.markSentIfLeased(push.deliveryId(), push.leaseToken(), ticket.id(),
+                        now.plus(properties.receiptDelay()), now);
                 continue;
             }
-            if (ticket.ok()) {
-                delivery.markSent(ticket.id(), now.plus(properties.receiptDelay()), now);
-            } else {
+            PushDelivery delivery = leased(push);
+            if (delivery != null) {
                 configurationErrors += applyError(delivery, ticket.error(), ticket.message(), now);
             }
         }

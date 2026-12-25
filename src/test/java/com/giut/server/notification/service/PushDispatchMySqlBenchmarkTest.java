@@ -121,7 +121,7 @@ class PushDispatchMySqlBenchmarkTest {
                 .append(")\n\n- 회원 ").append(MEMBERS).append("명, 기기 1대씩, 알림 1건씩 = 발송 대기 ").append(MEMBERS)
                 .append("건\n- 발송 작업자 스레드 1개, 묶음 크기 ").append(batchSize)
                 .append("건, Expo는 응답 지연만 흉내 내는 가짜 gateway\n")
-                .append("- 대기 시간: 발송 대기 생성 시각부터 가짜 Expo 호출 시작까지 (선점 처리 포함)\n")
+                .append("- 대기 시간: 모든 건에 공통으로 적용한 생성 요청 시각부터 가짜 Expo 호출 시작까지 (생성·선점 처리 포함)\n")
                 .append("- SQL 수는 Hibernate statement 수이며 JdbcTemplate 검증 쿼리는 제외\n\n");
 
         Breakdown breakdown = measureBreakdown(memberIds, batchSize, report);

@@ -1,6 +1,7 @@
 package com.giut.server.notification.service;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.sql.Connection;
@@ -17,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -52,7 +54,7 @@ class PushClaimMySqlComparisonTest {
                 for (int lockSize : new int[]{1, 10}) {
                     seed();
                     Result result = run(workers, lockSize);
-                    System.out.printf("CLAIM_COMPARE workers=%d lockSize=%d rows=%d seconds=%.3f rowsPerSec=%.1f sql=%d ageP95Ms=%.1f duplicate=%d%n",
+                    System.out.printf("CLAIM_COMPARE workers=%d lockSize=%d rows=%d seconds=%.3f rowsPerSec=%.1f sql=%d elapsedP95Ms=%.1f duplicate=%d%n",
                             workers, lockSize, result.claimed, result.seconds, result.claimed / result.seconds,
                             result.sql, result.p95Millis, result.duplicates);
                     assertThat(result.claimed).isEqualTo(RECORDS);
@@ -82,12 +84,21 @@ class PushClaimMySqlComparisonTest {
             setup.execute("INSERT INTO benchmark_lock_scope VALUES (1), (2), (3)");
             owner.setAutoCommit(false);
             other.setAutoCommit(false);
-            try (Statement first = owner.createStatement();
-                 ResultSet locked = first.executeQuery("SELECT id FROM benchmark_lock_scope FORCE INDEX(PRIMARY) WHERE id IN (1,2) ORDER BY id FOR UPDATE SKIP LOCKED")) {
-                while (locked.next()) { /* keep locks until rollback */ }
-            }
             try {
-                // With this small table MySQL 8.4 may scan the whole primary index even with FORCE INDEX.
+                try (Statement explain = owner.createStatement(); ResultSet plan = explain.executeQuery(
+                        "EXPLAIN SELECT id FROM benchmark_lock_scope FORCE INDEX(PRIMARY) WHERE id IN (1,2) ORDER BY id FOR UPDATE SKIP LOCKED")) {
+                    assertThat(plan.next()).isTrue();
+                    String access = plan.getString("type");
+                    long rows = plan.getLong("rows");
+                    System.out.printf("LOCK_SCOPE_PLAN access=%s rows=%d%n", access, rows);
+                    Assumptions.assumeTrue(("index".equalsIgnoreCase(access) || "ALL".equalsIgnoreCase(access)) && rows >= 3,
+                            "Optimizer did not choose a full scan of the three-row index; this reproduction is not applicable");
+                }
+                try (Statement first = owner.createStatement();
+                     ResultSet locked = first.executeQuery("SELECT id FROM benchmark_lock_scope FORCE INDEX(PRIMARY) WHERE id IN (1,2) ORDER BY id FOR UPDATE SKIP LOCKED")) {
+                    while (locked.next()) { /* keep locks until rollback */ }
+                }
+                // With this small table MySQL 8.4 can scan the whole primary index even with FORCE INDEX.
                 assertThatThrownBy(() -> {
                     try (Statement second = other.createStatement()) {
                         second.executeQuery("SELECT id FROM benchmark_lock_scope WHERE id=3 FOR UPDATE NOWAIT");
@@ -95,9 +106,15 @@ class PushClaimMySqlComparisonTest {
                 }).isInstanceOf(SQLException.class).satisfies(error ->
                         assertThat(((SQLException) error).getErrorCode()).isEqualTo(3572));
             } finally {
-                other.rollback();
-                owner.rollback();
-                setup.execute("DROP TABLE IF EXISTS benchmark_lock_scope");
+                try {
+                    other.rollback();
+                } finally {
+                    try {
+                        owner.rollback();
+                    } finally {
+                        setup.execute("DROP TABLE IF EXISTS benchmark_lock_scope");
+                    }
+                }
             }
         }
     }
@@ -131,7 +148,7 @@ class PushClaimMySqlComparisonTest {
                     try (Connection c = connect(DB)) {
                         c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                         c.setAutoCommit(false);
-                        while (total.get() < RECORDS) {
+                        while (total.get() < RECORDS && !Thread.currentThread().isInterrupted()) {
                             List<Long> candidates = new ArrayList<>();
                             pause();
                             sql.incrementAndGet();
@@ -171,9 +188,14 @@ class PushClaimMySqlComparisonTest {
                     return null;
                 });
             }
-            var futures = tasks.stream().map(pool::submit).toList();
+            var completion = new ExecutorCompletionService<Void>(pool);
+            tasks.forEach(completion::submit);
             start.countDown();
-            for (var future : futures) future.get(5, TimeUnit.MINUTES);
+            for (int i = 0; i < workers; i++) {
+                var finished = completion.poll(5, TimeUnit.MINUTES);
+                if (finished == null) throw new java.util.concurrent.TimeoutException("push comparison workers timed out");
+                finished.get();
+            }
             double seconds = (System.nanoTime() - started) / 1e9;
             Set<Long> unique = new HashSet<>(claimed);
             List<Long> sorted = new ArrayList<>(ages);
@@ -183,6 +205,9 @@ class PushClaimMySqlComparisonTest {
                     claimed.size() - unique.size());
         } finally {
             pool.shutdownNow();
+            if (!pool.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("push comparison workers did not stop");
+            }
         }
     }
 
