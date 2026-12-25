@@ -9,6 +9,7 @@ import com.giut.server.auth.exception.KakaoApiException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
@@ -29,6 +30,8 @@ public class KakaoService {
     private static final String KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token";
     private static final String KAKAO_TOKEN_INFO_URL = "https://kapi.kakao.com/v1/user/access_token_info";
     private static final String KAKAO_USER_INFO_URL = "https://kapi.kakao.com/v2/user/me";
+    private static final String KAKAO_UNLINK_URL = "https://kapi.kakao.com/v1/user/unlink";
+    private static final String KAKAO_NOT_LINKED_CODE = "-101";
     private static final Duration KAKAO_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final KakaoAccountService kakaoAccountService;
@@ -45,6 +48,9 @@ public class KakaoService {
 
     @Value("${kakao.app-id:0}")
     private long appId;
+
+    @Value("${kakao.admin-key:}")
+    private String adminKey;
 
     public String getAuthorizationUrl(String state) {
         return UriComponentsBuilder
@@ -83,6 +89,34 @@ public class KakaoService {
             throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 사용자 정보가 일치하지 않습니다.");
         }
         return loginMember(userInfo);
+    }
+
+    /** 회원의 카카오 계정과 기웃의 연결을 끊는다. 이미 끊긴 회원이면 그대로 끝낸다. */
+    public void unlink(String providerId) {
+        if (adminKey.isBlank()) {
+            throw new IllegalStateException("kakao.admin-key를 설정하세요.");
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("target_id_type", "user_id");
+        form.add("target_id", providerId);
+
+        try {
+            webClient.post().uri(KAKAO_UNLINK_URL)
+                    .header(HttpHeaders.AUTHORIZATION, "KakaoAK " + adminKey)
+                    .body(BodyInserters.fromFormData(form))
+                    .retrieve().toBodilessEntity().block(KAKAO_REQUEST_TIMEOUT);
+        } catch (WebClientResponseException e) {
+            String code = errorCode(e);
+            if (KAKAO_NOT_LINKED_CODE.equals(code)) {
+                return;
+            }
+            // 카카오가 오류 문구에 앱 키를 넣기도 하므로 응답 본문은 남기지 않는다.
+            log.warn("Kakao unlink failed. status={}, code={}", e.getStatusCode().value(), code);
+            throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 연결 해제에 실패했습니다.");
+        } catch (RuntimeException e) {
+            log.warn("Kakao unlink failed. reason={}", e.getMessage());
+            throw new KakaoApiException(HttpStatus.BAD_GATEWAY, "카카오 연결 해제에 실패했습니다.");
+        }
     }
 
     private LoginResponse loginMember(KakaoUserInfo userInfo) {
@@ -151,14 +185,15 @@ public class KakaoService {
         if (e.getStatusCode().value() == 401) {
             return true;
         }
-        if (e.getStatusCode().value() != 400) {
-            return false;
-        }
+        return e.getStatusCode().value() == 400 && "-2".equals(errorCode(e));
+    }
+
+    /** 오류 본문의 code. 본문이 JSON이 아니거나 값이 없으면 null */
+    private String errorCode(WebClientResponseException e) {
         try {
-            JsonObject error = JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject();
-            return "-2".equals(optionalString(error, "code", null));
-        } catch (RuntimeException ignored) {
-            return false;
+            return optionalString(JsonParser.parseString(e.getResponseBodyAsString()).getAsJsonObject(), "code", null);
+        } catch (RuntimeException parseFailure) {
+            return null;
         }
     }
 
