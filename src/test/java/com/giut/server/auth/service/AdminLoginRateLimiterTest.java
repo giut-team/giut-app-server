@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -96,6 +97,7 @@ class AdminLoginRateLimiterTest {
 
     @Test
     void successClearsTheEmailButTakesBackOnlyOneIpFailure() {
+        // 맞는 요청이 먼저 시작하고 끝나기 전에 4번 틀려도 호출 순서가 이와 같다.
         failTimes(4, ADMIN, IP);
         limiter.acquire(ADMIN, IP);
         limiter.succeed(ADMIN, IP);
@@ -105,6 +107,16 @@ class AdminLoginRateLimiterTest {
         // IP에는 성공 전 4번과 성공 뒤 5번이 남아 있어 11번을 더하면 20번이 된다.
         failWithDifferentEmails(11, IP);
         assertBlocked("one-more@example.com", IP, 1800);
+    }
+
+    @Test
+    void successKeepsOverlappingFailuresOfAnotherEmail() {
+        limiter.acquire(ADMIN, IP);
+        failTimes(4, "other@example.com", IP);
+        limiter.succeed(ADMIN, IP);
+
+        limiter.acquire("other@example.com", IP);
+        assertBlocked("other@example.com", IP, 1800);
     }
 
     @Test
@@ -135,6 +147,34 @@ class AdminLoginRateLimiterTest {
             int permitted = 0;
             for (var result : results) if (result.get(5, TimeUnit.SECONDS)) permitted++;
             assertThat(permitted).isEqualTo(5);
+        }
+    }
+
+    @Test
+    void concurrentSuccessesLeaveOnlyTheFailuresInTheIpCount() throws Exception {
+        int requests = 20;
+        int failures = 10;
+        CyclicBarrier start = new CyclicBarrier(requests);
+        try (var executor = Executors.newFixedThreadPool(requests)) {
+            // 한 번으로는 요청이 겹치지 않을 수 있어 IP를 바꿔 가며 되풀이한다.
+            for (int round = 0; round < 1000; round++) {
+                String ip = "ip-" + round;
+                var results = new ArrayList<Future<?>>();
+                for (int i = 0; i < requests; i++) {
+                    String email = "user" + i + "@example.com";
+                    boolean fails = i < failures;
+                    results.add(executor.submit(() -> {
+                        start.await(5, TimeUnit.SECONDS);
+                        limiter.acquire(email, ip);
+                        if (!fails) limiter.succeed(email, ip);
+                        return null;
+                    }));
+                }
+                for (var result : results) result.get(5, TimeUnit.SECONDS);
+
+                failWithDifferentEmails(20 - failures, ip);
+                assertBlocked("one-more@example.com", ip, 1800);
+            }
         }
     }
 
