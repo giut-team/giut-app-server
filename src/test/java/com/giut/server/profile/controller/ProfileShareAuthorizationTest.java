@@ -195,7 +195,6 @@ class ProfileShareAuthorizationTest {
 
     @org.junit.jupiter.api.Test
     void verifiedViewerCanResolveTargetButExpiredTokenStillFails() throws Exception {
-        when(users.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn(true);
         doReturn(Optional.of(
                 new com.giut.server.auth.security.RequestUserStatus(42L, User.Status.ACTIVE, 0L, java.time.LocalDateTime.of(2020, 1, 1, 0, 0)))).when(users).findRequestUserStatus(42L);
         ProfileShareLink validLink = link(Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
