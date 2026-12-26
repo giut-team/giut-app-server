@@ -16,7 +16,8 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * 올린 지 하루가 지났고 DB 어디에도 주소가 없는 사진을 찾아 로그에 남긴다.
+ * 올린 지 하루가 지났고 DB 어디에도 주소가 없는 사진을 S3에서 지운다.
+ * 지우지 못한 사진은 S3에 남아 다음 실행의 목록에 다시 나오므로 따로 기록하지 않는다.
  */
 @Slf4j
 @Component
@@ -40,7 +41,14 @@ class UnusedImageCleaner {
                 mode, oldImages.size(), usedImages.size(), unusedImages.size());
 
         for (String key : unusedImages) {
-            log.info("Unused image found. key={}", key);
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            if (mode == Mode.DELETE) {
+                delete(key);
+            } else {
+                log.info("Unused image found. key={}", key);
+            }
         }
     }
 
@@ -52,5 +60,15 @@ class UnusedImageCleaner {
                 .map(S3Object::key)
                 .filter(key -> UsedImageReader.IMAGE_KEY.matcher(key).matches())
                 .toList();
+    }
+
+    private void delete(String key) {
+        try {
+            s3Client.deleteObject(object -> object.bucket(properties.bucket()).key(key));
+            log.info("Unused image deleted. key={}", key);
+        } catch (RuntimeException e) {
+            // 한 장의 실패가 다른 사진의 삭제를 막지 않게 한다.
+            log.warn("Unused image deletion will be retried. key={}, reason={}", key, e.toString());
+        }
     }
 }
