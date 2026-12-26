@@ -137,6 +137,20 @@ class PortfolioItemServiceTest {
         verify(portfolioItemRoleRepository).deleteByPortfolioItem_Id(5L);
     }
 
+    @Test
+    void createRejectsExternalImageUrl() {
+        stubOwnerLock();
+        UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
+                List.of(NEW_IMAGE, "https://example.com/image.png"), List.of(), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        verifyNoInteractions(portfolioItemRepository);
+    }
+
     /** 다른 항목에 저장된 외부 주소도 이 항목에는 없으므로 새 주소다. */
     @Test
     void updateRejectsExternalImageUrlNotSavedInThatItem() {

@@ -42,6 +42,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -109,6 +111,18 @@ class UserProfileCreateServiceTest {
     }
 
     @Test
+    void createRejectsExternalImageUrl() {
+        stubRoleLookup();
+        when(userProfileRepository.findById(12L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userProfileService.createMyProfile(12L, request("홍길동", "https://example.com/me.png")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        verify(userProfileRepository, never()).save(any());
+        assertThat(user.getNickname()).isEqualTo("카카오 닉네임");
+    }
+
+    @Test
     void withdrawnAccountCannotChangeNicknameOrCreateProfile() {
         user.withdraw();
 
@@ -137,6 +151,10 @@ class UserProfileCreateServiceTest {
     }
 
     private static PutMyProfileRequest requestWithNickname(String nickname) {
+        return request(nickname, null);
+    }
+
+    private static PutMyProfileRequest request(String nickname, String profileImageUrl) {
         return new PutMyProfileRequest(
                 nickname,
                 UserProfile.DepartmentType.COMPUTER_SCIENCE,
@@ -144,7 +162,7 @@ class UserProfileCreateServiceTest {
                 List.of("BACKEND_DEVELOPER"),
                 UserProfile.ActivityStatus.LOOKING_FOR_TEAM,
                 (short) 3,
-                null,
+                profileImageUrl,
                 null,
                 true,
                 List.of(),
