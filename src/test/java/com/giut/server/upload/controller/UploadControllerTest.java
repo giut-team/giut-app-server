@@ -7,6 +7,7 @@ import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.global.config.SecurityConfig;
 import com.giut.server.global.exception.GlobalExceptionHandler;
 import com.giut.server.upload.config.UploadConfig;
+import com.giut.server.upload.service.UploadRateLimiter;
 import com.giut.server.upload.service.UploadService;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
@@ -30,8 +31,10 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.mock;
@@ -103,6 +106,30 @@ class UploadControllerTest {
         expectError(request(VALID_BODY, "verified"), 503, "이미지 업로드가 설정되지 않았습니다.");
     }
 
+    @Test
+    void thirtyFirstUploadReturns429WithoutCountingRejectedRequests() throws Exception {
+        start("giut-test-images", "cdn.example.com");
+        String portfolioBody = VALID_BODY.replace("PROFILE", "PORTFOLIO");
+
+        for (int i = 0; i < 31; i++) {
+            request(VALID_BODY.replace("image/jpeg", "image/gif"), "verified").andExpect(status().isBadRequest());
+            request(VALID_BODY.replace("5242880", "5242881"), "verified").andExpect(status().isBadRequest());
+            request(VALID_BODY, "unverified").andExpect(status().isForbidden());
+        }
+        for (int i = 0; i < 15; i++) {
+            request(VALID_BODY, "verified").andExpect(status().isOk());
+            request(portfolioBody, "verified").andExpect(status().isOk());
+        }
+
+        for (String body : List.of(VALID_BODY, portfolioBody)) {
+            ResultActions blocked = request(body, "verified");
+            expectError(blocked, 429, "사진은 24시간에 30장까지 올릴 수 있습니다. 나중에 다시 시도해 주세요.");
+            assertThat(Long.parseLong(blocked.andReturn().getResponse().getHeader("Retry-After")))
+                    .isBetween(86_000L, 86_400L);
+        }
+        request(VALID_BODY, "verified", 43L).andExpect(status().isOk());
+    }
+
     private void start(String bucket, String domain) {
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
@@ -118,14 +145,18 @@ class UploadControllerTest {
     }
 
     private ResultActions request(String body, String viewer) throws Exception {
+        return request(body, viewer, 42L);
+    }
+
+    private ResultActions request(String body, String viewer, Long memberId) throws Exception {
         MockHttpServletRequestBuilder request = post(URL).servletPath(URL)
                 .contentType(MediaType.APPLICATION_JSON).content(body);
         if (!"anonymous".equals(viewer)) {
             User user = User.createOAuthUser("student@example.com", "학생", User.OAuthProvider.KAKAO, "provider-id");
-            ReflectionTestUtils.setField(user, "id", 42L);
+            ReflectionTestUtils.setField(user, "id", memberId);
             UserRepository users = context.getBean(UserRepository.class);
-            when(users.findById(42L)).thenReturn(Optional.of(user));
-            when(users.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn("verified".equals(viewer));
+            when(users.findById(memberId)).thenReturn(Optional.of(user));
+            when(users.existsByIdAndUniversityVerifiedAtIsNotNull(memberId)).thenReturn("verified".equals(viewer));
             request.header("Authorization", "Bearer " + context.getBean(JwtProvider.class).generateAccessToken(user));
         }
         return TestPropertyValues.of("aws.accessKeyId=test-access-key", "aws.secretAccessKey=test-secret-key")
@@ -145,7 +176,8 @@ class UploadControllerTest {
     @EnableWebMvc
     @EnableWebSecurity
     @Import({SecurityConfig.class, JwtAuthenticationEntryPoint.class, JwtAccessDeniedHandler.class,
-            GlobalExceptionHandler.class, UploadConfig.class, UploadService.class, UploadController.class})
+            GlobalExceptionHandler.class, UploadConfig.class, UploadRateLimiter.class,
+            UploadService.class, UploadController.class})
     static class TestConfig {
         @Bean JwtProvider jwtProvider() { return new JwtProvider(); }
         @Bean UserRepository userRepository() { return mock(UserRepository.class); }

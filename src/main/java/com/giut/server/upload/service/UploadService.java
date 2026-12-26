@@ -25,8 +25,9 @@ public class UploadService {
 
     private final S3Presigner s3Presigner;
     private final UploadProperties properties;
+    private final UploadRateLimiter rateLimiter;
 
-    public PresignedUrlResponse createPresignedUrl(PresignedUrlRequest request) {
+    public PresignedUrlResponse createPresignedUrl(Long memberId, PresignedUrlRequest request) {
         if (!properties.configured()) {
             throw new ServiceUnavailableException("이미지 업로드가 설정되지 않았습니다.");
         }
@@ -46,6 +47,8 @@ public class UploadService {
                         .contentType(request.contentType())
                         .contentLength(request.fileSize()))
         ).url().toString();
+        // 서명에 실패한 요청은 세지 않도록 URL을 만든 뒤에 센다. 한도를 넘으면 이 URL은 돌려주지 않는다.
+        rateLimiter.acquire(memberId);
 
         return new PresignedUrlResponse(uploadUrl, "https://" + properties.domain() + "/" + key, URL_TTL.toSeconds());
     }
