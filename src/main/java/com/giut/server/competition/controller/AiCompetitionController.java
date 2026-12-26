@@ -4,7 +4,6 @@ import com.giut.server.competition.dto.request.AiCompetitionRequest;
 import com.giut.server.competition.dto.request.AiCompetitionBatchRequest;
 import com.giut.server.competition.dto.response.AdminCompetitionResponse;
 import com.giut.server.competition.service.AiCompetitionBatchService;
-import com.giut.server.competition.service.CompetitionService;
 import com.giut.server.global.dto.ResultDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,7 +32,6 @@ import java.util.List;
 public class AiCompetitionController {
     private static final Logger logger = LoggerFactory.getLogger(AiCompetitionController.class);
 
-    private final CompetitionService competitionService;
     private final AiCompetitionBatchService aiCompetitionBatchService;
 
     @PostMapping
@@ -41,7 +39,7 @@ public class AiCompetitionController {
             parameters = @Parameter(name = "X-AI-API-Key", in = ParameterIn.HEADER, required = true,
                     description = "AI 서버 전용 비밀키"))
     public ResponseEntity<AdminCompetitionResponse> create(@Valid @RequestBody AiCompetitionRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(competitionService.createByAi(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(aiCompetitionBatchService.ingestOne(request));
     }
 
     @PostMapping("/batch")
