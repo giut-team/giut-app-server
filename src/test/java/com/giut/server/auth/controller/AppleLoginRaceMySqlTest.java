@@ -5,6 +5,8 @@ import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserWithdrawalService;
+import com.giut.server.user.support.PersonalDataFixture;
 import com.google.gson.JsonParser;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -14,6 +16,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -21,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -33,6 +38,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.encrypt.AesBytesEncryptor;
@@ -41,6 +47,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ClientResponse;
@@ -117,6 +124,10 @@ class AppleLoginRaceMySqlTest {
     @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private AppleWebLoginTest.FreshAppleJwkSource appleJwkSource;
     @Autowired private RaceGate gate;
+    @Autowired private UserWithdrawalService withdrawals;
+    @Autowired private EntityManager em;
+    @Autowired private TransactionTemplate transactions;
+    @Autowired private JdbcTemplate jdbc;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
 
@@ -128,6 +139,7 @@ class AppleLoginRaceMySqlTest {
     private final Map<String, String> tokenResponsesByCode = new ConcurrentHashMap<>();
     private final AtomicInteger tokenExchanges = new AtomicInteger();
     private MockMvc mvc;
+    private PersonalDataFixture personalData;
 
     @BeforeAll
     static void createSigningKey() throws Exception {
@@ -137,6 +149,7 @@ class AppleLoginRaceMySqlTest {
     @BeforeEach
     void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        personalData = new PersonalDataFixture(em, transactions, jdbc);
         when(clientSecretProvider.createClientSecret(anyString())).thenReturn("client-secret");
         when(exchange.exchange(any())).thenAnswer(invocation -> Mono.just(ClientResponse.create(HttpStatus.OK)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
@@ -148,6 +161,7 @@ class AppleLoginRaceMySqlTest {
     void cleanUp() {
         gate.disarm();
         executor.shutdownNow();
+        personalData.deleteAll();
         refreshTokens.deleteAll();
         users.deleteAll();
     }
@@ -196,6 +210,38 @@ class AppleLoginRaceMySqlTest {
         assertThat(storedTokens()).containsExactlyInAnyOrder(
                 WEB_CLIENT_ID + "=web-secret", MOBILE_CLIENT_ID + "=app-secret");
         assertRetriedOnceWithoutCallingAppleAgain();
+    }
+
+    /** 예약 작업이 폐기하기 전에 다시 가입하면 남은 토큰도 새 회원에게 옮겨진다. */
+    @ParameterizedTest(name = "정보를 지우지 않던 때 탈퇴 {0}")
+    @ValueSource(booleans = {false, true})
+    void withdrawnMemberLoggingInOnWebAndMobileAtOnceJoinsAsOneNewMemberWithBothTokens(boolean withdrawnBeforeErasure)
+            throws Exception {
+        assertThat(send(webLogin(appleUserId, "old-web-secret")).getStatus()).isEqualTo(302);
+        Long oldId = users.findAll().getFirst().getId();
+        personalData.save(oldId, oldId);
+        personalData.saveOtherMembersPortfolios();
+        if (withdrawnBeforeErasure) {
+            jdbc.update("update users set status = 'DELETED' where id = ?", oldId);
+        } else {
+            withdrawals.withdraw(oldId);
+        }
+        long membersBefore = users.count();
+        gate.meetAfter("findByAppleId");
+
+        List<MockHttpServletResponse> responses = sendAtOnce(
+                webLogin(appleUserId, "web-secret"), mobileLogin(appleUserId, "app-secret"));
+
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(302, 200);
+        assertThat(responses.get(0).getRedirectedUrl()).startsWith("https://web.example.com/");
+        long joinedId = memberId(responses.get(1));
+        assertThat(joinedId).isNotEqualTo(oldId);
+        assertThat(users.count()).isEqualTo(membersBefore + 1);
+        assertThat(users.findById(oldId).orElseThrow().getAppleId()).isNull();
+        assertThat(personalData.ownedRows(oldId)).allSatisfy((table, rows) -> assertThat(rows).as(table).isEmpty());
+        assertThat(storedTokens()).containsExactlyInAnyOrder(
+                WEB_CLIENT_ID + "=web-secret", MOBILE_CLIENT_ID + "=app-secret");
+        assertThat(refreshTokens.findAll()).allSatisfy(token -> assertThat(token.getUser().getId()).isEqualTo(joinedId));
     }
 
     @Test

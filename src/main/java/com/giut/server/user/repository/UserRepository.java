@@ -47,10 +47,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByIdInAndStatus(Collection<Long> ids, User.Status status);
 
+    boolean existsByIdAndStatusAndKakaoId(Long id, User.Status status, String kakaoId);
+
     List<KakaoUnlinkTarget> findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(User.Status status);
 
+    /**
+     * 연결을 끊었으면 카카오 회원 ID는 더 필요 없으므로 함께 지운다.
+     * 개인정보가 남아 있는 예전 탈퇴 회원(oauthProviderId가 있음)은 다시 로그인할 때 찾아서 지울 수 있게 남긴다.
+     */
     @Transactional
     @Modifying
-    @Query("update User u set u.kakaoUnlinkedAt = :unlinkedAt where u.id = :userId")
+    @Query("""
+            update User u set u.kakaoUnlinkedAt = :unlinkedAt,
+                u.kakaoId = case when u.oauthProviderId is null then null else u.kakaoId end
+            where u.id = :userId
+            """)
     void markKakaoUnlinked(@Param("userId") Long userId, @Param("unlinkedAt") LocalDateTime unlinkedAt);
 }

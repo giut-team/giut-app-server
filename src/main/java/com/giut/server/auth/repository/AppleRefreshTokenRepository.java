@@ -14,6 +14,10 @@ import java.util.Optional;
 public interface AppleRefreshTokenRepository extends JpaRepository<AppleRefreshToken, Long> {
     Optional<AppleRefreshToken> findByUser_IdAndClientId(Long userId, String clientId);
 
+    boolean existsByUser_Id(Long userId);
+
+    boolean existsByIdAndUser_Status(Long id, User.Status status);
+
     List<AppleRefreshToken> findByUser_StatusOrderById(User.Status status);
 
     @Modifying
@@ -25,4 +29,18 @@ public interface AppleRefreshTokenRepository extends JpaRepository<AppleRefreshT
     @Modifying
     @Query("delete from AppleRefreshToken t where t.id = :id and t.encryptedToken = :encryptedToken")
     void deleteRevoked(@Param("id") Long id, @Param("encryptedToken") String encryptedToken);
+
+    /**
+     * 폐기할 토큰이 더 없는 탈퇴 회원의 Apple 회원 ID를 지운다. 웹과 앱의 토큰이 따로 있어 마지막 토큰까지 기다린다.
+     * 개인정보가 남아 있는 예전 탈퇴 회원(oauthProviderId가 있음)은 다시 로그인할 때 찾아서 지울 수 있게 남긴다.
+     */
+    @Transactional
+    @Modifying
+    @Query("""
+            update User u set u.appleId = null
+            where u.id = :userId and u.status = com.giut.server.user.entity.User.Status.DELETED
+                and u.oauthProviderId is null
+                and not exists (select 1 from AppleRefreshToken t where t.user.id = :userId)
+            """)
+    void clearAppleIdIfAllRevoked(@Param("userId") Long userId);
 }

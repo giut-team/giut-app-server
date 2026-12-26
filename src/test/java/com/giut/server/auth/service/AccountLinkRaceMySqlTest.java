@@ -1,6 +1,7 @@
 package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.notification.repository.NotificationRepository;
@@ -8,6 +9,9 @@ import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore;
+import com.giut.server.user.service.UserWithdrawalService;
+import com.giut.server.user.support.PersonalDataFixture;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,10 +25,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import javax.sql.DataSource;
@@ -35,10 +41,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -84,14 +93,20 @@ class AccountLinkRaceMySqlTest {
     @Autowired private UniversityEmailVerificationCodeStore codeStore;
     @Autowired private JwtProvider jwt;
     @Autowired private RaceGate gate;
+    @Autowired private UserWithdrawalService withdrawals;
+    @Autowired private EntityManager em;
+    @Autowired private TransactionTemplate transactions;
+    @Autowired private JdbcTemplate jdbc;
 
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private MockMvc mvc;
     private Long existingId;
+    private PersonalDataFixture personalData;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        personalData = new PersonalDataFixture(em, transactions, jdbc);
         existingId = kakaoAccounts.login(new KakaoUserInfo("kakao", "first@example.com", "기존 회원")).getId();
         User existing = users.findById(existingId).orElseThrow();
         existing.verifyUniversityEmail(UNIVERSITY_EMAIL);
@@ -102,6 +117,7 @@ class AccountLinkRaceMySqlTest {
     @AfterEach
     void cleanUp() {
         executor.shutdownNow();
+        personalData.deleteAll();
         notifications.deleteAll();
         appleTokens.deleteAll();
         blocks.deleteAll();
@@ -227,6 +243,94 @@ class AccountLinkRaceMySqlTest {
         assertThat(appleTokens.findAll()).singleElement().satisfies(token ->
                 assertThat(token.getUser().getId()).isEqualTo(linkFirst ? existingId : added.getId()));
         assertThat(notifications.count()).isEqualTo(linkFirst ? 1 : 0);
+    }
+
+    /** 지우는 쿼리의 외래 키 순서, JSON 컬럼, 소셜 회원 ID를 비우는 case 식을 실제 MySQL에서 확인한다. */
+    @ParameterizedTest(name = "정보를 지우지 않던 때 탈퇴 {0}")
+    @ValueSource(booleans = {false, true})
+    void withdrawalErasesPersonalDataAndSameSocialAccountsJoinAgain(boolean withdrawnBeforeErasure) {
+        gate.watch(0L); // 동시에 보내는 요청이 없으므로 기다리지 않게 한다.
+        LoginResponse added = confirmedAppleLogin("apple-1");
+        assertThat(link(added).getStatus()).isEqualTo(200);
+        Long otherId = kakaoAccounts.login(new KakaoUserInfo("other", "other@example.com", "다른 회원")).getId();
+        personalData.save(existingId, otherId);
+        personalData.save(otherId, existingId);
+        var otherData = personalData.ownedRows(otherId);
+        var otherRows = personalData.memberRows(otherId);
+
+        if (withdrawnBeforeErasure) {
+            jdbc.update("update users set status = 'DELETED' where id = ?", existingId);
+        } else {
+            withdrawals.withdraw(existingId);
+            assertErased(existingId);
+        }
+        // 예약 작업이 카카오와 Apple의 연결을 끊은 뒤 부르는 쿼리
+        AppleRefreshToken token = appleTokens.findAll().getFirst();
+        appleTokens.clearAppleIdIfAllRevoked(existingId);
+        assertThat(users.findById(existingId).orElseThrow().getAppleId()).as("토큰이 남아 있음").isEqualTo("apple-1");
+        users.markKakaoUnlinked(existingId, LocalDateTime.now());
+        appleTokens.deleteRevoked(token.getId(), token.getEncryptedToken());
+        appleTokens.clearAppleIdIfAllRevoked(existingId);
+        User unlinked = users.findById(existingId).orElseThrow();
+        assertThat(unlinked.getKakaoUnlinkedAt()).isNotNull();
+        assertThat(unlinked.getKakaoId()).isEqualTo(withdrawnBeforeErasure ? "kakao" : null);
+        assertThat(unlinked.getAppleId()).isEqualTo(withdrawnBeforeErasure ? "apple-1" : null);
+
+        Long kakaoJoined = kakaoAccounts.login(new KakaoUserInfo("kakao", "first@example.com", "새 회원")).getId();
+        Long appleJoined = appleAccounts.login(
+                "apple-1", "first@example.com", "새 회원", "com.giut.test", "token-new").getId();
+
+        assertThat(users.findAll()).extracting(User::getId)
+                .containsExactlyInAnyOrder(existingId, otherId, kakaoJoined, appleJoined);
+        assertErased(existingId);
+        assertThat(users.findById(existingId).orElseThrow()).extracting("kakaoId", "appleId").containsOnlyNulls();
+        assertThat(personalData.ownedRows(otherId)).isEqualTo(otherData);
+        assertThat(personalData.memberRows(otherId)).isEqualTo(otherRows);
+    }
+
+    /** 하위 쿼리가 있는 삭제는 다른 회원의 행까지 잠글 수 있어, 서로 다른 회원의 탈퇴끼리도 교착이 날 수 있다. */
+    @Test
+    void differentMembersWithdrawingAtOnceBothSucceed() throws Exception {
+        List<User> members = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            Long id = kakaoAccounts.login(new KakaoUserInfo("w" + i, "w" + i + "@example.com", "회원")).getId();
+            personalData.save(id, existingId);
+            members.add(users.findById(id).orElseThrow());
+        }
+        personalData.saveOtherMembersPortfolios();
+        CyclicBarrier start = new CyclicBarrier(2);
+
+        List<Integer> statuses = new ArrayList<>();
+        for (int i = 0; i < members.size(); i += 2) {
+            User one = members.get(i);
+            User other = members.get(i + 1);
+            CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> withdraw(one, start), executor);
+            CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> withdraw(other, start), executor);
+            statuses.add(first.get(30, TimeUnit.SECONDS));
+            statuses.add(second.get(30, TimeUnit.SECONDS));
+        }
+
+        assertThat(statuses).hasSize(20).containsOnly(204);
+        assertThat(members).allSatisfy(member -> assertErased(member.getId()));
+    }
+
+    private int withdraw(User member, CyclicBarrier start) {
+        try {
+            start.await(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException("두 탈퇴 요청이 만나지 못했다", e);
+        }
+        return perform(delete("/api/users/me").servletPath("/api/users/me"), jwt.generateAccessToken(member)).getStatus();
+    }
+
+    private void assertErased(Long userId) {
+        assertThat(personalData.ownedRows(userId)).allSatisfy((table, rows) -> assertThat(rows).as(table).isEmpty());
+        assertThat(users.findById(userId).orElseThrow())
+                .extracting("studentNo", "universityEmail", "universityVerifiedAt", "oauthProviderId").containsOnlyNulls();
+        assertThat(jdbc.queryForObject("select concat(json_type(primary_roles), json_length(primary_roles)) "
+                + "from user_profiles where user_id = ? and bio is null", String.class, userId)).isEqualTo("ARRAY0");
+        assertThat(personalData.reportOf(userId)).containsEntry("snapshot_nickname", "탈퇴한 회원")
+                .containsEntry("snapshot_bio", null).containsEntry("description", "신고 설명");
     }
 
     private LoginResponse confirmedAppleLogin(String appleId) {
