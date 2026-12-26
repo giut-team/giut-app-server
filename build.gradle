@@ -72,10 +72,11 @@ dependencies {
 	// Image upload (S3 presigned URL)
 	implementation platform('software.amazon.awssdk:bom:2.61.6')
 	implementation('software.amazon.awssdk:s3') {
-		// 서명은 S3에 요청을 보내지 않으므로 HTTP 클라이언트가 필요 없다.
+		// 하루 한 번 사진을 정리할 때만 S3에 요청하므로 기본 HTTP 클라이언트 대신 가벼운 것을 쓴다.
 		exclude group: 'software.amazon.awssdk', module: 'apache5-client'
 		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
 	}
+	implementation 'software.amazon.awssdk:url-connection-client'
 }
 
 tasks.named('test') {

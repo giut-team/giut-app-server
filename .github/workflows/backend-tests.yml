@@ -48,6 +48,7 @@ jobs:
           --health-retries 20
     env:
       GIUT_PORTFOLIO_MYSQL_TEST: "true"
+      GIUT_USED_IMAGE_MYSQL_TEST: "true"
       GIUT_AUTH_MYSQL_TEST: "true"
       GIUT_MIGRATION_MYSQL_TEST: "true"
       GIUT_EXTRACTION_MYSQL_TEST: "true"
@@ -68,6 +69,7 @@ jobs:
         run: |
           ./gradlew test --rerun \
             --tests '*.PortfolioItemConcurrencyMySqlTest' \
+            --tests '*.UsedImageReaderMySqlTest' \
             --tests '*.KakaoFirstLoginRaceMySqlTest' \
             --tests '*.AppleLoginRaceMySqlTest' \
             --tests '*.AdminSignupRaceMySqlTest' \
@@ -86,6 +88,7 @@ jobs:
           results = Path("build/test-results/test")
           suites = [
               "com.giut.server.profile.service.PortfolioItemConcurrencyMySqlTest",
+              "com.giut.server.upload.service.UsedImageReaderMySqlTest",
               "com.giut.server.auth.service.KakaoFirstLoginRaceMySqlTest",
               "com.giut.server.auth.controller.AppleLoginRaceMySqlTest",
               "com.giut.server.auth.service.AdminSignupRaceMySqlTest",
