@@ -2,6 +2,7 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.entity.AppleRefreshToken;
+import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.competition.entity.CompetitionVerificationLog;
@@ -16,6 +17,7 @@ import com.giut.server.user.entity.User.OAuthProvider;
 import com.giut.server.user.repository.UserRecordRepository;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.MailService;
+import com.giut.server.user.service.UniversityEmailSendRateLimiter;
 import com.google.gson.JsonParser;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.metamodel.EntityType;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -48,8 +51,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -97,6 +103,7 @@ class AccountLinkPersistenceTest {
     @Autowired private KakaoUnlinkWorker kakaoUnlinkWorker;
     @Autowired private AppleTokenRevocationWorker appleRevocationWorker;
     @Autowired private JwtProvider jwt;
+    @Autowired private UniversityEmailSendRateLimiter sendRateLimiter;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @MockitoBean private MailService mail;
@@ -112,6 +119,8 @@ class AccountLinkPersistenceTest {
 
     @AfterEach
     void cleanUp() {
+        // 모든 테스트가 한 이메일로 보내므로, 비우지 않으면 앞 테스트의 발송 횟수가 이어진다.
+        ((Map<?, ?>) ReflectionTestUtils.getField(sendRateLimiter, "emails")).clear();
         notifications.deleteAll();
         appleTokens.deleteAll();
         profiles.deleteAll();
@@ -202,8 +211,119 @@ class AccountLinkPersistenceTest {
 
         verify(kakao).unlink(first == OAuthProvider.KAKAO ? "first" : "second");
         verify(apple).revokeRefreshToken(first == OAuthProvider.APPLE ? "token-first" : "token-second", APPLE_CLIENT);
-        assertThat(users.findById(existing.getId()).orElseThrow().getKakaoUnlinkedAt()).isNotNull();
+        assertThat(users.findById(existing.getId()).orElseThrow()).satisfies(withdrawn -> {
+            assertThat(withdrawn.getKakaoUnlinkedAt()).isNotNull();
+            assertThat(withdrawn.getKakaoId()).isNull();
+            assertThat(withdrawn.getAppleId()).isNull();
+        });
         assertThat(appleTokens.count()).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}, 예약 작업 뒤 {1}")
+    @CsvSource({"KAKAO, false", "KAKAO, true", "APPLE, false", "APPLE, true"})
+    void withdrawnMemberJoinsAgainAsNewMemberAndKeepsTheNewConnection(OAuthProvider provider, boolean afterWorkers)
+            throws Exception {
+        User old = verifiedMember(OAuthProvider.KAKAO, "first");
+        LoginResponse added = login(OAuthProvider.APPLE, "second");
+        confirmEmail(added).andExpect(jsonPath("$.accountLink").exists());
+        mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isOk());
+        appleTokens.saveAndFlush(AppleRefreshToken.create(old, "store.giut.test", encryptor.encrypt("token-web")));
+        mvc.perform(withToken(jwt.generateAccessToken(users.findById(old.getId()).orElseThrow()),
+                delete("/api/users/me"))).andExpect(status().isNoContent());
+        if (afterWorkers) {
+            runWorkers();
+        }
+
+        LoginResponse joined = login(provider, provider == OAuthProvider.KAKAO ? "first" : "second");
+        confirmEmail(joined).andExpect(status().isOk());
+        runWorkers();
+
+        assertThat(users.count()).isEqualTo(2);
+        assertThat(users.findById(old.getId()).orElseThrow()).satisfies(withdrawn -> {
+            assertThat(withdrawn.getStatus()).isEqualTo(User.Status.DELETED);
+            assertThat(withdrawn.getKakaoId()).isNull();
+            assertThat(withdrawn.getAppleId()).isNull();
+        });
+        assertThat(users.findById(joined.getId()).orElseThrow()).satisfies(member -> {
+            assertThat(member.getStatus()).isEqualTo(User.Status.ACTIVE);
+            assertThat(member.getUniversityEmail()).isEqualTo(UNIVERSITY_EMAIL);
+            assertThat(member.getKakaoId()).isEqualTo(provider == OAuthProvider.KAKAO ? "first" : null);
+            assertThat(member.getAppleId()).isEqualTo(provider == OAuthProvider.APPLE ? "second" : null);
+        });
+        if (provider == OAuthProvider.KAKAO) {
+            verify(kakao, afterWorkers ? atLeastOnce() : never()).unlink(any());
+            assertThat(appleTokens.count()).isZero();
+        } else {
+            verify(apple, afterWorkers ? atLeastOnce() : never()).revokeRefreshToken(any(), any());
+            assertThat(appleTokens.findAll()).hasSize(afterWorkers ? 1 : 2)
+                    .allSatisfy(token -> assertThat(token.getUser().getId()).isEqualTo(joined.getId()));
+        }
+    }
+
+    /** 정보를 지우지 않던 때 탈퇴한 회원. 연결을 끊은 뒤 소셜 회원 ID까지 지우면 다시 찾을 수 없어 가입도 실패한다. */
+    @ParameterizedTest(name = "{0}, 예약 작업 뒤 {1}")
+    @CsvSource({"KAKAO, false", "KAKAO, true", "APPLE, false", "APPLE, true"})
+    void memberWithdrawnBeforeErasureExistedIsErasedWhenJoiningAgain(OAuthProvider provider, boolean afterWorkers)
+            throws Exception {
+        User old = verifiedMember(provider, "first");
+        changeStatus(old, User.Status.DELETED);
+        if (afterWorkers) {
+            runWorkers();
+            User unlinked = users.findById(old.getId()).orElseThrow();
+            assertThat(provider == OAuthProvider.KAKAO ? unlinked.getKakaoId() : unlinked.getAppleId()).isEqualTo("first");
+            assertThat(provider == OAuthProvider.KAKAO ? unlinked.getKakaoUnlinkedAt() != null : appleTokens.count() == 0)
+                    .as("연결을 끊었는지").isTrue();
+        }
+
+        LoginResponse joined = login(provider, "first");
+
+        assertThat(joined.getId()).isNotEqualTo(old.getId());
+        assertThat(users.findById(old.getId()).orElseThrow()).satisfies(erased -> {
+            assertThat(erased.getEmail()).isEqualTo("withdrawn-" + old.getId());
+            assertThat(erased).extracting("universityEmail", "oauthProviderId", "kakaoId", "appleId").containsOnlyNulls();
+        });
+        assertThat(profiles.findById(old.getId()).orElseThrow().getBio()).isNull();
+        confirmEmail(joined).andExpect(status().isOk());
+    }
+
+    /** 이미 끊긴 연결은 예약 작업이 다시 보지 않으므로, 한쪽으로 가입할 때 다른 쪽 ID도 지워야 남지 않는다. */
+    @ParameterizedTest(name = "{0}로 가입, 다른 쪽 연결 끊김 {1}")
+    @CsvSource({"KAKAO, true", "KAKAO, false", "APPLE, true", "APPLE, false"})
+    void joiningAgainErasesTheOtherSocialIdOnceItsConnectionIsCut(OAuthProvider provider, boolean otherCut) throws Exception {
+        User old = verifiedMember(OAuthProvider.KAKAO, "first");
+        LoginResponse added = login(OAuthProvider.APPLE, "second");
+        confirmEmail(added).andExpect(jsonPath("$.accountLink").exists());
+        mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isOk());
+        changeStatus(users.findById(old.getId()).orElseThrow(), User.Status.DELETED);
+        if (provider == OAuthProvider.KAKAO || otherCut) {
+            kakaoUnlinkWorker.unlinkWithdrawnMembers();
+        }
+        if (provider == OAuthProvider.APPLE || otherCut) {
+            appleRevocationWorker.revokeWithdrawnMembers();
+        }
+        assertThat(users.findById(old.getId()).orElseThrow()).extracting("kakaoId", "appleId")
+                .as("이 기능 전에 탈퇴한 회원은 연결을 끊어도 남는다").containsExactly("first", "second");
+
+        login(provider, provider == OAuthProvider.KAKAO ? "first" : "second");
+
+        assertThat(users.findById(old.getId()).orElseThrow()).extracting("kakaoId", "appleId").containsExactly(
+                provider == OAuthProvider.APPLE && !otherCut ? "first" : null,
+                provider == OAuthProvider.KAKAO && !otherCut ? "second" : null);
+        runWorkers();
+        assertThat(users.findById(old.getId()).orElseThrow()).extracting("kakaoId", "appleId").containsOnlyNulls();
+        verify(kakao).unlink("first");
+        verify(apple).revokeRefreshToken("token-second", APPLE_CLIENT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(OAuthProvider.class)
+    void suspendedMemberCannotLogInOrJoinAgain(OAuthProvider provider) {
+        changeStatus(verifiedMember(provider, "first"), User.Status.SUSPENDED);
+        var before = accounts();
+
+        assertThatThrownBy(() -> login(provider, "first")).isInstanceOf(AuthenticationFailedException.class);
+
+        assertThat(accounts()).isEqualTo(before);
     }
 
     @Test
@@ -358,6 +478,11 @@ class AccountLinkPersistenceTest {
             case KAKAO -> kakaoAccounts.login(new KakaoUserInfo(socialId, email, "회원-" + socialId));
             case APPLE -> appleAccounts.login(socialId, email, "회원-" + socialId, APPLE_CLIENT, "token-" + socialId);
         };
+    }
+
+    private void runWorkers() {
+        kakaoUnlinkWorker.unlinkWithdrawnMembers();
+        appleRevocationWorker.revokeWithdrawnMembers();
     }
 
     private User verifiedMember(OAuthProvider provider, String socialId) {

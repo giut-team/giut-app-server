@@ -76,15 +76,15 @@ class DefaultSkillTagServiceTest {
         int firstLinkCount = links.size();
         var second = service.seedDefaults(10L);
 
-        assertThat(first.createdCount()).isEqualTo(40);
+        assertThat(first.createdCount()).isEqualTo(60);
         assertThat(first.existingCount()).isZero();
-        assertThat(first.skillTagIds()).hasSize(40).doesNotHaveDuplicates();
+        assertThat(first.skillTagIds()).hasSize(60).doesNotHaveDuplicates();
         assertThat(second.createdCount()).isZero();
-        assertThat(second.existingCount()).isEqualTo(40);
+        assertThat(second.existingCount()).isEqualTo(60);
         assertThat(second.skillTagIds()).containsExactlyElementsOf(first.skillTagIds());
         assertThat(links).hasSize(firstLinkCount);
-        assertThat(tags).hasSize(40);
-        verify(tagRepository, times(40)).save(any(ProfileTag.class));
+        assertThat(tags).hasSize(60);
+        verify(tagRepository, times(60)).save(any(ProfileTag.class));
     }
 
     @Test
@@ -97,14 +97,14 @@ class DefaultSkillTagServiceTest {
 
         var response = service.seedDefaults(10L);
 
-        assertThat(response.createdCount()).isEqualTo(39);
+        assertThat(response.createdCount()).isEqualTo(59);
         assertThat(response.existingCount()).isEqualTo(1);
         assertThat(response.skillTagIds().get(20)).isEqualTo(500L);
         assertThat(docker.getName()).isEqualTo("docker");
         assertThat(links.stream().filter(link -> link.getTag().getId().equals(500L)))
                 .extracting(link -> link.getRole().getCode())
                 .containsExactlyInAnyOrder("FRONTEND_DEVELOPER", "BACKEND_DEVELOPER", "DATA_ENGINEER", "AI_ENGINEER");
-        verify(tagRepository, times(39)).save(any(ProfileTag.class));
+        verify(tagRepository, times(59)).save(any(ProfileTag.class));
     }
 
     @Test

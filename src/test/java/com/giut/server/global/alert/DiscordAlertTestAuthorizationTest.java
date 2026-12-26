@@ -132,6 +132,11 @@ class DiscordAlertTestAuthorizationTest {
             UserRepository repository = mock(UserRepository.class);
             when(repository.findById(org.mockito.ArgumentMatchers.anyLong())).thenReturn(java.util.Optional.of(
                     User.createOAuthUser("active@example.com", "활성 회원", User.OAuthProvider.KAKAO, "active-provider-id")));
+            when(repository.findRequestUserStatus(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(invocation -> {
+                Long id = invocation.getArgument(0);
+                return repository.findById(id).map(user -> new com.giut.server.auth.security.RequestUserStatus(
+                        id, user.getStatus(), user.getTokenVersion(), user.getUniversityVerifiedAt()));
+            });
             return repository;
         }
 

@@ -133,7 +133,7 @@ abstract class PortfolioItemConcurrencyScenarios {
     }
 
     @Test
-    void changeWaitingBehindWithdrawalIsRejectedAndKeepsThePortfolio() throws Exception {
+    void changeWaitingBehindWithdrawalIsRejectedAndDoesNotRestoreThePortfolio() throws Exception {
         PortfolioItem item = item(1);
 
         Future<Object> update = runOverlappingAndReturnSecond(
@@ -147,9 +147,7 @@ abstract class PortfolioItemConcurrencyScenarios {
         assertThatThrownBy(() -> update.get(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(ForbiddenException.class);
-        PortfolioItem kept = items.findById(item.getId()).orElseThrow();
-        assertThat(kept.getTitle()).isEqualTo("프로젝트 1");
-        assertThat(kept.getShowcaseOrder()).isEqualTo(1);
+        assertThat(items.existsById(item.getId())).isFalse();
         assertThat(users.findById(owner.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
     }
 

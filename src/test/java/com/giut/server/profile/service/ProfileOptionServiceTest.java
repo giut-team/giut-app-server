@@ -19,7 +19,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
+// import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,7 +45,7 @@ class ProfileOptionServiceTest {
         when(profileTagRepository.save(any(ProfileTag.class))).thenReturn(savedTag);
         when(profileRoleSkillTagRepository.findAllByTag_IdIn(List.of(10L))).thenReturn(List.of());
 
-        CreateSkillTagResponse response = profileOptionService.createSkill(
+        CreateSkillTagResponse response = profileOptionService.createSkillAllowingRoleUpdates(
                 new CreateSkillTagRequest("Docker", List.of("BACKEND_DEVELOPER")));
 
         assertThat(response.created()).isTrue();
@@ -53,23 +53,24 @@ class ProfileOptionServiceTest {
         verify(profileRoleSkillTagRepository).saveAll(any());
     }
 
-    @Test
-    void existingSkillTagIsNotRelinkedToNewRoles() {
-        ProfileRole role = mock(ProfileRole.class);
-        when(role.getCode()).thenReturn("UX_DESIGNER");
-        when(profileRoleRepository.findAllByCodeIn(any())).thenReturn(List.of(role));
-
-        ProfileTag existingTag = mock(ProfileTag.class);
-        when(existingTag.getId()).thenReturn(5L);
-        when(profileTagRepository.findByTagTypeAndNormalizedName(ProfileTag.TagType.SKILL, "java"))
-                .thenReturn(Optional.of(existingTag));
-        when(profileRoleSkillTagRepository.findAllByTag_IdIn(List.of(5L))).thenReturn(List.of());
-
-        CreateSkillTagResponse response = profileOptionService.createSkill(
-                new CreateSkillTagRequest("Java", List.of("UX_DESIGNER")));
-
-        assertThat(response.created()).isFalse();
-        verify(profileTagRepository, never()).save(any());
-        verify(profileRoleSkillTagRepository, never()).saveAll(any());
-    }
+    // 직접 추가 API(POST /api/profile/tags/skills)와 함께 막았다. (#164)
+    // @Test
+    // void existingSkillTagIsNotRelinkedToNewRoles() {
+    //     ProfileRole role = mock(ProfileRole.class);
+    //     when(role.getCode()).thenReturn("UX_DESIGNER");
+    //     when(profileRoleRepository.findAllByCodeIn(any())).thenReturn(List.of(role));
+    //
+    //     ProfileTag existingTag = mock(ProfileTag.class);
+    //     when(existingTag.getId()).thenReturn(5L);
+    //     when(profileTagRepository.findByTagTypeAndNormalizedName(ProfileTag.TagType.SKILL, "java"))
+    //             .thenReturn(Optional.of(existingTag));
+    //     when(profileRoleSkillTagRepository.findAllByTag_IdIn(List.of(5L))).thenReturn(List.of());
+    //
+    //     CreateSkillTagResponse response = profileOptionService.createSkill(
+    //             new CreateSkillTagRequest("Java", List.of("UX_DESIGNER")));
+    //
+    //     assertThat(response.created()).isFalse();
+    //     verify(profileTagRepository, never()).save(any());
+    //     verify(profileRoleSkillTagRepository, never()).saveAll(any());
+    // }
 }

@@ -7,6 +7,7 @@ import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserWithdrawalService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,17 +21,15 @@ class AppleAccountService {
     private final JwtProvider jwtProvider;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final AppleTokenEncryptor appleTokenEncryptor;
+    private final UserWithdrawalService userWithdrawalService;
 
     /** @param refreshToken Apple이 주지 않았으면 null. 이미 저장한 토큰은 그대로 둔다. */
     @Transactional
     LoginResponse login(String appleUserId, String email, String fullName, String clientId, String refreshToken) {
-        User user = userRepository.findByAppleId(appleUserId)
-                .orElseGet(() -> {
-                    if (email == null || email.isBlank()) {
-                        throw new AuthenticationFailedException("Apple 계정 이메일 정보를 확인할 수 없습니다.");
-                    }
-                    return createAppleUser(appleUserId, email, fullName);
-                });
+        User user = userRepository.findByAppleId(appleUserId).orElse(null);
+        if (user == null || user.getStatus() == User.Status.DELETED) {
+            user = join(user, appleUserId, email, fullName);
+        }
 
         if (user.getStatus() != User.Status.ACTIVE) {
             throw new AuthenticationFailedException("로그인할 수 없는 사용자 상태입니다.");
@@ -48,6 +47,21 @@ class AppleAccountService {
                 jwtProvider.generateRefreshToken(user),
                 "Bearer"
         );
+    }
+
+    /** @param withdrawn 같은 Apple 계정을 쓰다가 탈퇴한 회원. 없으면 null */
+    private User join(User withdrawn, String appleUserId, String email, String fullName) {
+        if (email == null || email.isBlank()) {
+            throw new AuthenticationFailedException("Apple 계정 이메일 정보를 확인할 수 없습니다.");
+        }
+        if (withdrawn == null) {
+            return createAppleUser(appleUserId, email, fullName);
+        }
+        userWithdrawalService.releaseSocialId(withdrawn, User.OAuthProvider.APPLE);
+        User joined = createAppleUser(appleUserId, email, fullName);
+        // 아직 폐기하지 않은 토큰을 두면 예약 작업이 폐기해 새 회원의 Apple 연결까지 끊긴다.
+        appleRefreshTokenRepository.moveAll(withdrawn, joined);
+        return joined;
     }
 
     private void saveRefreshToken(User user, String clientId, String refreshToken) {

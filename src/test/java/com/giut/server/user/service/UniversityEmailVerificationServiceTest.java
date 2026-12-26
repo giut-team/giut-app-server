@@ -6,6 +6,8 @@ import com.giut.server.user.entity.User;
 import com.giut.server.user.exception.MailDeliveryException;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -72,6 +74,30 @@ class UniversityEmailVerificationServiceTest {
         assertThatThrownBy(() -> service.sendCode(1L, request("used@uos.ac.kr")))
                 .isInstanceOf(TooManyRequestsException.class);
         verify(mail, times(5)).sendUniversityVerificationCode(eq("used@uos.ac.kr"), anyString());
+    }
+
+    @Test
+    void caseAndPlusAliasShareRecipientQuotaButMailGoesToEnteredAddress() {
+        for (int i = 0; i < 5; i++) service.sendCode(1L, request("minsu@uos.ac.kr"));
+        for (int i = 0; i < 3; i++) service.sendCode(2L, request("MINSU@uos.ac.kr"));
+        for (int i = 0; i < 2; i++) service.sendCode(2L, request("minsu+1@uos.ac.kr"));
+
+        for (String sameEmail : new String[]{"minsu@uos.ac.kr", "MINSU@uos.ac.kr", "minsu+2@uos.ac.kr"}) {
+            assertThatThrownBy(() -> service.sendCode(3L, request(sameEmail)))
+                    .isInstanceOf(TooManyRequestsException.class);
+        }
+
+        verify(mail, times(5)).sendUniversityVerificationCode(eq("minsu@uos.ac.kr"), anyString());
+        verify(mail, times(3)).sendUniversityVerificationCode(eq("MINSU@uos.ac.kr"), anyString());
+        verify(mail, times(2)).sendUniversityVerificationCode(eq("minsu+1@uos.ac.kr"), anyString());
+        verifyNoMoreInteractions(mail);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"minsu@gmail.com", "minsu@uos.ac.kr.evil.com", "a@gmail.com,b@uos.ac.kr"})
+    void rejectsAddressesOutsideUniversityWithoutSendingMail(String email) {
+        assertThatThrownBy(() -> service.sendCode(1L, request(email))).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(mail);
     }
 
     private UniversityEmailSendRequest request(String email) {

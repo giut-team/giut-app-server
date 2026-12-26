@@ -54,7 +54,7 @@ public class UniversityEmailVerificationCodeStore {
     public LocalDateTime issue(Long memberId, String email, Consumer<String> sender) {
         states.compute(memberId, (id, previous) -> {
             VerificationState state = requireNotBlocked(previous, email, clock.instant());
-            sendRateLimiter.acquire(memberId);
+            sendRateLimiter.acquire(memberId, emailKey(email));
             return state;
         });
         String code = String.format("%06d", random.nextInt(1_000_000));
@@ -176,9 +176,9 @@ public class UniversityEmailVerificationCodeStore {
         if (limit.isBlocked(now)) throw blocked(now, limit.blockedUntil);
     }
 
-    /** 대소문자만 바꿔 횟수를 늘리지 못하게 한다. */
+    /** 대소문자를 바꾸거나 같은 메일함으로 갈 수 있는 +별칭을 붙여 횟수를 늘리지 못하게 한다. */
     private static String emailKey(String email) {
-        return email.toLowerCase(Locale.ROOT);
+        return email.toLowerCase(Locale.ROOT).replaceFirst("\\+[^@]*", "");
     }
 
     private TooManyRequestsException blocked(Instant now, Instant until) {

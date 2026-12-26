@@ -283,9 +283,11 @@ class AdminUniversityVerificationPersistenceTest {
         mvc.perform(post(SEND).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"universityEmail\":\"test@uos.ac.kr\"}"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(as(other, post(SEND)).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"universityEmail\":\"test@example.com\"}"))
-                .andExpect(status().isBadRequest());
+        for (String email : new String[]{"minsu@gmail.com", "minsu@uos.ac.kr.evil.com", "a@gmail.com,b@uos.ac.kr"}) {
+            mvc.perform(as(other, post(SEND)).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"universityEmail\":\"" + email + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
         verifyNoInteractions(mail);
     }
 

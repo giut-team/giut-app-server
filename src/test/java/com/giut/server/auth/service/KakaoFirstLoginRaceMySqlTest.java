@@ -1,11 +1,17 @@
 package com.giut.server.auth.service;
 
+import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserWithdrawalService;
+import com.giut.server.user.support.PersonalDataFixture;
 import com.google.gson.JsonParser;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -16,10 +22,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
@@ -71,14 +80,20 @@ class KakaoFirstLoginRaceMySqlTest {
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
     @Autowired private RaceGate gate;
+    @Autowired private UserWithdrawalService withdrawals;
+    @Autowired private EntityManager em;
+    @Autowired private TransactionTemplate transactions;
+    @Autowired private JdbcTemplate jdbc;
     @MockitoBean private ExchangeFunction exchange;
 
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private MockMvc mvc;
+    private PersonalDataFixture personalData;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        personalData = new PersonalDataFixture(em, transactions, jdbc);
         gate.arm();
     }
 
@@ -86,6 +101,7 @@ class KakaoFirstLoginRaceMySqlTest {
     void cleanUp() {
         gate.disarm();
         executor.shutdownNow();
+        personalData.deleteAll();
         users.deleteAll();
     }
 
@@ -112,6 +128,38 @@ class KakaoFirstLoginRaceMySqlTest {
         assertThat(memberId(responses.get(0))).isNotEqualTo(memberId(responses.get(1)));
         assertThat(users.count()).isEqualTo(2);
         assertThat(gate.providerLookups()).as("재시도 없이 한 번씩 조회").isEqualTo(2);
+    }
+
+    /**
+     * 두 로그인이 모두 예전 회원의 같은 행들을 지우려 한다. 잠그는 순서가 어긋나면 교착으로 한쪽이 500이 된다.
+     * 행이 몇 개뿐이면 MySQL이 다른 실행 계획을 골라 교착이 드러나지 않으므로 다른 회원의 포트폴리오도 넣는다.
+     */
+    @ParameterizedTest(name = "정보를 지우지 않던 때 탈퇴 {0}")
+    @ValueSource(booleans = {false, true})
+    void withdrawnKakaoAccountLoggingInTwiceAtOnceJoinsAsOneNewMember(boolean withdrawnBeforeErasure) throws Exception {
+        // 앞 테스트가 지운 행과 unique 값이 같으면 다른 테스트에서도 deadlock이 나므로 경우마다 다른 ID를 쓴다.
+        String kakaoId = withdrawnBeforeErasure ? "2001" : "2002";
+        User old = users.saveAndFlush(
+                User.createOAuthUser("student@example.com", "학생", User.OAuthProvider.KAKAO, kakaoId));
+        personalData.save(old.getId(), old.getId());
+        personalData.saveOtherMembersPortfolios();
+        long membersBefore = users.count();
+        if (withdrawnBeforeErasure) {
+            old = users.findById(old.getId()).orElseThrow();
+            ReflectionTestUtils.setField(old, "status", User.Status.DELETED);
+            users.saveAndFlush(old);
+        } else {
+            withdrawals.withdraw(old.getId());
+        }
+        stubKakaoAccount("token-a", kakaoId, "student@example.com");
+
+        List<MockHttpServletResponse> responses = loginConcurrently("token-a", "token-a");
+
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(200, 200);
+        assertThat(memberId(responses.get(0))).isEqualTo(memberId(responses.get(1))).isNotEqualTo(old.getId());
+        assertThat(users.count()).isEqualTo(membersBefore + 1);
+        assertThat(users.findById(old.getId()).orElseThrow().getKakaoId()).isNull();
+        assertThat(personalData.ownedRows(old.getId())).allSatisfy((table, rows) -> assertThat(rows).as(table).isEmpty());
     }
 
     private List<MockHttpServletResponse> loginConcurrently(String firstToken, String secondToken) throws Exception {
