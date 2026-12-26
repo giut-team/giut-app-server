@@ -1,5 +1,6 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
@@ -80,6 +81,7 @@ class MobileKakaoAuthTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private LoginSessionRepository loginSessions;
     @Autowired private JwtProvider jwt;
     @MockitoBean private ExchangeFunction exchange;
 
@@ -121,6 +123,7 @@ class MobileKakaoAuthTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andReturn();
         assertThat(users.count()).isEqualTo(1);
+        assertThat(loginSessions.count()).as("웹과 앱 로그인 기록").isEqualTo(2);
 
         String mobileAccessToken = responseField(mobile, "accessToken");
         String refreshToken = responseField(mobile, "refreshToken");

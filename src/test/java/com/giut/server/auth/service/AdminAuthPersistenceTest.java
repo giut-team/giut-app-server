@@ -1,6 +1,7 @@
 package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.request.SignUpRequest;
+import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.user.entity.User;
@@ -66,6 +67,7 @@ class AdminAuthPersistenceTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private LoginSessionRepository loginSessions;
     @Autowired private JwtProvider jwt;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthService service;
@@ -179,6 +181,7 @@ class AdminAuthPersistenceTest {
         assertThat(jwt.getUserIdAsLong(accessToken)).isEqualTo(admin.getId());
         assertThat(jwt.validateToken(refreshToken)).isTrue();
         assertThat(jwt.getTokenType(refreshToken)).isEqualTo("refresh");
+        assertThat(loginSessions.count()).as("관리자 로그인 기록").isZero();
     }
 
     @ParameterizedTest

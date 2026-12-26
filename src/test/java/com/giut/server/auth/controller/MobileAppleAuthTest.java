@@ -2,6 +2,7 @@ package com.giut.server.auth.controller;
 
 import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
+import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
@@ -114,6 +115,7 @@ class MobileAppleAuthTest {
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
     @Autowired private AppleRefreshTokenRepository refreshTokens;
+    @Autowired private LoginSessionRepository loginSessions;
     @Autowired private AppleWebLoginTest.FreshAppleJwkSource appleJwkSource;
     @MockitoBean private ExchangeFunction exchange;
     @MockitoBean private AppleClientSecretProvider clientSecretProvider;
@@ -184,6 +186,7 @@ class MobileAppleAuthTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(webUserId));
         assertThat(users.count()).isEqualTo(1);
+        assertThat(loginSessions.count()).as("웹과 앱 로그인 기록").isEqualTo(2);
     }
 
     @Test

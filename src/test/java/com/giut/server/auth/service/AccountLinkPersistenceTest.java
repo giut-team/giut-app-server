@@ -164,6 +164,10 @@ class AccountLinkPersistenceTest {
             assertThat(notification.getNotificationType()).isEqualTo(Notification.Type.SYSTEM);
         });
 
+        assertThat(jdbc.queryForList("select user_id from login_sessions", Long.class))
+                .as("기존 계정의 로그인과 연결만 남고, 삭제한 계정의 로그인 기록은 함께 지워진다")
+                .containsExactly(existing.getId(), existing.getId());
+
         assertThat(login(first, "first").getId()).isEqualTo(existing.getId());
         assertThat(login(second, "second").getId()).isEqualTo(existing.getId());
         assertThat(users.count()).isEqualTo(1);
