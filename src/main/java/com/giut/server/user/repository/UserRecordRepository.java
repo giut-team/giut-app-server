@@ -8,8 +8,8 @@ import org.springframework.data.repository.query.Param;
 /**
  * 회원이 남긴 기록이 있는지 확인한다. 계정을 연결할 때 기록이 있는 계정을 삭제하지 않게 막는다.
  *
- * <p>회원을 참조하는 엔티티를 추가하면 아래 조회에도 추가한다. 관리자만 남기는 검토 기록과,
- * 연결할 때 함께 옮기는 {@code AppleRefreshToken}은 넣지 않는다.
+ * <p>회원을 참조하는 엔티티를 추가하면 아래 조회에도 추가한다. 관리자만 남기는 검토 기록,
+ * 연결할 때 함께 옮기는 {@code AppleRefreshToken}, 계정과 함께 지우는 {@code LoginSession}은 넣지 않는다.
  */
 public interface UserRecordRepository extends Repository<User, Long> {
 

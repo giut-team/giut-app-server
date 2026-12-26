@@ -206,6 +206,24 @@ class SchemaMigrationMySqlTest {
         });
     }
 
+    @Test
+    void v46DeletesLoginSessionsTogetherWithTheirUser() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(255) NOT NULL)");
+            execute(connection, "INSERT INTO users VALUES (1, 'first@example.invalid'), (2, 'second@example.invalid')");
+
+            applyMigration(connection, "V46__create_login_sessions.sql");
+
+            execute(connection, """
+                    INSERT INTO login_sessions (user_id, refresh_sequence, rotated_at, expires_at, created_at)
+                    VALUES (1, 1, NOW(6), NOW(6), NOW(6)), (1, 1, NOW(6), NOW(6), NOW(6)), (2, 1, NOW(6), NOW(6), NOW(6))
+                    """);
+            execute(connection, "DELETE FROM users WHERE id = 1");
+            assertThat(read(connection, "SELECT GROUP_CONCAT(id) FROM users")).isEqualTo("2");
+            assertThat(read(connection, "SELECT GROUP_CONCAT(user_id) FROM login_sessions")).isEqualTo("2");
+        });
+    }
+
     /** 인덱스마다 "이름:컬럼:NON_UNIQUE". */
     private String readIndexes(Connection connection) throws SQLException {
         return read(connection, """

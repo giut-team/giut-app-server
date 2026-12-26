@@ -2,6 +2,7 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.entity.AppleRefreshToken;
+import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
@@ -445,13 +446,14 @@ class AccountLinkPersistenceTest {
     /** 회원을 참조하는 엔티티를 추가하고 조회에 넣지 않으면, 기록이 있는 계정을 빈 계정으로 보고 삭제한다. */
     @Test
     void recordQueryCoversEveryEntityThatReferencesAMember() throws Exception {
-        Set<String> movedOrAdminOnly = Set.of(AppleRefreshToken.class.getSimpleName(),
+        Set<String> movedDeletedOrAdminOnly = Set.of(AppleRefreshToken.class.getSimpleName(),
+                LoginSession.class.getSimpleName(),
                 CompetitionVerificationLog.class.getSimpleName(), DuplicateReview.class.getSimpleName(),
                 DuplicateAuditCandidate.class.getSimpleName());
         Set<String> referencingMember = entityManagerFactory.getMetamodel().getEntities().stream()
                 .filter(AccountLinkPersistenceTest::referencesMember)
                 .map(EntityType::getName)
-                .filter(name -> !movedOrAdminOnly.contains(name))
+                .filter(name -> !movedDeletedOrAdminOnly.contains(name))
                 .collect(Collectors.toSet());
         String query = UserRecordRepository.class.getMethod("existsByUserId", Long.class)
                 .getAnnotation(Query.class).value();
