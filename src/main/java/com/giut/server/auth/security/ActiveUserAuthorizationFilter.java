@@ -42,8 +42,7 @@ public class ActiveUserAuthorizationFilter extends OncePerRequestFilter {
         }
         Long userId = parseUserId(authentication.getName());
         RequestUserStatus user = userId == null ? null : userRepository.findRequestUserStatus(userId).orElse(null);
-        String bearerToken = resolveBearerToken(request);
-        String token = bearerToken != null ? bearerToken : resolveCookieToken(request);
+        String token = AccessTokenResolver.resolve(request);
         // 로그아웃 시 User.tokenVersion이 올라가므로, 그 이전에 발급된 토큰은 값이 달라 거부된다.
         boolean tokenVersionMatches = user != null && token != null
                 && user.tokenVersion() == jwtProvider.getTokenVersion(token);
@@ -64,27 +63,6 @@ public class ActiveUserAuthorizationFilter extends OncePerRequestFilter {
         } finally {
             request.removeAttribute(RequestUserStatus.ATTRIBUTE);
         }
-    }
-
-    private String resolveBearerToken(HttpServletRequest request) {
-        String bearerToken = request.getHeader("Authorization");
-        if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
-            return bearerToken.substring(7);
-        }
-        return null;
-    }
-
-    private String resolveCookieToken(HttpServletRequest request) {
-        jakarta.servlet.http.Cookie[] cookies = request.getCookies();
-        if (cookies == null) {
-            return null;
-        }
-        for (jakarta.servlet.http.Cookie cookie : cookies) {
-            if ("giut_access_token".equals(cookie.getName())) {
-                return cookie.getValue();
-            }
-        }
-        return null;
     }
 
     private Long parseUserId(String name) {
