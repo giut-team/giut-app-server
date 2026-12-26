@@ -83,6 +83,7 @@ class AppleTokenRevocationWorkerTest {
     @Autowired private AppleRefreshTokenRepository tokens;
     @Autowired private AppleTokenEncryptor encryptor;
     @Autowired private AppleTokenClient appleClient;
+    @Autowired private AppleAccountService appleAccounts;
     @Autowired private AppleTokenRevocationWorker worker;
     @Autowired private JwtProvider jwt;
     @Autowired private DataSource dataSource;
@@ -205,6 +206,34 @@ class AppleTokenRevocationWorkerTest {
         worker.revokeWithdrawnMembers();
         assertThat(revocations).extracting(Revocation::token).containsExactly("old-token", "new-token");
         assertThat(tokens.count()).isZero();
+    }
+
+    @Test
+    void tokenOfMemberWhoRejoinsWhileEarlierMemberIsRevokedIsKept() {
+        User first = member("first", User.Status.DELETED);
+        User second = member("second", User.Status.DELETED);
+        List.of(first, second).forEach(User::erasePersonalInfo);
+        users.saveAllAndFlush(List.of(first, second));
+        save(first, WEB, "first-token");
+        Long kept = save(second, WEB, "second-token");
+        apple = revocation -> {
+            if (revocation.token().equals("first-token")) {
+                // Apple이 새 토큰을 주지 않은 로그인이라 예전 토큰이 그대로 새 회원에게 옮겨진다.
+                appleAccounts.login("apple-second", "rejoined@example.com", "재가입", WEB, null);
+            }
+            return HttpStatus.OK;
+        };
+
+        worker.revokeWithdrawnMembers();
+
+        assertThat(revocations).containsExactly(new Revocation("first-token", WEB));
+        assertThat(remainingIds()).containsExactly(kept);
+        assertThat(users.findById(first.getId()).orElseThrow().getAppleId()).isNull();
+        User rejoined = users.findByAppleId("apple-second").orElseThrow();
+        assertThat(rejoined.getId()).isNotEqualTo(second.getId());
+        assertThat(rejoined.getStatus()).isEqualTo(User.Status.ACTIVE);
+        assertThat(tokens.findByUser_IdAndClientId(rejoined.getId(), WEB)).get()
+                .satisfies(token -> assertThat(token.getId()).isEqualTo(kept));
     }
 
     @Test

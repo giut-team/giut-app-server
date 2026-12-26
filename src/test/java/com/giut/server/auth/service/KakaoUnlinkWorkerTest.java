@@ -87,6 +87,7 @@ class KakaoUnlinkWorkerTest {
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
     @Autowired private KakaoService kakaoService;
+    @Autowired private KakaoAccountService kakaoAccounts;
     @Autowired private KakaoUnlinkWorker worker;
     @Autowired private JwtProvider jwt;
     @Autowired private DataSource dataSource;
@@ -180,6 +181,33 @@ class KakaoUnlinkWorkerTest {
         assertThat(users.findById(failing).orElseThrow().getKakaoId()).isNull();
         assertThat(output.getAll()).contains("will be retried. userId=" + failing)
                 .doesNotContain(ADMIN_KEY, FAILING_ID, NOT_LINKED_ID, LAST_ID);
+    }
+
+    @Test
+    void memberWhoRejoinsWhileEarlierMemberIsUnlinkedKeepsKakaoLink() {
+        User first = member(User.OAuthProvider.KAKAO, MEMBER_ID, User.Status.DELETED);
+        User second = member(User.OAuthProvider.KAKAO, LAST_ID, User.Status.DELETED);
+        List.of(first, second).forEach(User::erasePersonalInfo);
+        users.saveAllAndFlush(List.of(first, second));
+        kakao = providerId -> {
+            if (providerId.equals(MEMBER_ID)) {
+                kakaoAccounts.login(new KakaoUserInfo(LAST_ID, "rejoined@example.com", "재가입"));
+            }
+            return respond(200, "{\"id\":" + providerId + "}");
+        };
+
+        worker.unlinkWithdrawnMembers();
+
+        assertThat(requested).containsExactly(MEMBER_ID);
+        assertThat(users.findByKakaoId(LAST_ID)).get().satisfies(rejoined -> {
+            assertThat(rejoined.getId()).isNotEqualTo(second.getId());
+            assertThat(rejoined.getStatus()).isEqualTo(User.Status.ACTIVE);
+            assertThat(rejoined.getKakaoUnlinkedAt()).isNull();
+        });
+        assertThat(users.findById(first.getId())).get().satisfies(unlinked -> {
+            assertThat(unlinked.getKakaoUnlinkedAt()).isNotNull();
+            assertThat(unlinked.getKakaoId()).isNull();
+        });
     }
 
     @Test

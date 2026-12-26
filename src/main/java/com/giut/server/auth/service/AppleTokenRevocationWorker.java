@@ -66,6 +66,10 @@ class AppleTokenRevocationWorker {
                 return;
             }
             try {
+                // 목록을 읽은 뒤 같은 Apple 계정으로 다시 가입했으면 토큰이 새 회원에게 옮겨졌으므로 폐기하지 않는다.
+                if (!appleRefreshTokenRepository.existsByIdAndUser_Status(token.getId(), User.Status.DELETED)) {
+                    continue;
+                }
                 appleTokenClient.revokeRefreshToken(
                         appleTokenEncryptor.decrypt(token.getEncryptedToken()), token.getClientId());
                 appleRefreshTokenRepository.deleteRevoked(token.getId(), token.getEncryptedToken());

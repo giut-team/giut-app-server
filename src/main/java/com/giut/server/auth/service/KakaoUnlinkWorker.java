@@ -66,6 +66,11 @@ class KakaoUnlinkWorker {
                 return;
             }
             try {
+                // 목록을 읽은 뒤 같은 카카오 계정으로 다시 가입했으면 새 회원의 연결이 끊기므로 요청하지 않는다.
+                if (!userRepository.existsByIdAndStatusAndKakaoId(
+                        member.getId(), User.Status.DELETED, member.getKakaoId())) {
+                    continue;
+                }
                 kakaoService.unlink(member.getKakaoId());
                 userRepository.markKakaoUnlinked(member.getId(), LocalDateTime.now());
                 log.info("Kakao member unlinked. userId={}", member.getId());

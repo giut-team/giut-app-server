@@ -16,6 +16,8 @@ public interface AppleRefreshTokenRepository extends JpaRepository<AppleRefreshT
 
     boolean existsByUser_Id(Long userId);
 
+    boolean existsByIdAndUser_Status(Long id, User.Status status);
+
     List<AppleRefreshToken> findByUser_StatusOrderById(User.Status status);
 
     @Modifying

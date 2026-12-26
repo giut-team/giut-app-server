@@ -47,6 +47,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByIdInAndStatus(Collection<Long> ids, User.Status status);
 
+    boolean existsByIdAndStatusAndKakaoId(Long id, User.Status status, String kakaoId);
+
     List<KakaoUnlinkTarget> findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(User.Status status);
 
     /**
