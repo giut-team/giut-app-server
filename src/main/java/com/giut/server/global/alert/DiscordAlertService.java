@@ -62,15 +62,20 @@ public class DiscordAlertService {
 
         int suppressedCount = suppressedAlertCount.getAndSet(0);
         String route = bestMatchingRoute(request);
-        String content = "🚨 **기웃 서버 오류 알림**"
-                + "\n환경: " + environment
-                + "\n시각(UTC): " + Instant.now()
+        sendAlert("서버 오류 알림", "🚨 **기웃 서버 오류 알림**", "시각(UTC): " + Instant.now()
                 + "\nHTTP: " + request.getMethod() + " " + route
                 + "\n오류 종류: " + exception.getClass().getSimpleName()
-                + (suppressedCount > 0 ? "\n최근 5분 동안의 추가 서버 오류 " + suppressedCount + "건은 묶어서 생략했습니다." : "");
+                + (suppressedCount > 0 ? "\n최근 5분 동안의 추가 서버 오류 " + suppressedCount + "건은 묶어서 생략했습니다." : ""));
+    }
+
+    /** 부르는 쪽이 정한 문구를 서버 오류 알림과 같은 채널로 보낸다. 전송 간격은 제한하지 않는다. */
+    public void sendAlert(String alertName, String title, String body) {
+        if (webhookUrl == null || webhookUrl.isBlank()) {
+            return;
+        }
 
         Map<String, Object> payload = Map.of(
-                "content", content,
+                "content", title + "\n환경: " + environment + "\n" + body,
                 "allowed_mentions", Map.of("parse", List.of()));
 
         try {
@@ -81,12 +86,12 @@ public class DiscordAlertService {
                     .retrieve()
                     .toBodilessEntity()
                     .timeout(REQUEST_TIMEOUT)
-                    .doOnError(error -> logger.warn("Discord 서버 오류 알림 전송 실패 ({})",
+                    .doOnError(error -> logger.warn("Discord {} 전송 실패 ({})", alertName,
                             error.getClass().getSimpleName()))
                     .onErrorResume(error -> Mono.empty())
                     .subscribe();
         } catch (RuntimeException error) {
-            logger.warn("Discord 서버 오류 알림 요청을 시작하지 못했습니다 ({})",
+            logger.warn("Discord {} 요청을 시작하지 못했습니다 ({})", alertName,
                     error.getClass().getSimpleName());
         }
     }
