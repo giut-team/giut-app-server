@@ -40,7 +40,7 @@ public class PortfolioItemController {
 
     private static final String PORTFOLIO_WRITE_REQUEST_EXAMPLE = """
             {
-              "imageUrls": ["https://cdn.giut.com/portfolio/data-contest.png", "https://cdn.giut.com/portfolio/data-contest-2.png"],
+              "imageUrls": ["https://cdn.giut.com/portfolio/0d6f7a52-3c1b-4e0f-9a68-5b2d1c7e4f90.jpg", "https://cdn.giut.com/portfolio/b3e1c9d4-8f27-4a65-8c0e-61f5a2d7b834.jpg"],
               "links": ["https://github.com/giut-team/data-contest"],
               "title": "서울시 데이터 공모전 발표",
               "caption": "데이터 정책부터 발표까지 맡았어요.",
@@ -97,9 +97,10 @@ public class PortfolioItemController {
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "등록 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PortfolioItemDto.class), examples = @ExampleObject(value = "{\"id\":1,\"imageUrl\":\"https://cdn.giut.com/portfolio/esg-campaign.png\",\"imageUrls\":[\"https://cdn.giut.com/portfolio/esg-campaign.png\"],\"links\":[\"https://github.com/giut-team/data-contest\"],\"title\":\"ESG 캠페인 팀 회의\",\"caption\":\"일정 정리와 데이터 집계를 담당했어요.\",\"projectStartDate\":\"2025-09-01\",\"projectEndDate\":\"2025-12-31\",\"teamSize\":5,\"roles\":[{\"code\":\"BACKEND_DEVELOPER\",\"name\":\"백엔드 개발자\"},{\"code\":\"DATA_ANALYST\",\"name\":\"데이터 분석\"}],\"markdownContent\":\"## 프로젝트 소개\\n\\n분리배출 캠페인의 일정과 산출물을 정리했습니다.\",\"skillTags\":[{\"id\":1,\"type\":\"SKILL\",\"name\":\"Python\"}],\"showcaseOrder\":1,\"representative\":false}"))),
-            @ApiResponse(responseCode = "400", description = "요청값 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "400", description = "요청값 오류, 업로드하지 않은 사진 URL", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
-            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "503", description = "새 사진 URL을 보냈지만 이미지 업로드가 설정되지 않음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
     })
     public ResponseEntity<PortfolioItemDto> createPortfolioItem(
             Authentication authentication,
@@ -123,10 +124,11 @@ public class PortfolioItemController {
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "수정 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PortfolioItemDto.class), examples = @ExampleObject(value = SwaggerExamples.PORTFOLIO_ITEM))),
-            @ApiResponse(responseCode = "400", description = "요청값 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "400", description = "요청값 오류, 업로드하지 않은 사진 URL", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
             @ApiResponse(responseCode = "404", description = "항목을 찾을 수 없음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
-            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "503", description = "새 사진 URL을 보냈지만 이미지 업로드가 설정되지 않음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
     })
     public ResponseEntity<PortfolioItemDto> updatePortfolioItem(
             Authentication authentication,

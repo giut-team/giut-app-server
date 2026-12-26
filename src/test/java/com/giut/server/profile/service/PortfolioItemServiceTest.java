@@ -6,6 +6,8 @@ import com.giut.server.profile.dto.request.UpsertPortfolioItemRequest;
 import com.giut.server.profile.dto.request.PortfolioShowcaseRequest;
 import com.giut.server.profile.entity.PortfolioItem;
 import com.giut.server.profile.entity.ProfileRole;
+import com.giut.server.upload.config.UploadProperties;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.user.entity.User;
 import com.giut.server.profile.repository.PortfolioItemRepository;
 import com.giut.server.profile.repository.PortfolioItemRoleRepository;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
@@ -34,12 +37,19 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class PortfolioItemServiceTest {
 
+    private static final String NEW_IMAGE =
+            "https://cdn.example.com/portfolio/0d6f7a52-3c1b-4e0f-9a68-5b2d1c7e4f90.jpg";
+    private static final String SECOND_NEW_IMAGE =
+            "https://cdn.example.com/portfolio/b3e1c9d4-8f27-4a65-8c0e-61f5a2d7b834.jpg";
+
     @Mock private PortfolioItemRepository portfolioItemRepository;
     @Mock private PortfolioItemSkillTagRepository portfolioItemSkillTagRepository;
     @Mock private PortfolioItemRoleRepository portfolioItemRoleRepository;
     @Mock private ProfileTagRepository profileTagRepository;
     @Mock private ProfileRoleRepository profileRoleRepository;
     @Mock private UserRepository userRepository;
+    @Spy private ImageUrlValidator imageUrlValidator =
+            new ImageUrlValidator(new UploadProperties("giut-images", "cdn.example.com"));
     @InjectMocks private PortfolioItemService portfolioItemService;
 
     @Test
@@ -68,7 +78,7 @@ class PortfolioItemServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
-                List.of("https://example.com/new.png", "https://example.com/new-2.png"),
+                List.of(NEW_IMAGE, SECOND_NEW_IMAGE),
                 List.of("https://github.com/giut"), "새 프로젝트", "설명",
                 null, null, 5, List.of("BACKEND_DEVELOPER", "DATA_ANALYST"), "## 새 소개", List.of()
         );
@@ -76,8 +86,8 @@ class PortfolioItemServiceTest {
         var response = portfolioItemService.createPortfolioItem(12L, request);
 
         assertThat(response.showcaseOrder()).isEqualTo(1);
-        assertThat(response.imageUrl()).isEqualTo("https://example.com/new.png");
-        assertThat(response.imageUrls()).containsExactly("https://example.com/new.png", "https://example.com/new-2.png");
+        assertThat(response.imageUrl()).isEqualTo(NEW_IMAGE);
+        assertThat(response.imageUrls()).containsExactly(NEW_IMAGE, SECOND_NEW_IMAGE);
         assertThat(response.links()).containsExactly("https://github.com/giut");
         assertThat(response.roles()).extracting(ProfileCodeNameResponse::code)
                 .containsExactly("BACKEND_DEVELOPER", "DATA_ANALYST");
@@ -125,6 +135,40 @@ class PortfolioItemServiceTest {
         assertThat(response.roles()).extracting(ProfileCodeNameResponse::code)
                 .containsExactly("BACKEND_DEVELOPER");
         verify(portfolioItemRoleRepository).deleteByPortfolioItem_Id(5L);
+    }
+
+    @Test
+    void createRejectsExternalImageUrl() {
+        stubOwnerLock();
+        UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
+                List.of(NEW_IMAGE, "https://example.com/image.png"), List.of(), "프로젝트", "설명",
+                null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+
+        assertThatThrownBy(() -> portfolioItemService.createPortfolioItem(12L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        verifyNoInteractions(portfolioItemRepository);
+    }
+
+    /** 다른 항목에 저장된 외부 주소도 이 항목에는 없으므로 새 주소다. */
+    @Test
+    void updateRejectsExternalImageUrlNotSavedInThatItem() {
+        stubOwnerLock();
+        PortfolioItem item = PortfolioItem.create(
+                null, List.of("https://example.com/image.png"), List.of(), "프로젝트", "설명",
+                null, null, 3, "## 소개"
+        );
+        when(portfolioItemRepository.findByIdAndUser_Id(5L, 12L)).thenReturn(Optional.of(item));
+        UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
+                List.of("https://example.com/image.png", "https://example.com/other-item.png"), List.of(),
+                "프로젝트", "설명", null, null, 3, List.of("BACKEND_DEVELOPER"), "## 소개", List.of()
+        );
+
+        assertThatThrownBy(() -> portfolioItemService.updatePortfolioItem(12L, 5L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        assertThat(item.getImageUrls()).containsExactly("https://example.com/image.png");
     }
 
     @Test
