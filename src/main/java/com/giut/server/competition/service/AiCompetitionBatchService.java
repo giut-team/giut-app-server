@@ -49,6 +49,20 @@ public class AiCompetitionBatchService {
     private final Validator validator;
     private final AiIngestionAlertService alertService;
 
+    /** 단건 등록. 실패하면 알린 뒤 같은 예외를 다시 던져 응답 코드를 그대로 둔다. */
+    public AdminCompetitionResponse ingestOne(AiCompetitionRequest request) {
+        AdminCompetitionResponse created;
+        try {
+            created = competitionService.createByAi(request);
+        } catch (ConflictException | IllegalArgumentException e) {
+            FailureType type = e instanceof ConflictException ? FailureType.DUPLICATE : FailureType.REJECTED;
+            alertService.notifyResult(1, List.of(), List.of(new FailedItem(type, request.title())));
+            throw e;
+        }
+        alertService.notifyResult(1, List.of(created), List.of());
+        return created;
+    }
+
     public List<AdminCompetitionResponse> ingest(List<JsonNode> items) {
         String batchId = UUID.randomUUID().toString();
         Instant receivedAt = Instant.now();

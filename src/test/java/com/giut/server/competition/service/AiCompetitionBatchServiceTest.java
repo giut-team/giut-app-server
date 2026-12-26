@@ -21,6 +21,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class AiCompetitionBatchServiceTest {
@@ -156,6 +157,17 @@ class AiCompetitionBatchServiceTest {
 
                 **실패**
                 - rejected (등록 조건에 맞지 않음)""");
+    }
+
+    @Test
+    void singleDuplicateIsAlertedAndStillThrowsConflict() {
+        when(competitionService.createByAi(any())).thenThrow(new ConflictException("이미 등록된 URL"));
+
+        assertThatThrownBy(() -> service.ingestOne(
+                objectMapper.treeToValue(item("duplicate"), com.giut.server.competition.dto.request.AiCompetitionRequest.class)))
+                .isInstanceOf(ConflictException.class);
+
+        verify(discordAlertService).sendAlert(any(), any(), eq("총 1건 · 신규 0 · 중복 1 · 실패 0"));
     }
 
     private JsonNode item(String name) {
