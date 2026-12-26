@@ -82,13 +82,18 @@ public class JwtProvider {
                 .signWith(key);
     }
 
+    /** 로그인 기록이 없는 토큰(관리자, 로그인을 기록하기 전에 발급한 토큰)은 거절한다. */
     public RefreshTokenClaims readRefreshToken(String token) {
         try {
             Claims claims = parseClaims(token);
-            if (!"refresh".equals(claims.get("type", String.class)) || claims.getExpiration() == null) {
+            Long sessionId = claims.get("sessionId", Long.class);
+            Long sequence = claims.get("sequence", Long.class);
+            if (!"refresh".equals(claims.get("type", String.class)) || claims.getExpiration() == null
+                    || sessionId == null || sequence == null) {
                 throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
             }
-            return new RefreshTokenClaims(Long.parseLong(claims.getSubject()), getTokenVersion(claims));
+            return new RefreshTokenClaims(
+                    Long.parseLong(claims.getSubject()), getTokenVersion(claims), sessionId, sequence);
         } catch (JwtException | IllegalArgumentException e) {
             throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
         }
@@ -187,6 +192,6 @@ public class JwtProvider {
                 .getPayload();
     }
 
-    public record RefreshTokenClaims(long userId, long tokenVersion) {
+    public record RefreshTokenClaims(long userId, long tokenVersion, long sessionId, long sequence) {
     }
 }

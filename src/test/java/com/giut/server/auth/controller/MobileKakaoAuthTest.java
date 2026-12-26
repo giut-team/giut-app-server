@@ -1,5 +1,6 @@
 package com.giut.server.auth.controller;
 
+import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
@@ -134,16 +135,18 @@ class MobileKakaoAuthTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.refreshToken").isString())
                 .andReturn();
         String accessToken = responseField(refreshed, "accessToken");
         assertThat(jwt.getUserIdAsLong(accessToken)).isEqualTo(jwt.getUserIdAsLong(webAccessToken));
+        String newRefreshToken = responseField(refreshed, "refreshToken");
+        mvc.perform(refreshRequest(newRefreshToken)).andExpect(status().isOk());
         mvc.perform(get("/api/members/university-email/status")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk());
         mvc.perform(post("/api/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isNoContent());
-        mvc.perform(refreshRequest(refreshToken)).andExpect(status().isUnauthorized());
+        mvc.perform(refreshRequest(newRefreshToken)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -214,7 +217,10 @@ class MobileKakaoAuthTest {
         mvc.perform(refreshRequest(jwt.generateAccessToken(student))).andExpect(status().isUnauthorized());
         mvc.perform(refreshRequest("invalid-jwt")).andExpect(status().isUnauthorized());
 
-        String refreshToken = jwt.generateRefreshToken(student);
+        // 로그인을 기록하기 전에 발급한 토큰
+        mvc.perform(refreshRequest(jwt.generateRefreshToken(student))).andExpect(status().isUnauthorized());
+
+        String refreshToken = loginRefreshToken(student);
         student.withdraw();
         users.saveAndFlush(student);
         mvc.perform(refreshRequest(refreshToken)).andExpect(status().isUnauthorized());
@@ -224,7 +230,7 @@ class MobileKakaoAuthTest {
     void refreshesAppleMemberAccessToken() throws Exception {
         User apple = users.saveAndFlush(User.createOAuthUser(
                 "apple@example.com", "애플", User.OAuthProvider.APPLE, "apple-sub-42"));
-        mvc.perform(refreshRequest(jwt.generateRefreshToken(apple)))
+        mvc.perform(refreshRequest(loginRefreshToken(apple)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"));
     }
@@ -233,6 +239,12 @@ class MobileKakaoAuthTest {
     void rejectsAdministratorRefreshToken() throws Exception {
         User admin = users.saveAndFlush(User.createAdmin("admin@example.com", "hash", "관리자"));
         mvc.perform(refreshRequest(jwt.generateRefreshToken(admin))).andExpect(status().isUnauthorized());
+    }
+
+    /** 로그인 기록이 있는 리프레시 토큰. */
+    private String loginRefreshToken(User user) {
+        Instant now = Instant.now();
+        return jwt.generateRefreshToken(user, loginSessions.save(LoginSession.start(user, now, now.plusSeconds(3600))));
     }
 
     private MockHttpServletRequestBuilder mobileLoginRequest() {

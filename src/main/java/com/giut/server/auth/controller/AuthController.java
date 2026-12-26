@@ -1,8 +1,8 @@
 package com.giut.server.auth.controller;
 
 import com.giut.server.auth.dto.request.RefreshTokenRequest;
-import com.giut.server.auth.dto.response.AccessTokenResponse;
 import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.dto.response.RefreshTokenResponse;
 import com.giut.server.auth.service.AccountLinkService;
 import com.giut.server.auth.service.AuthService;
 import com.giut.server.auth.service.OAuthCookieService;
@@ -33,11 +33,13 @@ public class AuthController {
     private final OAuthCookieService oAuthCookieService;
 
     @PostMapping(path = "/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "모바일 액세스 토큰 갱신", description = "카카오·Apple로 가입한 학생 회원의 리프레시 토큰으로 기웃 액세스 토큰을 발급합니다. 리프레시 토큰은 새로 발급하지 않습니다.")
-    @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료·폐기된 리프레시 토큰")
-    public ResponseEntity<AccessTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+    @Operation(summary = "모바일 토큰 갱신", description = "카카오·Apple로 가입한 학생 회원의 리프레시 토큰으로 기웃 액세스 토큰과 리프레시 토큰을 새로 발급합니다. "
+            + "앱은 저장한 리프레시 토큰을 응답의 refreshToken으로 바꿔야 합니다. "
+            + "응답을 받지 못했으면 바로 전 리프레시 토큰을 5분 안에 다시 보낼 수 있습니다. 그 뒤에 보내면 이 기기의 로그인이 끊깁니다.")
+    @ApiResponse(responseCode = "401", description = "유효하지 않거나 만료·폐기된 리프레시 토큰, 이미 쓴 리프레시 토큰. 다시 로그인해야 함")
+    public ResponseEntity<RefreshTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(authService.refreshAccessToken(request.refreshToken()));
+                .body(authService.refresh(request.refreshToken()));
     }
 
     @PostMapping("/account-link")

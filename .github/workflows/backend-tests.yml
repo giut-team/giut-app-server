@@ -73,6 +73,7 @@ jobs:
             --tests '*.AdminSignupRaceMySqlTest' \
             --tests '*.AdminLoginEmailCollationMySqlTest' \
             --tests '*.AccountLinkRaceMySqlTest' \
+            --tests '*.RefreshTokenRotationRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
             --tests '*.NotificationMySqlTest'
@@ -91,6 +92,7 @@ jobs:
               "com.giut.server.auth.service.AdminSignupRaceMySqlTest",
               "com.giut.server.auth.service.AdminLoginEmailCollationMySqlTest",
               "com.giut.server.auth.service.AccountLinkRaceMySqlTest",
+              "com.giut.server.auth.service.RefreshTokenRotationRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
