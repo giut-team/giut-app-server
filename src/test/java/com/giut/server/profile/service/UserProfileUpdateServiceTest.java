@@ -18,6 +18,8 @@ import com.giut.server.profile.repository.ProfileTagRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
+import com.giut.server.upload.config.UploadProperties;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.profile.repository.UserProfileRoleRepository;
 import com.giut.server.profile.repository.UserProfileTagRepository;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -58,6 +62,8 @@ class UserProfileUpdateServiceTest {
     @Mock private TeamApplicationRepository teamApplicationRepository;
     @Mock private ProfileRecommendationRepository profileRecommendationRepository;
     @Mock private ProfileCollaborationRepository profileCollaborationRepository;
+    @Spy private ImageUrlValidator imageUrlValidator =
+            new ImageUrlValidator(new UploadProperties("giut-images", "cdn.example.com"));
     @InjectMocks private UserProfileService userProfileService;
 
     @Test
@@ -67,7 +73,7 @@ class UserProfileUpdateServiceTest {
         UserProfile profile = UserProfile.create(
                 user, UserProfile.DepartmentType.DESIGN,
                 UserProfile.ActivityStatus.LOOKING_FOR_TEAM, (short) 2,
-                UserProfile.Gender.MALE, null, null, true, "[\"DEVELOPMENT\"]"
+                UserProfile.Gender.MALE, "https://example.com/me.png", null, true, "[\"DEVELOPMENT\"]"
         );
         ReflectionTestUtils.setField(profile, "userId", 12L);
         ProfileRole role = mock(ProfileRole.class);
@@ -90,7 +96,7 @@ class UserProfileUpdateServiceTest {
                 List.of("BACKEND_DEVELOPER"),
                 UserProfile.ActivityStatus.LOOKING_FOR_TEAM,
                 (short) 3,
-                null,
+                "https://example.com/me.png",
                 "새 소개",
                 true,
                 List.of(),
@@ -107,5 +113,25 @@ class UserProfileUpdateServiceTest {
         assertThat(response.profile().departmentName()).isEqualTo("디자인학과");
         assertThat(profile.getGrade()).isEqualTo((short) 3);
         assertThat(profile.getBio()).isEqualTo("새 소개");
+        assertThat(profile.getProfileImageUrl()).isEqualTo("https://example.com/me.png");
+    }
+
+    @Test
+    void updateRejectsNewExternalImageUrl() {
+        UserProfile profile = UserProfile.create(
+                null, UserProfile.DepartmentType.DESIGN,
+                UserProfile.ActivityStatus.LOOKING_FOR_TEAM, (short) 2,
+                null, "https://example.com/me.png", null, true, "[\"DEVELOPMENT\"]"
+        );
+        when(userProfileRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(profile));
+        UpdateMyProfileRequest request = new UpdateMyProfileRequest(
+                List.of("DEVELOPMENT"), List.of("BACKEND_DEVELOPER"),
+                UserProfile.ActivityStatus.LOOKING_FOR_TEAM, (short) 3,
+                "https://example.com/new.png", null, true, List.of(), List.of()
+        );
+
+        assertThatIllegalArgumentException().isThrownBy(() -> userProfileService.updateMyProfile(12L, request))
+                .withMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        assertThat(profile.getProfileImageUrl()).isEqualTo("https://example.com/me.png");
     }
 }

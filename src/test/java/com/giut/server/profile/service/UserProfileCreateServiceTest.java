@@ -21,6 +21,8 @@ import com.giut.server.profile.repository.UserProfileTagRepository;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
+import com.giut.server.upload.config.UploadProperties;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserBlockService;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -62,6 +65,8 @@ class UserProfileCreateServiceTest {
     @Mock private TeamApplicationRepository teamApplicationRepository;
     @Mock private ProfileRecommendationRepository profileRecommendationRepository;
     @Mock private ProfileCollaborationRepository profileCollaborationRepository;
+    @Spy private ImageUrlValidator imageUrlValidator =
+            new ImageUrlValidator(new UploadProperties("giut-images", "cdn.example.com"));
     @InjectMocks private UserProfileService userProfileService;
 
     private User user;
