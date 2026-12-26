@@ -12,6 +12,8 @@ public record PublicProfileDetailResponse(
         boolean recommended,
         @Schema(description = "이 사용자가 현재 받은 총 추천 수. 추천 취소 시 감소합니다.", example = "5")
         long recommendationCount,
+        @Schema(description = "참여 기록이 있는 서로 다른 팀의 누적 개수. 팀장으로 생성한 팀과 탈퇴한 팀을 포함하며, 강퇴된 팀은 제외합니다.", example = "4")
+        long collaborationCount,
         ProfileResponse profile
 ) {
 }

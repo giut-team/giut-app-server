@@ -193,6 +193,7 @@ public class UserProfileService {
                 countReceivedPendingProposals(userId),
                 profileRecommendationRepository.existsByRecommender_IdAndRecommendedUser_Id(currentUserId, userId),
                 profileRecommendationRepository.countByRecommendedUser_Id(userId),
+                profileCollaborationRepository.countParticipatedTeams(userId),
                 toProfileResponse(profile, false)
         );
     }

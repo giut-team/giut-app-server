@@ -19,7 +19,7 @@ class PublicProfileControllerTest {
         var controller = new PublicProfileController(service);
         var authentication = mock(Authentication.class);
         when(authentication.getName()).thenReturn("12");
-        var expected = new PublicProfileDetailResponse("상대", true, 2, true, 5, null);
+        var expected = new PublicProfileDetailResponse("상대", true, 2, true, 5, 4, null);
         when(service.getPublicProfile(12L, 13L)).thenReturn(expected);
 
         var response = controller.getPublicProfile(13L, authentication);
