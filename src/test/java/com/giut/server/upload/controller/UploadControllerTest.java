@@ -156,7 +156,9 @@ class UploadControllerTest {
             ReflectionTestUtils.setField(user, "id", memberId);
             UserRepository users = context.getBean(UserRepository.class);
             when(users.findById(memberId)).thenReturn(Optional.of(user));
-            when(users.existsByIdAndUniversityVerifiedAtIsNotNull(memberId)).thenReturn("verified".equals(viewer));
+            when(users.findRequestUserStatus(memberId)).thenReturn(Optional.of(
+                    new com.giut.server.auth.security.RequestUserStatus(memberId, user.getStatus(), user.getTokenVersion(),
+                            "verified".equals(viewer) ? java.time.LocalDateTime.of(2020, 1, 1, 0, 0) : null)));
             request.header("Authorization", "Bearer " + context.getBean(JwtProvider.class).generateAccessToken(user));
         }
         return TestPropertyValues.of("aws.accessKeyId=test-access-key", "aws.secretAccessKey=test-secret-key")

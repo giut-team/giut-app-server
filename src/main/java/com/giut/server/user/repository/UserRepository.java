@@ -18,6 +18,9 @@ import java.util.List;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    @Query("select new com.giut.server.auth.security.RequestUserStatus(u.id, u.status, u.tokenVersion, u.universityVerifiedAt) from User u where u.id = :userId")
+    Optional<com.giut.server.auth.security.RequestUserStatus> findRequestUserStatus(@Param("userId") Long userId);
+
     boolean existsByEmailAndRole(String email, User.Role role);
 
     boolean existsByIdAndUniversityVerifiedAtIsNotNull(Long id);
