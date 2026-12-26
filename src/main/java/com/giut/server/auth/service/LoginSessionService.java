@@ -7,6 +7,7 @@ import com.giut.server.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,5 +59,11 @@ class LoginSessionService {
             return Optional.empty();
         }
         return Optional.of(jwtProvider.generateRefreshToken(user, session));
+    }
+
+    /** 만료된 기록에 묶인 토큰은 함께 만료돼 더 쓸 수 없으므로 지운다. */
+    @Scheduled(initialDelayString = "5m", fixedDelayString = "1h")
+    void deleteExpired() {
+        loginSessionRepository.deleteExpired(clock.instant());
     }
 }

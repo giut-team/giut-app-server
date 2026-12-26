@@ -4,9 +4,12 @@ import com.giut.server.auth.entity.LoginSession;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Optional;
 
 public interface LoginSessionRepository extends JpaRepository<LoginSession, Long> {
@@ -14,4 +17,9 @@ public interface LoginSessionRepository extends JpaRepository<LoginSession, Long
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from LoginSession s where s.id = :id")
     Optional<LoginSession> findByIdForUpdate(@Param("id") Long id);
+
+    @Transactional
+    @Modifying
+    @Query("delete from LoginSession s where s.expiresAt < :now")
+    void deleteExpired(@Param("now") Instant now);
 }

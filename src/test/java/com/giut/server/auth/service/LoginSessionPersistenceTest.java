@@ -1,5 +1,6 @@
 package com.giut.server.auth.service;
 
+import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.repository.UserRepository;
 import com.google.gson.JsonParser;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,6 +43,8 @@ class LoginSessionPersistenceTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private LoginSessionRepository sessions;
+    @Autowired private LoginSessionService service;
     @Autowired private KakaoAccountService kakaoAccounts;
     @Autowired private JwtProvider jwt;
     @Autowired private JdbcTemplate jdbc;
@@ -94,6 +98,18 @@ class LoginSessionPersistenceTest {
 
         refresh(latest).andExpect(status().isUnauthorized());
         refreshed(refreshed(tablet));
+    }
+
+    @Test
+    void deletesOnlyExpiredSessions() {
+        Long expired = sessionId(login());
+        Long active = sessionId(login());
+        jdbc.update("update login_sessions set expires_at = dateadd('SECOND', -1, created_at) where id = ?", expired);
+
+        service.deleteExpired();
+
+        assertThat(sessions.findAll()).singleElement()
+                .satisfies(session -> assertThat(session.getId()).isEqualTo(active));
     }
 
     /** 카카오 검증이 끝난 뒤의 실제 로그인 처리. 부를 때마다 같은 회원이 새로 로그인한다. */
