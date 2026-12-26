@@ -1,8 +1,10 @@
 package com.giut.server.auth.security;
 
+import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.user.entity.User;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -55,29 +57,43 @@ public class JwtProvider {
                 .compact();
     }
 
+    /** 로그인 기록이 없는 리프레시 토큰. 갱신할 수 없는 관리자 로그인에만 쓴다. */
     public String generateRefreshToken(User user) {
-        Date now = new Date();
-        Date expiredDate = new Date(now.getTime() + refreshAccessExpirationTime);
+        return refreshToken(user, new Date(System.currentTimeMillis() + refreshAccessExpirationTime)).compact();
+    }
 
+    /** 로그인 기록의 지금 순번에 해당하는 리프레시 토큰. 기록과 함께 만료된다. */
+    public String generateRefreshToken(User user, LoginSession session) {
+        return refreshToken(user, Date.from(session.getExpiresAt()))
+                .claim("sessionId", session.getId())
+                .claim("sequence", session.getRefreshSequence())
+                .compact();
+    }
+
+    private JwtBuilder refreshToken(User user, Date expiration) {
         return Jwts.builder()
                 .subject(String.valueOf(user.getId()))
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("type", "refresh")
                 .claim("tokenVersion", user.getTokenVersion())
-                .issuedAt(now)
-                .expiration(expiredDate)
-                .signWith(key)
-                .compact();
+                .issuedAt(new Date())
+                .expiration(expiration)
+                .signWith(key);
     }
 
+    /** 로그인 기록이 없는 토큰(관리자, 로그인을 기록하기 전에 발급한 토큰)은 거절한다. */
     public RefreshTokenClaims readRefreshToken(String token) {
         try {
             Claims claims = parseClaims(token);
-            if (!"refresh".equals(claims.get("type", String.class)) || claims.getExpiration() == null) {
+            Long sessionId = claims.get("sessionId", Long.class);
+            Long sequence = claims.get("sequence", Long.class);
+            if (!"refresh".equals(claims.get("type", String.class)) || claims.getExpiration() == null
+                    || sessionId == null || sequence == null) {
                 throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
             }
-            return new RefreshTokenClaims(Long.parseLong(claims.getSubject()), getTokenVersion(claims));
+            return new RefreshTokenClaims(
+                    Long.parseLong(claims.getSubject()), getTokenVersion(claims), sessionId, sequence);
         } catch (JwtException | IllegalArgumentException e) {
             throw new InvalidTokenException("유효하지 않은 리프레시 토큰입니다.");
         }
@@ -176,6 +192,6 @@ public class JwtProvider {
                 .getPayload();
     }
 
-    public record RefreshTokenClaims(long userId, long tokenVersion) {
+    public record RefreshTokenClaims(long userId, long tokenVersion, long sessionId, long sequence) {
     }
 }
