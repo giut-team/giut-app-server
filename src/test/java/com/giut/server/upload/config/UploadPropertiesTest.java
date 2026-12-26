@@ -1,9 +1,11 @@
 package com.giut.server.upload.config;
 
+import com.giut.server.upload.config.UploadCleanupProperties.Mode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,8 +17,9 @@ class UploadPropertiesTest {
     @Test
     void startsWithoutUploadSettings() {
         runner.run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(S3Presigner.class);
+            assertThat(context).hasNotFailed().hasSingleBean(S3Presigner.class).hasSingleBean(S3Client.class);
             assertThat(context.getBean(UploadProperties.class).configured()).isFalse();
+            assertThat(context.getBean(UploadCleanupProperties.class).mode()).isEqualTo(Mode.OFF);
         });
     }
 
