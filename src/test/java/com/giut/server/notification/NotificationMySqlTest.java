@@ -201,7 +201,8 @@ class NotificationMySqlTest {
                 PushDevice.Platform.ANDROID, null, Instant.now()));
         devices.saveAndFlush(PushDevice.register(member, "install-mysql-mixed-2", "ExponentPushToken[mysql-mixed-2]",
                 PushDevice.Platform.ANDROID, null, Instant.now()));
-        Instant now = Instant.now().plusSeconds(1);
+        // MySQL DATETIME(6) has microsecond precision; use an exact value for both insert and claim.
+        Instant now = Instant.parse("2035-01-02T03:04:05.123456Z");
         transactions.executeWithoutResult(status -> notificationService.createAll(List.of(new NotificationCommand(
                 member.getId(), Notification.Type.SYSTEM, "제목", "본문", null, null, "mysql-mixed")), now));
         var claimed = store.claim(2, now);
@@ -215,6 +216,18 @@ class NotificationMySqlTest {
         assertThat(devices.findById(failed.getDevice().getId()).orElseThrow().isActive()).isFalse();
         assertThat(sent.getStatus()).isEqualTo(com.giut.server.notification.entity.PushDelivery.Status.SENT);
         assertThat(sent.getTicketId()).isEqualTo("mysql-success");
+    }
+
+    @Test
+    void pendingDeliveryIsClaimedAtItsExactDueTimeOnMySql() {
+        Instant due = Instant.parse("2035-01-02T03:04:05.123456Z");
+        devices.saveAndFlush(PushDevice.register(member, "install-mysql-boundary", "ExponentPushToken[mysql-boundary]",
+                PushDevice.Platform.ANDROID, null, due.minusSeconds(60)));
+        transactions.executeWithoutResult(status -> notificationService.createAll(List.of(new NotificationCommand(
+                member.getId(), Notification.Type.SYSTEM, "제목", "본문", null, null, "mysql-boundary")), due));
+
+        assertThat(store.claim(1, due.minusSeconds(1))).isEmpty();
+        assertThat(store.claim(1, due)).hasSize(1);
     }
 
     @Test
