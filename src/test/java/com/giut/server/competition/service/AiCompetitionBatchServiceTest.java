@@ -3,6 +3,8 @@ package com.giut.server.competition.service;
 import com.giut.server.competition.dto.response.AdminCompetitionResponse;
 import com.giut.server.competition.entity.CompetitionIngestionFailure;
 import com.giut.server.competition.repository.CompetitionIngestionFailureRepository;
+import com.giut.server.global.alert.DiscordAlertService;
+import com.giut.server.global.exception.ConflictException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.AfterAll;
@@ -33,6 +35,7 @@ class AiCompetitionBatchServiceTest {
     private final Validator validator = VALIDATORS.getValidator();
     private CompetitionService competitionService;
     private CompetitionIngestionFailureRepository failureRepository;
+    private DiscordAlertService discordAlertService;
     private AiCompetitionBatchService service;
 
     @AfterAll
@@ -44,7 +47,9 @@ class AiCompetitionBatchServiceTest {
     void setUp() {
         competitionService = mock(CompetitionService.class);
         failureRepository = mock(CompetitionIngestionFailureRepository.class);
-        service = new AiCompetitionBatchService(competitionService, failureRepository, objectMapper, validator);
+        discordAlertService = mock(DiscordAlertService.class);
+        service = new AiCompetitionBatchService(competitionService, failureRepository, objectMapper, validator,
+                new AiIngestionAlertService(discordAlertService, true));
     }
 
     @Test
@@ -123,6 +128,34 @@ class AiCompetitionBatchServiceTest {
         assertThat(failure.getValue().getItemIndex()).isEqualTo(1);
         assertThat(failure.getValue().getErrorMessage()).isEqualTo("urls: 공모전 URL은 최대 10개까지 등록할 수 있습니다.");
         assertThat(failure.getValue().getTitle()).isEqualTo("too-many");
+    }
+
+    @Test
+    void batchResultIsSentAsOneAlertWithCountsAndTitles() {
+        AdminCompetitionResponse saved = mock(AdminCompetitionResponse.class);
+        when(saved.title()).thenReturn("저장된 공모전");
+        when(competitionService.createByAi(any()))
+                .thenReturn(saved)
+                .thenThrow(new ConflictException("이미 등록된 URL"))
+                .thenThrow(new IllegalArgumentException("부적합"))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        // 네 번째에서 DB가 끊겨 네 번째와 다섯 번째는 처리하지 못한다.
+        assertThatThrownBy(() -> service.ingest(List.of(
+                item("saved"), item("duplicate"), item("rejected"), item("fourth"), item("fifth"))))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(discordAlertService).sendAlert(any(), any(), body.capture());
+        assertThat(body.getValue()).isEqualTo("""
+                총 5건 · 신규 1 · 중복 1 · 실패 1
+                ⚠️ 서버 오류로 중단해 2건을 처리하지 못했습니다.
+
+                **새 공모전 (검토 대기)**
+                1. 저장된 공모전
+
+                **실패**
+                - rejected (등록 조건에 맞지 않음)""");
     }
 
     private JsonNode item(String name) {
