@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -130,18 +131,23 @@ class CompetitionTop5CacheTest {
         when(loader.getTop10Candidates()).thenReturn(List.of(cached));
         when(repository.findPublishedIds(any(), eq(Competition.PublicationStatus.PUBLISHED), any()))
                 .thenReturn(List.of(1L));
-        when(scraps.findScrappedCompetitionIds(eq(7L), any())).thenReturn(List.of(1L));
+        var summary = mock(com.giut.server.competition.repository.CompetitionScrapTop5Projection.class);
+        when(summary.getCompetitionId()).thenReturn(1L);
+        when(summary.getScrapCount()).thenReturn(21L);
+        when(summary.getMyScrapCount()).thenReturn(1L);
+        when(scraps.findTop5ScrapSummary(eq(7L), any())).thenReturn(List.of(summary));
 
         var result = new CompetitionTop5Cache(loader, repository, scraps).getPublishedTop5(7L).getFirst();
 
         assertThat(result.scrapped()).isTrue();
-        assertThat(result).usingRecursiveComparison().ignoringFields("scrapped").isEqualTo(cached);
+        assertThat(result.scrapCount()).isEqualTo(21);
+        assertThat(result).usingRecursiveComparison().ignoringFields("scrapped", "scrapCount").isEqualTo(cached);
     }
 
     private static PublicCompetitionResponse item(long id) {
         var item = Mockito.mock(PublicCompetitionResponse.class);
         when(item.id()).thenReturn(id);
-        when(item.withScrapped(anyBoolean())).thenReturn(item);
+        when(item.withScrapSummary(anyLong(), anyBoolean())).thenReturn(item);
         return item;
     }
 }

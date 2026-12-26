@@ -12,6 +12,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import com.giut.server.competition.repository.CompetitionScrapTop5Projection;
 import java.util.Set;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
@@ -61,10 +65,15 @@ public class CompetitionTop5Cache {
                 .filter(item -> published.contains(item.id())).limit(5).toList();
         if (top5.isEmpty()) return top5;
 
-        // 캐시는 모든 사용자가 공유하므로 스크랩 여부는 캐시에 넣지 않고 요청마다 채운다.
-        Set<Long> scrapped = Set.copyOf(competitionScrapRepository.findScrappedCompetitionIds(
-                userId, top5.stream().map(PublicCompetitionResponse::id).toList()));
-        return top5.stream().map(item -> item.withScrapped(scrapped.contains(item.id()))).toList();
+        // 순위는 캐시하되, 개수와 내 스크랩 여부는 같은 쿼리로 현재 스크랩 행에서 읽는다.
+        Map<Long, CompetitionScrapTop5Projection> summaries = competitionScrapRepository.findTop5ScrapSummary(
+                userId, top5.stream().map(PublicCompetitionResponse::id).toList()).stream()
+                .collect(Collectors.toMap(CompetitionScrapTop5Projection::getCompetitionId, Function.identity()));
+        return top5.stream().map(item -> {
+            CompetitionScrapTop5Projection summary = summaries.get(item.id());
+            return item.withScrapSummary(summary == null ? 0 : summary.getScrapCount(),
+                    summary != null && summary.getMyScrapCount() > 0);
+        }).toList();
     }
 
     private List<PublicCompetitionResponse> loadInitialSnapshot() {

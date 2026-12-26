@@ -95,6 +95,40 @@ class CompetitionListScrappedPersistenceTest {
         expectScrapped(endpoint, other, others, both);
     }
 
+    @Test
+    void top5UsesCurrentScrapCountsWithoutChangingCachedRankAndMatchesDetail() throws Exception {
+        Competition first = competition();
+        Competition second = competition();
+        top5Cache.refresh();
+        var initialOrder = top5Cache.getPublishedTop5(me.getId()).stream()
+                .map(response -> response.id()).toList();
+        assertThat(initialOrder).hasSize(2);
+        expectTop5AndDetail(first, 0, false);
+
+        scrap(me, first);
+        scrap(other, first);
+        expectTop5AndDetail(first, 2, true);
+        assertThat(top5Cache.getPublishedTop5(me.getId()).stream().map(response -> response.id()).toList())
+                .isEqualTo(initialOrder);
+
+        mvc.perform(as(me, delete("/api/competitions/" + first.getId() + "/scrap"))).andExpect(status().isOk());
+        expectTop5AndDetail(first, 1, false);
+        mvc.perform(as(other, delete("/api/competitions/" + first.getId() + "/scrap"))).andExpect(status().isOk());
+        expectTop5AndDetail(first, 0, false);
+        expectTop5AndDetail(second, 0, false);
+        assertThat(top5Cache.getPublishedTop5(me.getId()).stream().map(response -> response.id()).toList())
+                .isEqualTo(initialOrder);
+    }
+
+    private void expectTop5AndDetail(Competition competition, int count, boolean mine) throws Exception {
+        mvc.perform(as(me, get("/api/competitions/top5"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + competition.getId() + ")].scrapCount", contains(count)))
+                .andExpect(jsonPath("$[?(@.id == " + competition.getId() + ")].scrapped", contains(mine)));
+        mvc.perform(as(me, get("/api/competitions/" + competition.getId()))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.scrapCount").value(count))
+                .andExpect(jsonPath("$.scrapped").value(mine));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/api/competitions", "/api/competitions/closing-soon"})
     void scrapLookupRunsOnceRegardlessOfCompetitionCount(String endpoint) throws Exception {
