@@ -4,6 +4,7 @@ import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.profile.entity.UserProfile;
 import com.giut.server.profile.repository.ProfileRecommendationRepository;
 import com.giut.server.profile.repository.UserProfileRepository;
+import com.giut.server.team.entity.TeamMember;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -133,6 +134,27 @@ class ProfileRecommendationPersistenceTest {
     }
 
     @Test
+    void collaborationCountExcludesKickedTeamsAndMatchesBetweenOwnAndPublicProfile() throws Exception {
+        assertCollaborationCountInBothProfiles(0);
+
+        TeamMember left = TeamMember.createMember(4L, target.getId(), null);
+        left.leave();
+        TeamMember kicked = TeamMember.createMember(5L, target.getId(), null);
+        kicked.kick();
+        entityManager.persist(TeamMember.createLeader(1L, target.getId()));
+        entityManager.persist(TeamMember.createMember(2L, target.getId(), null));
+        entityManager.persist(TeamMember.createMember(3L, target.getId(), null));
+        entityManager.persist(left);
+        entityManager.persist(kicked);
+        // 보는 사람의 팀 수(1)는 프로필 주인의 협업 수에 섞이지 않아야 한다.
+        entityManager.persist(TeamMember.createLeader(5L, viewer.getId()));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertCollaborationCountInBothProfiles(4);
+    }
+
+    @Test
     void publicDetailStillRequiresAuthenticationAndAnAvailablePublicProfile() throws Exception {
         String path = "/api/profile/" + target.getId();
         mvc.perform(get(path).servletPath(path)).andExpect(status().isUnauthorized());
@@ -188,6 +210,15 @@ class ProfileRecommendationPersistenceTest {
         mvc.perform(asUser(post("/api/profile/" + target.getId() + "/recommendations"), viewer))
                 .andExpect(status().isNotFound());
         assertThat(recommendations.count()).isZero();
+    }
+
+    private void assertCollaborationCountInBothProfiles(int expected) throws Exception {
+        mvc.perform(asUser(get("/api/userprofile/me/profile"), target))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.collaborationCount").value(expected));
+        mvc.perform(asUser(get("/api/profile/" + target.getId()), viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.collaborationCount").value(expected));
     }
 
     private User user(String name, boolean verified) {
