@@ -170,6 +170,29 @@ class AiCompetitionBatchServiceTest {
         verify(discordAlertService).sendAlert(any(), any(), eq("총 1건 · 신규 0 · 중복 1 · 실패 0"));
     }
 
+    @Test
+    void singleCreatedCompetitionIsAlerted() {
+        AdminCompetitionResponse saved = mock(AdminCompetitionResponse.class);
+        when(saved.title()).thenReturn("저장된 공모전");
+        when(competitionService.createByAi(any())).thenReturn(saved);
+
+        assertThat(service.ingestOne(objectMapper.treeToValue(item("single"),
+                com.giut.server.competition.dto.request.AiCompetitionRequest.class))).isSameAs(saved);
+
+        verify(discordAlertService).sendAlert(any(), any(), eq("""
+                총 1건 · 신규 1 · 중복 0 · 실패 0
+
+                **새 공모전 (검토 대기)**
+                1. 저장된 공모전"""));
+    }
+
+    @Test
+    void disabledAlertIsNotSent() {
+        new AiIngestionAlertService(discordAlertService, false).notifyResult(1, List.of(), List.of());
+
+        verifyNoInteractions(discordAlertService);
+    }
+
     private JsonNode item(String name) {
         return objectMapper.readTree(ITEM.formatted(name, name));
     }
