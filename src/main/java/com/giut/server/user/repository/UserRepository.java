@@ -54,6 +54,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<KakaoUnlinkTarget> findByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullOrderById(User.Status status);
 
+    long countByStatusAndKakaoIdIsNotNullAndKakaoUnlinkedAtIsNullAndUpdatedAtBefore(
+            User.Status status, LocalDateTime updatedBefore);
+
     /**
      * 연결을 끊었으면 카카오 회원 ID는 더 필요 없으므로 함께 지운다.
      * 개인정보가 남아 있는 예전 탈퇴 회원(oauthProviderId가 있음)은 다시 로그인할 때 찾아서 지울 수 있게 남긴다.

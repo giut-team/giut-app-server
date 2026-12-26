@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,14 @@ public interface AppleRefreshTokenRepository extends JpaRepository<AppleRefreshT
     boolean existsByIdAndUser_Status(Long id, User.Status status);
 
     List<AppleRefreshToken> findByUser_StatusOrderById(User.Status status);
+
+    /** 웹과 앱의 토큰이 따로 있으므로 토큰이 아니라 회원을 센다. */
+    @Query("""
+            select count(distinct t.user.id) from AppleRefreshToken t
+            where t.user.status = :status and t.user.updatedAt < :updatedBefore
+            """)
+    long countUsersByStatusAndUpdatedAtBefore(@Param("status") User.Status status,
+                                              @Param("updatedBefore") LocalDateTime updatedBefore);
 
     @Modifying
     @Query("update AppleRefreshToken t set t.user = :to where t.user = :from")
