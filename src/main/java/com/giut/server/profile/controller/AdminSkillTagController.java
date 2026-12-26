@@ -29,8 +29,8 @@ public class AdminSkillTagController {
 
     @PostMapping({"/defaults", "/skills/defaults"})
     @Operation(
-            summary = "기본 프로필 태그 45개 일괄 등록",
-            description = "활성 관리자가 기술 스택 40개, 관심 분야(INTEREST) 5개와 기술의 역할 연결을 함께 등록합니다. 요청 본문은 없습니다. "
+            summary = "기본 프로필 태그 65개 일괄 등록",
+            description = "활성 관리자가 기술 스택 60개, 관심 분야(INTEREST) 5개와 기술의 역할 연결을 함께 등록합니다. 요청 본문은 없습니다. "
                     + "기본 역할을 먼저 등록해야 합니다. 같은 기술 이름은 대소문자를 구분하지 않고 기존 ID를 재사용하며, "
                     + "누락된 역할 연결만 추가합니다. 관심 분야도 유형·정규화 이름 기준으로 기존 ID를 재사용하며 기존 이름을 유지합니다. "
                     + "기존 /skills/defaults 경로에서도 두 유형을 함께 등록합니다. createdCount/existingCount/skillTagIds는 SKILL 결과이며 관심 분야는 interestTags에 반환합니다."
@@ -43,7 +43,7 @@ public class AdminSkillTagController {
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = SeedDefaultProfileTagsResponse.class),
-                            examples = @ExampleObject(value = "{\"createdCount\":0,\"existingCount\":40,\"skillTagIds\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40],\"interestTags\":{\"createdCount\":5,\"existingCount\":0,\"tagIds\":[41,42,43,44,45]}}")
+                            examples = @ExampleObject(value = "{\"createdCount\":0,\"existingCount\":60,\"skillTagIds\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60],\"interestTags\":{\"createdCount\":5,\"existingCount\":0,\"tagIds\":[61,62,63,64,65]}}")
                     )
             ),
             @ApiResponse(responseCode = "400", description = "기본 세부 역할 미등록",
