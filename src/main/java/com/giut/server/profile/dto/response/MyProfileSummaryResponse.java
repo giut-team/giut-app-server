@@ -13,7 +13,7 @@ public record MyProfileSummaryResponse(
         long receivedProposalCount,
         @Schema(description = "다른 사용자에게 현재 받은 프로필 추천 수. 추천 취소 시 감소합니다.", example = "7")
         long receivedRecommendationCount,
-        @Schema(description = "참여 기록이 있는 서로 다른 팀의 누적 개수. 팀장으로 생성한 팀과 탈퇴·강퇴 기록도 포함합니다.", example = "4")
+        @Schema(description = "참여 기록이 있는 서로 다른 팀의 누적 개수. 팀장으로 생성한 팀과 탈퇴한 팀을 포함하며, 강퇴된 팀은 제외합니다.", example = "4")
         long collaborationCount
 ) {
 }

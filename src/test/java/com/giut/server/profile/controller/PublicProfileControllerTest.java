@@ -41,6 +41,7 @@ class PublicProfileControllerTest {
         assertThat(root.path("recommended").isBoolean()).isTrue();
         assertThat(root.path("recommended").booleanValue()).isTrue();
         assertThat(root.path("recommendationCount").longValue()).isEqualTo(5);
+        assertThat(root.path("collaborationCount").longValue()).isEqualTo(4);
         assertThat(root.path("receivedProposalCount").longValue()).isEqualTo(2);
         assertThat(root.path("profile").path("portfolioItems").size()).isPositive();
         assertThat(root.path("profile").path("activityHistories").size()).isPositive();
