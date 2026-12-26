@@ -17,6 +17,7 @@ import com.giut.server.user.entity.User.OAuthProvider;
 import com.giut.server.user.repository.UserRecordRepository;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.MailService;
+import com.giut.server.user.service.UniversityEmailSendRateLimiter;
 import com.google.gson.JsonParser;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.metamodel.EntityType;
@@ -102,6 +103,7 @@ class AccountLinkPersistenceTest {
     @Autowired private KakaoUnlinkWorker kakaoUnlinkWorker;
     @Autowired private AppleTokenRevocationWorker appleRevocationWorker;
     @Autowired private JwtProvider jwt;
+    @Autowired private UniversityEmailSendRateLimiter sendRateLimiter;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @MockitoBean private MailService mail;
@@ -117,6 +119,8 @@ class AccountLinkPersistenceTest {
 
     @AfterEach
     void cleanUp() {
+        // 모든 테스트가 한 이메일로 보내므로, 비우지 않으면 앞 테스트의 발송 횟수가 이어진다.
+        ((Map<?, ?>) ReflectionTestUtils.getField(sendRateLimiter, "emails")).clear();
         notifications.deleteAll();
         appleTokens.deleteAll();
         profiles.deleteAll();

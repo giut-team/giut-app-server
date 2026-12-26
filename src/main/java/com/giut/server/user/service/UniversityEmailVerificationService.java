@@ -78,7 +78,8 @@ public class UniversityEmailVerificationService {
     }
 
     private void validateUniversityEmail(String universityEmail) {
-        if (universityEmail == null || !universityEmail.endsWith("@uos.ac.kr")) {
+        // 끝만 보면 "a@gmail.com,b@uos.ac.kr"처럼 받는 사람을 여럿 넣은 값도 통과한다.
+        if (universityEmail == null || !universityEmail.matches(UniversityEmailSendRequest.UNIVERSITY_EMAIL_PATTERN)) {
             throw new IllegalArgumentException("서울시립대 이메일(@uos.ac.kr)만 사용할 수 있습니다.");
         }
     }

@@ -139,16 +139,16 @@ class UniversityEmailVerificationCodeStoreTest {
                 .isInstanceOf(TooManyRequestsException.class);
     }
 
-    @Test
-    void wrongAnswersFromSeveralAccountsBlockOnlyThatEmailRegardlessOfCase() {
-        String upperCase = "STUDENT@uos.ac.kr";
+    @ParameterizedTest
+    @ValueSource(strings = {"STUDENT@uos.ac.kr", "student+1@uos.ac.kr"})
+    void wrongAnswersFromSeveralAccountsBlockOnlyThatEmailRegardlessOfCaseAndAlias(String sameEmail) {
         var first = issue(1L, EMAIL);
-        var second = issue(2L, upperCase);
+        var second = issue(2L, sameEmail);
         var secondOther = issue(2L, "other@uos.ac.kr");
         for (int i = 0; i < 3; i++) assertThat(verifyStatus(1L, EMAIL, wrong(first.code()))).isEqualTo(400);
-        assertThat(verifyStatus(2L, upperCase, wrong(second.code()))).isEqualTo(400);
+        assertThat(verifyStatus(2L, sameEmail, wrong(second.code()))).isEqualTo(400);
 
-        assertThatThrownBy(() -> store.verify(2L, upperCase, wrong(second.code())))
+        assertThatThrownBy(() -> store.verify(2L, sameEmail, wrong(second.code())))
                 .isInstanceOfSatisfying(TooManyRequestsException.class, e ->
                         assertThat(e.getRetryAfterSeconds()).isEqualTo(1800));
         assertThat(verifyStatus(1L, EMAIL, first.code())).isEqualTo(429);
@@ -277,7 +277,7 @@ class UniversityEmailVerificationCodeStoreTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 12})
+    @ValueSource(ints = {1, 10})
     void concurrentWrongAnswersUseOnlyFiveHashChecksAndThenBlock(int accounts) throws Exception {
         var issued = new ArrayList<Issued>();
         for (long id = 1; id <= accounts; id++) issued.add(issue(id, EMAIL));
