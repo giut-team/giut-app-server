@@ -8,7 +8,7 @@ import java.util.List;
 public record SeedDefaultProfileTagsResponse(
         @Schema(description = "새로 등록한 기술 스택 수. 기존 API와 동일하게 SKILL 기준입니다.", example = "0")
         int createdCount,
-        @Schema(description = "재사용한 기술 스택 수. 기존 API와 동일하게 SKILL 기준입니다.", example = "40")
+        @Schema(description = "재사용한 기술 스택 수. 기존 API와 동일하게 SKILL 기준입니다.", example = "60")
         int existingCount,
         @Schema(description = "기본 목록 순서의 기술 스택 ID")
         List<Long> skillTagIds,
