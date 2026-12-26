@@ -69,7 +69,7 @@ public record PublicCompetitionResponse(
         );
     }
 
-    public PublicCompetitionResponse withScrapped(boolean scrapped) {
+    public PublicCompetitionResponse withScrapSummary(long scrapCount, boolean scrapped) {
         return new PublicCompetitionResponse(
                 id, title, activityType, activityTypeName, participationType, participationTypeName,
                 category, categoryName, hostOrganization, summary,

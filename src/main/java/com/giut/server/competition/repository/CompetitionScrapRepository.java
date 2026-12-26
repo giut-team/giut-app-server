@@ -47,6 +47,18 @@ public interface CompetitionScrapRepository extends JpaRepository<CompetitionScr
             @Param("competitionIds") Collection<Long> competitionIds
     );
 
+    @Query("""
+            select scrap.competition.id as competitionId, count(scrap.id) as scrapCount,
+                   sum(case when scrap.user.id = :userId then 1 else 0 end) as myScrapCount
+            from CompetitionScrap scrap
+            where scrap.competition.id in :competitionIds
+            group by scrap.competition.id
+            """)
+    List<CompetitionScrapTop5Projection> findTop5ScrapSummary(
+            @Param("userId") Long userId,
+            @Param("competitionIds") Collection<Long> competitionIds
+    );
+
     @Query("select scrap.competition.id from CompetitionScrap scrap where scrap.user.id = :userId and scrap.competition.id in :competitionIds")
     List<Long> findScrappedCompetitionIds(
             @Param("userId") Long userId,
