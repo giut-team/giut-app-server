@@ -38,7 +38,11 @@ public class UniversityVerificationAuthorizationFilter extends OncePerRequestFil
         }
 
         Long userId = parseUserId(authentication.getName());
-        if (userId != null && userRepository.existsByIdAndUniversityVerifiedAtIsNotNull(userId)) {
+        Object snapshot = request.getAttribute(RequestUserStatus.ATTRIBUTE);
+        boolean verified = snapshot instanceof RequestUserStatus user && user.userId().equals(userId)
+                ? user.universityVerifiedAt() != null
+                : userId != null && userRepository.existsByIdAndUniversityVerifiedAtIsNotNull(userId);
+        if (verified) {
             filterChain.doFilter(request, response);
             return;
         }

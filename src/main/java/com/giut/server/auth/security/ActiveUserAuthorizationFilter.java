@@ -41,13 +41,13 @@ public class ActiveUserAuthorizationFilter extends OncePerRequestFilter {
             return;
         }
         Long userId = parseUserId(authentication.getName());
-        User user = userId == null ? null : userRepository.findById(userId).orElse(null);
+        RequestUserStatus user = userId == null ? null : userRepository.findRequestUserStatus(userId).orElse(null);
         String bearerToken = resolveBearerToken(request);
         String token = bearerToken != null ? bearerToken : resolveCookieToken(request);
         // 로그아웃 시 User.tokenVersion이 올라가므로, 그 이전에 발급된 토큰은 값이 달라 거부된다.
         boolean tokenVersionMatches = user != null && token != null
-                && user.getTokenVersion() == jwtProvider.getTokenVersion(token);
-        if (user == null || user.getStatus() != User.Status.ACTIVE || !tokenVersionMatches) {
+                && user.tokenVersion() == jwtProvider.getTokenVersion(token);
+        if (user == null || user.status() != User.Status.ACTIVE || !tokenVersionMatches) {
             if (PublicRoutes.ALL.matches(request)) {
                 // SecurityConfig에서 같은 매처로 permitAll이라 인증 없이 진행해도 된다.
                 // 로그인에 성공하면 새 쿠키가 남은 쿠키를 덮어쓴다.
@@ -58,7 +58,12 @@ public class ActiveUserAuthorizationFilter extends OncePerRequestFilter {
             accessDeniedHandler.handle(request, response, new AccessDeniedException("비활성 계정입니다."));
             return;
         }
-        chain.doFilter(request, response);
+        request.setAttribute(RequestUserStatus.ATTRIBUTE, user);
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            request.removeAttribute(RequestUserStatus.ATTRIBUTE);
+        }
     }
 
     private String resolveBearerToken(HttpServletRequest request) {

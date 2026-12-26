@@ -196,6 +196,8 @@ class ProfileShareAuthorizationTest {
     @org.junit.jupiter.api.Test
     void verifiedViewerCanResolveTargetButExpiredTokenStillFails() throws Exception {
         when(users.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn(true);
+        doReturn(Optional.of(
+                new com.giut.server.auth.security.RequestUserStatus(42L, User.Status.ACTIVE, 0L, java.time.LocalDateTime.of(2020, 1, 1, 0, 0)))).when(users).findRequestUserStatus(42L);
         ProfileShareLink validLink = link(Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         when(links.findByTokenHash(anyString())).thenReturn(Optional.of(validLink));
         mockMvc.perform(asViewer(get(SHARE_URL + "/target"), "verified"))
@@ -248,6 +250,11 @@ class ProfileShareAuthorizationTest {
             UserRepository repository = mock(UserRepository.class);
             when(repository.findById(anyLong())).thenReturn(Optional.of(
                     User.createOAuthUser("active@example.com", "활성 회원", User.OAuthProvider.KAKAO, "active-provider-id")));
+            when(repository.findRequestUserStatus(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(invocation -> {
+                Long id = invocation.getArgument(0);
+                return repository.findById(id).map(user -> new com.giut.server.auth.security.RequestUserStatus(
+                        id, user.getStatus(), user.getTokenVersion(), user.getUniversityVerifiedAt()));
+            });
             return repository;
         }
         @Bean UserBlockService userBlockService() { return mock(UserBlockService.class); }

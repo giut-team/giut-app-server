@@ -44,7 +44,7 @@ class ActiveUserAuthorizationFilterTest {
     void activeAccountContinuesAndInactiveOrMissingAccountIsForbidden() throws Exception {
         authenticate("42", "ROLE_STUDENT");
         User user = activeUser();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         assertThat(invoke().continued()).isTrue();
 
@@ -54,7 +54,7 @@ class ActiveUserAuthorizationFilterTest {
         assertThat(denied.response().getStatus()).isEqualTo(403);
         assertThat(denied.response().getContentAsString()).contains("\"code\":403");
 
-        when(users.findById(42L)).thenReturn(Optional.empty());
+        when(users.findRequestUserStatus(42L)).thenReturn(Optional.empty());
         assertThat(invoke().response().getStatus()).isEqualTo(403);
     }
 
@@ -63,7 +63,7 @@ class ActiveUserAuthorizationFilterTest {
         authenticate("42", "ROLE_STUDENT");
         User user = activeUser();
         user.bumpTokenVersion();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         var denied = invoke();
         assertThat(denied.continued()).isFalse();
@@ -73,7 +73,7 @@ class ActiveUserAuthorizationFilterTest {
     @Test
     void cookieTokenIsCheckedAndMissingTokenIsForbidden() throws Exception {
         authenticate("42", "ROLE_STUDENT");
-        when(users.findById(42L)).thenReturn(Optional.of(activeUser()));
+        when(users.findRequestUserStatus(42L)).thenReturn(Optional.of(snapshot(activeUser())));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         assertThat(invoke(cookieRequest("GET", "/api/profile")).continued()).isTrue();
 
@@ -86,7 +86,7 @@ class ActiveUserAuthorizationFilterTest {
     void adminRoleDoesNotBypassAccountStatus() throws Exception {
         authenticate("42", "ROLE_ADMIN");
         assertThat(invoke().continued()).isFalse();
-        verify(users).findById(42L);
+        verify(users).findRequestUserStatus(42L);
     }
 
     @Test
@@ -100,7 +100,7 @@ class ActiveUserAuthorizationFilterTest {
     void revokedTokenDoesNotBlockPublicRoutesAndContinuesAnonymously() throws Exception {
         User user = activeUser();
         user.bumpTokenVersion();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
 
         for (var route : List.of(
@@ -124,13 +124,13 @@ class ActiveUserAuthorizationFilterTest {
         // 로그인은 남은 토큰과 관계없이 항상 진행된다.
         User user = activeUser();
         user.withdraw();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         authenticate("42", "ROLE_STUDENT");
         assertThat(invoke(cookieRequest("GET", "/api/oauth/kakao/callback")).continued()).isTrue();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 
-        when(users.findById(42L)).thenReturn(Optional.empty());
+        when(users.findRequestUserStatus(42L)).thenReturn(Optional.empty());
         authenticate("42", "ROLE_ADMIN");
         assertThat(invoke(cookieRequest("POST", "/api/admin/auth/login")).continued()).isTrue();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
@@ -141,7 +141,7 @@ class ActiveUserAuthorizationFilterTest {
         // 로그아웃과 공유 카드는 로그인이 필요한 API다. 쓸 수 없는 토큰이면 다른 보호 API처럼 403이다.
         User user = activeUser();
         user.withdraw();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         for (var route : List.of(
                 new String[]{"POST", "/api/auth/logout"},
@@ -158,7 +158,7 @@ class ActiveUserAuthorizationFilterTest {
     void loginRouteExceptionIsExact() throws Exception {
         User user = activeUser();
         user.bumpTokenVersion();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
 
         for (var route : List.of(
@@ -183,7 +183,7 @@ class ActiveUserAuthorizationFilterTest {
         // 늦게 도착한 403이 방금 로그인해 받은 같은 이름의 쿠키를 지우지 않도록, 403 응답에는 Set-Cookie가 없어야 한다.
         User user = activeUser();
         user.bumpTokenVersion();
-        when(users.findById(42L)).thenReturn(Optional.of(user));
+        when(users.findRequestUserStatus(42L)).thenAnswer(invocation -> Optional.of(snapshot(user)));
         when(jwtProvider.getTokenVersion(TOKEN)).thenReturn(0L);
         var bearerRequest = new MockHttpServletRequest("GET", "/api/profile");
         bearerRequest.setServletPath("/api/profile");
@@ -203,6 +203,10 @@ class ActiveUserAuthorizationFilterTest {
         request.setServletPath(path);
         request.setCookies(new jakarta.servlet.http.Cookie("giut_access_token", TOKEN));
         return request;
+    }
+
+    private RequestUserStatus snapshot(User user) {
+        return new RequestUserStatus(42L, user.getStatus(), user.getTokenVersion(), user.getUniversityVerifiedAt());
     }
 
     private User activeUser() {
