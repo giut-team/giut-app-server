@@ -18,6 +18,7 @@ class KakaoAccountService {
     private final UserRepository userRepository;
     private final UserWithdrawalService userWithdrawalService;
     private final JwtProvider jwtProvider;
+    private final LoginSessionService loginSessionService;
 
     @Transactional
     LoginResponse login(KakaoUserInfo kakaoUserInfo) {
@@ -36,7 +37,7 @@ class KakaoAccountService {
                 user.getNickname(),
                 user.getRole(),
                 jwtProvider.generateAccessToken(user),
-                jwtProvider.generateRefreshToken(user),
+                loginSessionService.start(user),
                 "Bearer"
         );
     }
