@@ -17,4 +17,9 @@ public record UploadProperties(
     public boolean configured() {
         return !bucket.isBlank() && domain.matches("[A-Za-z0-9.-]+");
     }
+
+    /** 이미지 주소에서 파일 이름 앞부분. */
+    public String imageBaseUrl() {
+        return "https://" + domain + "/";
+    }
 }

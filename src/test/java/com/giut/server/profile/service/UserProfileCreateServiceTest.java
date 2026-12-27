@@ -21,6 +21,8 @@ import com.giut.server.profile.repository.UserProfileTagRepository;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
+import com.giut.server.upload.config.UploadProperties;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserBlockService;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -39,6 +42,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -62,6 +67,8 @@ class UserProfileCreateServiceTest {
     @Mock private TeamApplicationRepository teamApplicationRepository;
     @Mock private ProfileRecommendationRepository profileRecommendationRepository;
     @Mock private ProfileCollaborationRepository profileCollaborationRepository;
+    @Spy private ImageUrlValidator imageUrlValidator =
+            new ImageUrlValidator(new UploadProperties("giut-images", "cdn.example.com"));
     @InjectMocks private UserProfileService userProfileService;
 
     private User user;
@@ -104,6 +111,18 @@ class UserProfileCreateServiceTest {
     }
 
     @Test
+    void createRejectsExternalImageUrl() {
+        stubRoleLookup();
+        when(userProfileRepository.findById(12L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userProfileService.createMyProfile(12L, request("홍길동", "https://example.com/me.png")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("기웃에 업로드한 사진만 등록할 수 있습니다.");
+        verify(userProfileRepository, never()).save(any());
+        assertThat(user.getNickname()).isEqualTo("카카오 닉네임");
+    }
+
+    @Test
     void withdrawnAccountCannotChangeNicknameOrCreateProfile() {
         user.withdraw();
 
@@ -132,6 +151,10 @@ class UserProfileCreateServiceTest {
     }
 
     private static PutMyProfileRequest requestWithNickname(String nickname) {
+        return request(nickname, null);
+    }
+
+    private static PutMyProfileRequest request(String nickname, String profileImageUrl) {
         return new PutMyProfileRequest(
                 nickname,
                 UserProfile.DepartmentType.COMPUTER_SCIENCE,
@@ -139,7 +162,7 @@ class UserProfileCreateServiceTest {
                 List.of("BACKEND_DEVELOPER"),
                 UserProfile.ActivityStatus.LOOKING_FOR_TEAM,
                 (short) 3,
-                null,
+                profileImageUrl,
                 null,
                 true,
                 List.of(),

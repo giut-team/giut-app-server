@@ -12,6 +12,7 @@ import com.giut.server.profile.entity.PortfolioItemRole;
 import com.giut.server.profile.entity.PortfolioItemSkillTag;
 import com.giut.server.profile.entity.ProfileRole;
 import com.giut.server.profile.entity.ProfileTag;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.user.entity.User;
 import com.giut.server.profile.dto.response.ProfileTagSummaryResponse;
 import com.giut.server.global.exception.ForbiddenException;
@@ -49,6 +50,8 @@ public class PortfolioItemService {
 
     private final UserRepository userRepository;
 
+    private final ImageUrlValidator imageUrlValidator;
+
     @Transactional(readOnly = true)
     public PortfolioItemListResponse getMyPortfolioItems(Long userId) {
         return toListResponse(portfolioItemRepository.findAllByUser_IdOrderByCreatedAtDescIdDesc(userId));
@@ -64,6 +67,7 @@ public class PortfolioItemService {
         User user = lockPortfolioOwner(userId);
         validateProjectPeriod(request);
         validateDistinctUrls(request);
+        imageUrlValidator.validate(request.imageUrls(), List.of());
         List<ProfileTag> skillTags = findSkillTags(request.skillTagIds());
         List<ProfileRole> roles = findRoles(request.roles());
         List<PortfolioItem> showcaseItems = portfolioItemRepository
@@ -103,6 +107,7 @@ public class PortfolioItemService {
         PortfolioItem portfolioItem = findPortfolioItem(userId, portfolioItemId);
         validateProjectPeriod(request);
         validateDistinctUrls(request);
+        imageUrlValidator.validate(request.imageUrls(), portfolioItem.getImageUrls());
         List<ProfileTag> skillTags = findSkillTags(request.skillTagIds());
         List<ProfileRole> roles = findRoles(request.roles());
         portfolioItem.update(

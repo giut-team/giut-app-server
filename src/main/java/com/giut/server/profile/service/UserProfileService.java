@@ -28,6 +28,7 @@ import com.giut.server.profile.entity.PortfolioItem;
 import com.giut.server.profile.entity.PortfolioItemRole;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.entity.TeamApplication;
+import com.giut.server.upload.service.ImageUrlValidator;
 import com.giut.server.user.entity.User;
 import com.giut.server.profile.entity.UserProfile;
 import com.giut.server.profile.entity.UserProfileRole;
@@ -106,6 +107,8 @@ public class UserProfileService {
     private final ProfileCollaborationRepository profileCollaborationRepository;
 
     private final ActivityHistoryRepository activityHistoryRepository;
+
+    private final ImageUrlValidator imageUrlValidator;
 
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -267,6 +270,7 @@ public class UserProfileService {
         // 두 번 수정 요청이 들어오면 서로의 delete/insert가 꼬일 수 있어 프로필 행에 쓰기 락을 건다.
         UserProfile profile = userProfileRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("수정할 프로필을 찾을 수 없습니다."));
+        imageUrlValidator.validate(request.profileImageUrl(), profile.getProfileImageUrl());
         List<ProfileRole.PrimaryRole> primaryRoles = findPrimaryRoles(request.primaryRoles());
         List<ProfileRole> roles = findRoles(primaryRoles, request.roles());
         String primaryRolesJson = writeJson(primaryRoles.stream().map(Enum::name).toList());
@@ -299,6 +303,7 @@ public class UserProfileService {
         if (userProfileRepository.findById(userId).isPresent()) {
             throw new ConflictException("이미 프로필이 등록되어 있습니다.");
         }
+        imageUrlValidator.validate(request.profileImageUrl(), null);
         if (request.nickname() != null) {
             user.updateNickname(request.nickname());
         }

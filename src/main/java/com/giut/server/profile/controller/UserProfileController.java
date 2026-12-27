@@ -156,7 +156,7 @@ public class UserProfileController {
               "roles": ["BACKEND_DEVELOPER", "DATA_ANALYST"],
               "activityStatus": "LOOKING_FOR_TEAM",
               "grade": 3,
-              "profileImageUrl": "https://cdn.giut.com/profiles/12.png",
+              "profileImageUrl": "https://cdn.giut.com/profiles/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg",
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
@@ -170,7 +170,7 @@ public class UserProfileController {
               "roles": ["BACKEND_DEVELOPER", "DATA_ANALYST"],
               "activityStatus": "LOOKING_FOR_TEAM",
               "grade": 3,
-              "profileImageUrl": "https://cdn.giut.com/profiles/12.png",
+              "profileImageUrl": "https://cdn.giut.com/profiles/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg",
               "bio": "백엔드와 AI 프로젝트에 관심이 있습니다.",
               "searchable": true,
               "skillTagIds": [1, 4],
@@ -264,7 +264,7 @@ public class UserProfileController {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "유효하지 않은 요청값 또는 태그/역할 조합",
+                    description = "유효하지 않은 요청값 또는 태그/역할 조합, 업로드하지 않은 이미지 URL",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ResultDto.class),
@@ -295,7 +295,8 @@ public class UserProfileController {
                                     value = "{\"success\":false,\"message\":\"Internal server error\",\"code\":500}"
                             )
                     )
-            )
+            ),
+            @ApiResponse(responseCode = "503", description = "새 이미지 URL을 보냈지만 이미지 업로드가 설정되지 않음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
     })
     public ResponseEntity<MyProfileResponse> createMyProfile(
             Authentication authentication,
@@ -322,10 +323,11 @@ public class UserProfileController {
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "프로필 수정 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = MyProfileResponse.class), examples = @ExampleObject(value = MY_PROFILE_GET_EXAMPLE))),
-            @ApiResponse(responseCode = "400", description = "유효하지 않은 요청값 또는 태그/역할 조합", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "400", description = "유효하지 않은 요청값 또는 태그/역할 조합, 업로드하지 않은 이미지 URL", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
             @ApiResponse(responseCode = "404", description = "수정할 프로필을 찾을 수 없음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
-            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class))),
+            @ApiResponse(responseCode = "503", description = "새 이미지 URL을 보냈지만 이미지 업로드가 설정되지 않음", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class)))
     })
     public ResponseEntity<MyProfileResponse> updateMyProfile(
             Authentication authentication,

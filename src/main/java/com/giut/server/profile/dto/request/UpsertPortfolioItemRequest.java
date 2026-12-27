@@ -12,8 +12,8 @@ import java.util.List;
 
 @Schema(description = "포트폴리오 항목 생성·수정 요청. 새 항목은 공개 목록 1번에 추가되며, 대표 여부는 별도 API에서 설정합니다.")
 public record UpsertPortfolioItemRequest(
-        @Schema(description = "활동 사진 URL 목록. 보낸 순서대로 저장하며 첫 번째 사진이 카드 대표 사진입니다. 수정 요청은 전체를 교체하므로, 생략하거나 빈 배열을 보내면 기존 사진이 모두 삭제됩니다.",
-                example = "[\"https://cdn.giut.com/portfolio/data-contest.png\", \"https://cdn.giut.com/portfolio/data-contest-2.png\"]")
+        @Schema(description = "활동 사진 URL 목록. 보낸 순서대로 저장하며 첫 번째 사진이 카드 대표 사진입니다. 수정 요청은 전체를 교체하므로, 생략하거나 빈 배열을 보내면 기존 사진이 모두 삭제됩니다. 업로드 API가 준 imageUrl이나 수정하는 항목에 이미 저장된 URL만 넣을 수 있습니다.",
+                example = "[\"https://cdn.giut.com/portfolio/0d6f7a52-3c1b-4e0f-9a68-5b2d1c7e4f90.jpg\", \"https://cdn.giut.com/portfolio/b3e1c9d4-8f27-4a65-8c0e-61f5a2d7b834.jpg\"]")
         @Size(max = 3, message = "포트폴리오 사진은 최대 3장까지 등록할 수 있습니다.")
         List<
                 @NotBlank(message = "포트폴리오 사진 URL은 비어 있을 수 없습니다.")
