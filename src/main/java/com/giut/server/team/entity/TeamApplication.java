@@ -77,6 +77,10 @@ public class TeamApplication extends BaseTimeEntity {
     @Column(name = "meeting_time_slots", columnDefinition = "json")
     private List<MeetingTimeSlot> meetingTimeSlots;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "meeting_availability", columnDefinition = "json")
+    private List<MeetingAvailability> meetingAvailability;
+
     public enum MeetingTimeSlot {
         MORNING,
         AFTERNOON,
@@ -103,6 +107,14 @@ public class TeamApplication extends BaseTimeEntity {
             Long teamId, Long userId, String roleCode, String message,
             Integer weeklyAvailableHours, List<MeetingTimeSlot> meetingTimeSlots
     ) {
+        return create(teamId, userId, roleCode, message, weeklyAvailableHours, meetingTimeSlots, null);
+    }
+
+    public static TeamApplication create(
+            Long teamId, Long userId, String roleCode, String message,
+            Integer weeklyAvailableHours, List<MeetingTimeSlot> meetingTimeSlots,
+            List<MeetingAvailability> meetingAvailability
+    ) {
         TeamApplication application = new TeamApplication();
         application.teamId = teamId;
         application.userId = userId;
@@ -114,6 +126,11 @@ public class TeamApplication extends BaseTimeEntity {
         application.weeklyAvailableHours = weeklyAvailableHours;
         application.meetingTimeSlots = meetingTimeSlots == null || meetingTimeSlots.isEmpty()
                 ? null : meetingTimeSlots.stream().sorted().toList();
+        if (meetingAvailability != null && !meetingAvailability.isEmpty()) {
+            application.meetingAvailability = List.copyOf(meetingAvailability);
+            application.meetingTimeSlots = meetingAvailability.stream()
+                    .flatMap(day -> day.timeSlots().stream()).distinct().sorted().toList();
+        }
         return application;
     }
 

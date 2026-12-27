@@ -119,6 +119,35 @@ class TeamApplicationAvailabilityPersistenceTest {
     }
 
     @Test
+    void savesAndReturnsOnlySelectedWeekdaysWithTheirTimeSlots() throws Exception {
+        submit("""
+                ,"weeklyAvailableHours":5,"meetingAvailability":[
+                    {"dayOfWeek":"TUESDAY","timeSlots":["EVENING"]},
+                    {"dayOfWeek":"WEDNESDAY","timeSlots":["AFTERNOON"]}
+                ]
+                """).andExpect(status().isCreated());
+
+        mvc.perform(as(applicant, get(MY_APPLICATIONS))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications[0].meetingAvailability.length()").value(2))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[0].dayOfWeek").value("TUESDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[0].timeSlots[0]").value("EVENING"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].dayOfWeek").value("WEDNESDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].timeSlots[0]").value("AFTERNOON"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[0]").value("AFTERNOON"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[1]").value("EVENING"));
+    }
+
+    @Test
+    void rejectsDuplicateWeekdays() throws Exception {
+        submit("""
+                ,"weeklyAvailableHours":5,"meetingAvailability":[
+                    {"dayOfWeek":"TUESDAY","timeSlots":["MORNING"]},
+                    {"dayOfWeek":"TUESDAY","timeSlots":["EVENING"]}
+                ]
+                """).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void submittedAvailabilityAndAnswersAreVisibleToApplicantAndTeamLeader() throws Exception {
         submit(",\"weeklyAvailableHours\":20,\"meetingTimeSlots\":[\"EVENING\",\"MORNING\"]")
                 .andExpect(status().isCreated())
@@ -145,6 +174,7 @@ class TeamApplicationAvailabilityPersistenceTest {
                     .andExpect(jsonPath("$.applications[0].weeklyAvailableHours").value(20))
                     .andExpect(jsonPath("$.applications[0].meetingTimeSlots[0]").value("MORNING"))
                     .andExpect(jsonPath("$.applications[0].meetingTimeSlots[1]").value("EVENING"))
+                    .andExpect(jsonPath("$.applications[0].meetingAvailability").isEmpty())
                     .andExpect(jsonPath("$.applications[0].answers[0].answer").value("백엔드 구현에 참여하고 싶습니다."));
         }
         User other = createUser("다른 사용자");
