@@ -63,6 +63,7 @@ class AdminCompetitionDeletePersistenceTest {
     @Autowired private TeamRepository teams;
     @Autowired private TeamMemberRepository members;
     @Autowired private ChatRoomRepository rooms;
+    @Autowired private com.giut.server.team.repository.TeamInviteLinkRepository inviteLinks;
     private MockMvc mvc;
     private User admin;
     private User student;
@@ -79,6 +80,7 @@ class AdminCompetitionDeletePersistenceTest {
     @AfterEach
     void cleanUp() {
         // Only this class's explicit disposable H2 database; dependency order preserves FK safety.
+        inviteLinks.deleteAll();
         rooms.deleteAll();
         members.deleteAll();
         teams.deleteAll();
@@ -144,6 +146,12 @@ class AdminCompetitionDeletePersistenceTest {
         TeamMember member = members.saveAndFlush(TeamMember.createLeader(team.getId(), student.getId()));
         ChatRoom room = rooms.saveAndFlush(ChatRoom.createTeamRoom(team.getId()));
 
+        String token = "a".repeat(43);
+        String tokenHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        inviteLinks.saveAndFlush(com.giut.server.team.entity.TeamInviteLink.create(
+                team.getId(), "BACKEND_DEVELOPER", tokenHash, Instant.now().plusSeconds(3600)));
+
         top5Cache.refresh();
         mvc.perform(as(admin, get("/api/competitions/top5"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
@@ -173,6 +181,19 @@ class AdminCompetitionDeletePersistenceTest {
                 .andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(as(student, get("/api/teams/me"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.teams[0].teamId").value(team.getId()));
+        String teamPath = "/api/teams/" + team.getId();
+        mvc.perform(as(student, get(teamPath))).andExpect(status().isOk());
+        mvc.perform(as(admin, get(teamPath))).andExpect(status().isNotFound());
+        mvc.perform(as(admin, post(teamPath + "/applications")).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleCode":"BACKEND_DEVELOPER","answers":[]}
+                                """))
+                .andExpect(status().isNotFound());
+        for (String action : List.of("preview", "accept")) {
+            mvc.perform(as(admin, post(teamPath + "/invite-links/" + action)).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"token\":\"" + token + "\"}"))
+                    .andExpect(status().isNotFound());
+        }
         assertThat(teams.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.RECRUITING);
         assertThat(members.findById(member.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.ACTIVE);
         assertThat(rooms.findById(room.getId()).orElseThrow().getStatus()).isEqualTo(ChatRoom.Status.ACTIVE);

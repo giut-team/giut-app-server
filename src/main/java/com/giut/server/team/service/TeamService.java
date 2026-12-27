@@ -348,6 +348,10 @@ public class TeamService {
         Team team = teamRepository.findWithCollaborationToolsById(teamId)
                 .map(this::requireAvailableTeam)
                 .orElseThrow(() -> new ResourceNotFoundException("팀을 찾을 수 없습니다."));
+        if (isCompetitionArchived(team)
+                && !teamMemberRepository.existsByTeamIdAndUserIdAndStatus(teamId, userId, TeamMember.Status.ACTIVE)) {
+            throw new ResourceNotFoundException("팀을 찾을 수 없습니다.");
+        }
         List<TeamMember> activeMembers = teamMemberRepository.findAllByTeamIdAndStatus(
                 teamId,
                 TeamMember.Status.ACTIVE
@@ -428,6 +432,7 @@ public class TeamService {
         User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
         Team team = findTeamForUpdate(teamId);
 
+        requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
             throw new ConflictException("모집 중인 팀에만 참가 신청할 수 있습니다.");
         }
@@ -703,6 +708,7 @@ public class TeamService {
     @Transactional(readOnly = true)
     public TeamInvitePreviewResponse previewInviteLink(Long userId, Long teamId, String token) {
         Team team = findTeam(teamId);
+        requireCompetitionAvailableForRecruitment(team);
         TeamInviteLink link = findUsableInviteLink(teamId, token, clock.instant());
         boolean joinable = team.getStatus() == Team.Status.RECRUITING
                 && teamMemberRepository.findByTeamIdAndUserId(teamId, userId).isEmpty()
@@ -717,6 +723,7 @@ public class TeamService {
     public TeamInviteJoinResponse joinViaInviteLink(Long userId, Long teamId, String token) {
         // Use the same team lock as application approval and direct invitations.
         Team team = findTeamForUpdate(teamId);
+        requireCompetitionAvailableForRecruitment(team);
         Instant now = clock.instant();
         TeamInviteLink link = findUsableInviteLink(teamId, token, now);
         requireRecruiting(team);
@@ -790,7 +797,18 @@ public class TeamService {
         );
     }
 
+    private boolean isCompetitionArchived(Team team) {
+        return team.getCompetition().getPublicationStatus() == Competition.PublicationStatus.ARCHIVED;
+    }
+
+    private void requireCompetitionAvailableForRecruitment(Team team) {
+        if (isCompetitionArchived(team)) {
+            throw new ResourceNotFoundException("팀을 찾을 수 없습니다.");
+        }
+    }
+
     private void requireRecruiting(Team team) {
+        requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
             throw new ConflictException("모집 중인 팀이 아닙니다.");
         }
