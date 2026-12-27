@@ -1,0 +1,87 @@
+name: Deploy Giut Server (Laptop)
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-giut-laptop
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/giut-team/giut-app-server-dev:${{ github.sha }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build
+        run: ./gradlew test bootJar
+
+      - name: Build and push image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          JAR_FILE=$(find build/libs -maxdepth 1 -name 'giut-server-*.jar' ! -name '*-plain.jar' | head -n 1)
+          test -n "$JAR_FILE"
+          cp "$JAR_FILE" deploy-dev.jar
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f Dockerfile.dev \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$IMAGE" .
+          docker push "$IMAGE"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 노트북에는 이미지를 읽기만 할 수 있고 이 작업이 끝나면 만료되는 토큰을 보냅니다.
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy to laptop and wait for the result
+        env:
+          DEPLOY_URL: https://deploy-dev.giut.store
+          DEPLOY_SECRET: ${{ secrets.LAPTOP_DEPLOY_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : "${DEPLOY_SECRET:?Set the repository secret LAPTOP_DEPLOY_SECRET}"
+          jq -nc '{image:env.IMAGE,actor:env.GITHUB_ACTOR,token:env.GH_TOKEN,time:(now|floor)}' > body.json
+          SIGNATURE=$(openssl dgst -sha256 -hmac "$DEPLOY_SECRET" body.json | awk '{print $NF}')
+          curl -sS --fail-with-body --max-time 30 -H "X-Giut-Signature: $SIGNATURE" \
+            -H 'Content-Type: application/json' --data-binary @body.json "$DEPLOY_URL/deploy"
+          echo
+          for attempt in {1..180}; do
+            STATE=$(curl -s --max-time 10 "$DEPLOY_URL/status" |
+              jq -r 'select(.image == env.IMAGE) | .state' 2>/dev/null || true)
+            case "$STATE" in
+              success) echo "Deployed $IMAGE"; exit 0 ;;
+              failed)
+                echo "Deployment failed. On the laptop: sudo journalctl -u giut-deploy -n 100" >&2
+                exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "Timed out waiting for the laptop." >&2
+          exit 1
