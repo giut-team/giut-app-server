@@ -168,6 +168,11 @@ class AdminCompetitionDeletePersistenceTest {
         assertThat(urls.findById(url.getId())).isPresent();
         assertThat(logs.findById(log.getId())).isPresent();
         assertThat(scraps.findById(scrap.getId())).isPresent();
+        mvc.perform(as(student, get("/api/teams").param("competitionId", target.getId().toString())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.teams.length()").value(0))
+                .andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(as(student, get("/api/teams/me"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams[0].teamId").value(team.getId()));
         assertThat(teams.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.RECRUITING);
         assertThat(members.findById(member.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.ACTIVE);
         assertThat(rooms.findById(room.getId()).orElseThrow().getStatus()).isEqualTo(ChatRoom.Status.ACTIVE);
