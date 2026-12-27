@@ -1,6 +1,12 @@
 package com.giut.server.scrap;
 
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.chat.entity.ChatRoom;
+import com.giut.server.chat.entity.ChatRoomMember;
+import com.giut.server.chat.repository.ChatRoomRepository;
+import com.giut.server.chat.repository.ChatRoomMemberRepository;
+import com.giut.server.chat.repository.ChatMessageRepository;
+import org.springframework.http.MediaType;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.entity.CompetitionScrap;
 import com.giut.server.competition.repository.CompetitionRepository;
@@ -57,6 +63,9 @@ class MyScrapListPersistenceTest {
     @Autowired TeamScrapRepository teamScraps;
     @Autowired TeamMemberRepository teamMembers;
     @Autowired EntityManagerFactory emf;
+    @Autowired ChatRoomRepository chatRooms;
+    @Autowired ChatRoomMemberRepository chatMembers;
+    @Autowired ChatMessageRepository chatMessages;
     MockMvc mvc;
     User me;
     User other;
@@ -68,6 +77,9 @@ class MyScrapListPersistenceTest {
     }
 
     @AfterEach void tearDown() {
+        chatMessages.deleteAll();
+        chatMembers.deleteAll();
+        chatRooms.deleteAll();
         teamScraps.deleteAll();
         teamMembers.deleteAll();
         teams.deleteAll();
@@ -142,6 +154,44 @@ class MyScrapListPersistenceTest {
         mvc.perform(as(me, get(TEAMS))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.teams[0].teamId").value(first.getId()))
                 .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test void archivedCompetitionHidesPublicAndScrappedTeamsButExistingMembersCanStillUseThem() throws Exception {
+        Competition removed = competition("removed", Competition.PublicationStatus.PUBLISHED, "2099-01-01T00:00:00Z");
+        Competition visible = competition("visible", Competition.PublicationStatus.PUBLISHED, "2099-01-01T00:00:00Z");
+        Team kept = team(removed, "기존 팀");
+        Team otherTeam = team(visible, "다른 공모전 팀");
+        teamMembers.saveAndFlush(TeamMember.createMember(kept.getId(), me.getId(), "BACKEND_DEVELOPER"));
+        teamScraps.saveAndFlush(TeamScrap.create(me, kept));
+        teamScraps.saveAndFlush(TeamScrap.create(me, otherTeam));
+        ChatRoom room = chatRooms.saveAndFlush(ChatRoom.createTeamRoom(kept.getId()));
+        chatMembers.saveAndFlush(ChatRoomMember.join(room.getId(), me.getId()));
+
+        mvc.perform(as(me, get("/api/teams").param("competitionId", removed.getId().toString())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        removed.archive(); competitions.saveAndFlush(removed);
+
+        mvc.perform(as(me, get("/api/teams").param("competitionId", removed.getId().toString())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.teams.length()").value(0))
+                .andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(as(me, get("/api/teams").param("competitionId", visible.getId().toString())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(me, get(TEAMS))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams.length()").value(1))
+                .andExpect(jsonPath("$.teams[0].teamId").value(otherTeam.getId()))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(as(me, get("/api/userprofile/me/profile"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.teamScrapCount").value(1));
+        mvc.perform(as(me, get("/api/teams/me"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams[0].teamId").value(kept.getId()));
+        mvc.perform(as(me, get("/api/teams/" + kept.getId()))).andExpect(status().isOk());
+        mvc.perform(as(me, post("/api/chat-rooms/" + room.getId() + "/messages")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientMessageId\":\"550e8400-e29b-41d4-a716-446655440000\",\"content\":\"계속 대화\"}")))
+                .andExpect(status().isCreated());
+        mvc.perform(as(me, get("/api/chat-rooms/" + room.getId() + "/messages")))
+                .andExpect(status().isOk());
+        assertThat(teamScraps.existsByUser_IdAndTeam_Id(me.getId(), kept.getId())).isTrue();
     }
 
     @Test void listQueriesDoNotGrowWithTheNumberOfItems() throws Exception {

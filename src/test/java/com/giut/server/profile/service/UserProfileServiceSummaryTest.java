@@ -71,7 +71,8 @@ class UserProfileServiceSummaryTest {
         when(teamMemberRepository.countByUserIdAndStatus(12L, TeamMember.Status.ACTIVE)).thenReturn(2L);
         when(competitionScrapRepository.countByUser_IdAndCompetition_PublicationStatus(
                 12L, Competition.PublicationStatus.PUBLISHED)).thenReturn(5L);
-        when(teamScrapRepository.countByUser_IdAndTeam_StatusNot(12L, com.giut.server.team.entity.Team.Status.ARCHIVED)).thenReturn(3L);
+        when(teamScrapRepository.countByUser_IdAndTeam_StatusNotAndTeam_Competition_PublicationStatusNot(
+                12L, com.giut.server.team.entity.Team.Status.ARCHIVED, Competition.PublicationStatus.ARCHIVED)).thenReturn(3L);
         when(profileRecommendationRepository.countByRecommendedUser_Id(12L)).thenReturn(7L);
         when(profileCollaborationRepository.countParticipatedTeams(12L)).thenReturn(4L);
         when(teamApplicationRepository.countByUserIdAndTypeAndStatus(

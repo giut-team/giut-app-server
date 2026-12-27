@@ -32,7 +32,7 @@ public class TeamScrapController {
     private final TeamService teamService;
 
     @GetMapping("/scraps/me")
-    @Operation(summary = "내가 스크랩한 팀 목록", description = "로그인한 사용자가 스크랩한 팀을 최근 스크랩 순으로 조회합니다. 모집 마감된 팀은 포함하고 삭제된 팀은 제외합니다. page는 0부터, size는 기본 10·최대 20입니다.")
+    @Operation(summary = "내가 스크랩한 팀 목록", description = "로그인한 사용자가 스크랩한 팀을 최근 스크랩 순으로 조회합니다. 모집 마감된 팀은 포함하고 삭제된 팀과 삭제된 공모전의 팀은 제외합니다. page는 0부터, size는 기본 10·최대 20입니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "내 팀 스크랩 목록 조회 성공")
     public ResponseEntity<TeamPageResponse> getMyScrappedTeams(

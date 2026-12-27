@@ -427,7 +427,8 @@ public class UserProfileService {
     private MyProfileSummaryResponse toMyProfileSummary(Long userId) {
         long competitionScrapCount = competitionScrapRepository.countByUser_IdAndCompetition_PublicationStatus(
                 userId, Competition.PublicationStatus.PUBLISHED);
-        long teamScrapCount = teamScrapRepository.countByUser_IdAndTeam_StatusNot(userId, Team.Status.ARCHIVED);
+        long teamScrapCount = teamScrapRepository.countByUser_IdAndTeam_StatusNotAndTeam_Competition_PublicationStatusNot(
+                userId, Team.Status.ARCHIVED, Competition.PublicationStatus.ARCHIVED);
         // total·showcased 개수를 따로 두 번 세지 않고 집계 쿼리 하나로 합쳐 쿼리 수를 줄인다.
         PortfolioCountProjection portfolioCounts = portfolioItemRepository.countSummaryByUserId(userId);
         return new MyProfileSummaryResponse(

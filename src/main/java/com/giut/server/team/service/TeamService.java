@@ -105,8 +105,9 @@ public class TeamService {
     public TeamPageResponse getRecruitingTeams(Long userId, Long competitionId, int page, int size) {
         int normalizedPage = Math.max(page, 0);
         int normalizedSize = size <= 0 ? 10 : Math.min(size, 20);
-        Page<Team> teams = teamRepository.findAllByCompetition_IdAndStatus(
+        Page<Team> teams = teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
                 competitionId,
+                Competition.PublicationStatus.ARCHIVED,
                 Team.Status.RECRUITING,
                 PageRequest.of(normalizedPage, normalizedSize, Sort.by(Sort.Direction.DESC, "id"))
         );
@@ -129,7 +130,7 @@ public class TeamService {
     @Transactional(readOnly = true)
     public TeamPageResponse getMyScrappedTeams(Long userId, ScrapPageRequest request) {
         Page<Team> page = teamScrapRepository.findMyAvailableTeams(userId, Team.Status.ARCHIVED,
-                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault()));
+                Competition.PublicationStatus.ARCHIVED, PageRequest.of(request.pageOrDefault(), request.sizeOrDefault()));
         Map<Long, Long> memberCounts = countActiveMembersByTeamId(
                 page.getContent().stream().map(Team::getId).toList());
         List<TeamSummaryResponse> teams = page.getContent().stream()
