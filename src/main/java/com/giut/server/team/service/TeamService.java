@@ -41,6 +41,7 @@ import com.giut.server.user.entity.User;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.global.dto.ScrapPageRequest;
 import com.giut.server.competition.repository.CompetitionRepository;
 import com.giut.server.team.repository.TeamApplicationAnswerRepository;
 import com.giut.server.team.repository.TeamApplicationQuestionRepository;
@@ -123,6 +124,19 @@ public class TeamService {
                 .toList();
         return new TeamPageResponse(summaries, normalizedPage, normalizedSize,
                 teams.getTotalElements(), teams.getTotalPages(), teams.hasNext());
+    }
+
+    @Transactional(readOnly = true)
+    public TeamPageResponse getMyScrappedTeams(Long userId, ScrapPageRequest request) {
+        Page<Team> page = teamScrapRepository.findMyAvailableTeams(userId, Team.Status.ARCHIVED,
+                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault()));
+        Map<Long, Long> memberCounts = countActiveMembersByTeamId(
+                page.getContent().stream().map(Team::getId).toList());
+        List<TeamSummaryResponse> teams = page.getContent().stream()
+                .map(team -> TeamSummaryResponse.of(team, memberCounts.getOrDefault(team.getId(), 0L), true))
+                .toList();
+        return new TeamPageResponse(teams, page.getNumber(), page.getSize(),
+                page.getTotalElements(), page.getTotalPages(), page.hasNext());
     }
 
     @Transactional(readOnly = true)

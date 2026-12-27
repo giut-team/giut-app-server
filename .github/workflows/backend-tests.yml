@@ -77,7 +77,8 @@ jobs:
             --tests '*.AccountLinkRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
-            --tests '*.NotificationMySqlTest'
+            --tests '*.NotificationMySqlTest' \
+            --tests '*.MyScrapListMySqlTest'
 
       - name: Verify that MySQL tests actually ran
         run: |
@@ -97,6 +98,7 @@ jobs:
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
+              "com.giut.server.scrap.MyScrapListMySqlTest",
           ]
           for name in suites:
               report = results / f"TEST-{name}.xml"

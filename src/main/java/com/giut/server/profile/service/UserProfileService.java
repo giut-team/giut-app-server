@@ -27,6 +27,7 @@ import com.giut.server.profile.entity.ProfileTag;
 import com.giut.server.profile.entity.PortfolioItem;
 import com.giut.server.profile.entity.PortfolioItemRole;
 import com.giut.server.team.entity.TeamMember;
+import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.user.entity.User;
 import com.giut.server.profile.entity.UserProfile;
@@ -421,7 +422,7 @@ public class UserProfileService {
     private MyProfileSummaryResponse toMyProfileSummary(Long userId) {
         long competitionScrapCount = competitionScrapRepository.countByUser_IdAndCompetition_PublicationStatus(
                 userId, Competition.PublicationStatus.PUBLISHED);
-        long teamScrapCount = teamScrapRepository.countByUser_Id(userId);
+        long teamScrapCount = teamScrapRepository.countByUser_IdAndTeam_StatusNot(userId, Team.Status.ARCHIVED);
         // total·showcased 개수를 따로 두 번 세지 않고 집계 쿼리 하나로 합쳐 쿼리 수를 줄인다.
         PortfolioCountProjection portfolioCounts = portfolioItemRepository.countSummaryByUserId(userId);
         return new MyProfileSummaryResponse(
