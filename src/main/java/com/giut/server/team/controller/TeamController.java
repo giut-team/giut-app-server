@@ -49,7 +49,7 @@ public class TeamController {
     private final TeamService teamService;
 
     @GetMapping
-    @Operation(summary = "공모전별 모집 중인 팀 목록 조회", description = "공모전 ID로 모집 중인 팀을 최신순으로 조회합니다. 현재 사용자의 북마크 여부를 포함합니다.")
+    @Operation(summary = "공모전별 모집 중인 팀 목록 조회", description = "공모전 ID로 모집 중인 팀을 최신순으로 조회합니다. 삭제된 공모전의 팀은 제외하며 현재 사용자의 북마크 여부를 포함합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "팀 목록 조회 성공")
     public ResponseEntity<TeamPageResponse> getRecruitingTeams(
