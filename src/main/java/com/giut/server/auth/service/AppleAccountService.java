@@ -22,6 +22,7 @@ class AppleAccountService {
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final AppleTokenEncryptor appleTokenEncryptor;
     private final UserWithdrawalService userWithdrawalService;
+    private final LoginSessionService loginSessionService;
 
     /** @param refreshToken Apple이 주지 않았으면 null. 이미 저장한 토큰은 그대로 둔다. */
     @Transactional
@@ -44,7 +45,7 @@ class AppleAccountService {
                 user.getNickname(),
                 user.getRole(),
                 jwtProvider.generateAccessToken(user),
-                jwtProvider.generateRefreshToken(user),
+                loginSessionService.start(user),
                 "Bearer"
         );
     }

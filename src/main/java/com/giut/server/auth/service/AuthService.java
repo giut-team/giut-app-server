@@ -2,8 +2,8 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.request.LoginRequest;
 import com.giut.server.auth.dto.request.SignUpRequest;
-import com.giut.server.auth.dto.response.AccessTokenResponse;
 import com.giut.server.auth.dto.response.LoginResponse;
+import com.giut.server.auth.dto.response.RefreshTokenResponse;
 import com.giut.server.auth.dto.response.SignUpResponse;
 import com.giut.server.user.entity.User;
 import com.giut.server.auth.exception.AuthenticationFailedException;
@@ -28,6 +28,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final AdminLoginRateLimiter adminLoginRateLimiter;
+    private final LoginSessionService loginSessionService;
 
     @Transactional
     public SignUpResponse signUp(Long adminUserId, SignUpRequest request) {
@@ -98,7 +99,7 @@ public class AuthService {
         );
     }
 
-    public AccessTokenResponse refreshAccessToken(String refreshToken) {
+    public RefreshTokenResponse refresh(String refreshToken) {
         JwtProvider.RefreshTokenClaims claims = jwtProvider.readRefreshToken(refreshToken);
         User user = userRepository.findById(claims.userId())
                 .filter(candidate -> candidate.getOauthProvider() != null
@@ -107,7 +108,10 @@ public class AuthService {
                         && candidate.getTokenVersion() == claims.tokenVersion())
                 .orElseThrow(() -> new InvalidTokenException("유효하지 않은 리프레시 토큰입니다."));
 
-        return new AccessTokenResponse(jwtProvider.generateAccessToken(user), "Bearer");
+        String newRefreshToken = loginSessionService.rotate(user, claims)
+                .orElseThrow(() -> new InvalidTokenException("유효하지 않은 리프레시 토큰입니다."));
+
+        return new RefreshTokenResponse(jwtProvider.generateAccessToken(user), newRefreshToken, "Bearer");
     }
 
     @Transactional

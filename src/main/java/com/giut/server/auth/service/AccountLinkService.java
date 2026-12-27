@@ -33,6 +33,7 @@ public class AccountLinkService {
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final NotificationService notificationService;
     private final JwtProvider jwtProvider;
+    private final LoginSessionService loginSessionService;
 
     /** @return 기존 계정으로 로그인한 결과. 새 계정은 삭제된다. */
     @Transactional
@@ -64,7 +65,7 @@ public class AccountLinkService {
                 existing.getNickname(),
                 existing.getRole(),
                 jwtProvider.generateAccessToken(existing),
-                jwtProvider.generateRefreshToken(existing),
+                loginSessionService.start(existing),
                 "Bearer"
         );
     }

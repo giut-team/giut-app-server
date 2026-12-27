@@ -78,6 +78,28 @@ class AuthLogoutSessionTest {
     }
 
     @Test
+    void bearerHeaderTakesPrecedenceOverCookieInEveryFilter() throws Exception {
+        User student = saveStudent();
+        student.verifyUniversityEmail("student@uos.ac.kr");
+        String valid = jwt.generateAccessToken(users.saveAndFlush(student));
+
+        // 폐기된 토큰은 다른 회원의 것으로 만든다. 한 필터만 쿠키를 먼저 봐도 버전이 어긋나 아래 200이 깨진다.
+        User other = User.createOAuthUser(
+                "other@example.com", "다른 학생", User.OAuthProvider.KAKAO, "logout-other-student");
+        other.verifyUniversityEmail("other@uos.ac.kr");
+        // 토큰을 만들기 전에 버전을 올려 valid의 버전(0)과 다르게 한다.
+        other.bumpTokenVersion();
+        String revoked = revokedTokenOf(users.saveAndFlush(other));
+
+        mvc.perform(get("/api/teams/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + valid)
+                        .cookie(new Cookie(ACCESS_COOKIE, revoked)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/teams/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + revoked)
+                        .cookie(new Cookie(ACCESS_COOKIE, valid)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void logoutWithRevokedCookieIsForbiddenWithoutSetCookie() throws Exception {
         User student = saveStudent();
         String revoked = revokedTokenOf(student);

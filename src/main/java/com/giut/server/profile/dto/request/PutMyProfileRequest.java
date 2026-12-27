@@ -45,7 +45,7 @@ public record PutMyProfileRequest(
         @Max(value = 6, message = "학년은 6 이하여야 합니다.")
         Short grade,
 
-        @Schema(description = "프로필 이미지 URL", example = "https://cdn.giut.com/profiles/12.png", nullable = true)
+        @Schema(description = "프로필 이미지 URL. 업로드 API가 준 imageUrl만 넣을 수 있습니다.", example = "https://cdn.giut.com/profiles/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg", nullable = true)
         @Size(max = 2048, message = "프로필 이미지 URL은 2048자 이하여야 합니다.")
         String profileImageUrl,
 

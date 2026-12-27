@@ -50,7 +50,7 @@ public class UploadService {
         // 서명에 실패한 요청은 세지 않도록 URL을 만든 뒤에 센다. 한도를 넘으면 이 URL은 돌려주지 않는다.
         rateLimiter.acquire(memberId);
 
-        return new PresignedUrlResponse(uploadUrl, "https://" + properties.domain() + "/" + key, URL_TTL.toSeconds());
+        return new PresignedUrlResponse(uploadUrl, properties.imageBaseUrl() + key, URL_TTL.toSeconds());
     }
 
     private String directory(PresignedUrlRequest.Purpose purpose) {

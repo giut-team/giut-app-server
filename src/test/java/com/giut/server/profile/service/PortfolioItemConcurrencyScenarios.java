@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,7 +40,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 먼저 시작한 요청은 커밋 직전에 멈춰 두고, 그동안 뒤 요청이 끝나지 않는 것으로 사용자 잠금 대기를 확인한다.
  * H2와 MySQL 하위 클래스가 같은 시나리오를 실행한다.
  */
+@TestPropertySource(properties = {"app.upload.bucket=giut-images", "app.upload.domain=cdn.example.com"})
 abstract class PortfolioItemConcurrencyScenarios {
+
+    private static final String NEW_IMAGE =
+            "https://cdn.example.com/portfolio/b3e1c9d4-8f27-4a65-8c0e-61f5a2d7b834.jpg";
+    private static final String SECOND_NEW_IMAGE =
+            "https://cdn.example.com/portfolio/0d6f7a52-3c1b-4e0f-9a68-5b2d1c7e4f90.jpg";
 
     private static final long BLOCKED_CHECK_MILLIS = 300;
     private static final long TIMEOUT_SECONDS = 5;
@@ -75,14 +82,14 @@ abstract class PortfolioItemConcurrencyScenarios {
     @Test
     void imageUrlsAndLinksAreStoredAsJsonArraysInOrder() {
         UpsertPortfolioItemRequest request = new UpsertPortfolioItemRequest(
-                List.of("https://example.com/2.png", "https://example.com/1.png"),
+                List.of(NEW_IMAGE, SECOND_NEW_IMAGE),
                 List.of("https://github.com/giut", "https://example.com/slides"),
                 "새 프로젝트", "설명", null, null, 3, List.of("BACKEND_DEVELOPER"), "## 새 소개", List.of());
 
         Long id = service.createPortfolioItem(owner.getId(), request).id();
 
         PortfolioItem saved = items.findById(id).orElseThrow();
-        assertThat(saved.getImageUrls()).containsExactly("https://example.com/2.png", "https://example.com/1.png");
+        assertThat(saved.getImageUrls()).containsExactly(NEW_IMAGE, SECOND_NEW_IMAGE);
         assertThat(saved.getLinks()).containsExactly("https://github.com/giut", "https://example.com/slides");
     }
 
@@ -237,7 +244,7 @@ abstract class PortfolioItemConcurrencyScenarios {
     }
 
     private static UpsertPortfolioItemRequest createRequest() {
-        return new UpsertPortfolioItemRequest(List.of("https://example.com/new.png"), List.of(), "새 프로젝트", "설명",
+        return new UpsertPortfolioItemRequest(List.of(NEW_IMAGE), List.of(), "새 프로젝트", "설명",
                 null, null, 3, List.of("BACKEND_DEVELOPER"), "## 새 소개", List.of());
     }
 
