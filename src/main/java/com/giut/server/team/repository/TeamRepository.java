@@ -17,7 +17,7 @@ import java.util.Optional;
 
 public interface TeamRepository extends JpaRepository<Team, Long> {
 
-    @EntityGraph(attributePaths = "collaborationTools")
+    @EntityGraph(attributePaths = {"collaborationTools", "competition"})
     Optional<Team> findWithCollaborationToolsById(Long id);
 
     List<Team> findAllByCompetition_IdOrderByIdDesc(Long competitionId);
