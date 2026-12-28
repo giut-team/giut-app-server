@@ -305,6 +305,27 @@ public class UserProfileService {
         return new MyInterestsResponse(UserProfile.MAX_INTERESTS, selectedTagIds, options);
     }
 
+    @Transactional
+    public MyInterestsResponse updateMyInterests(Long userId, List<Long> interestTagIds) {
+        // 탈퇴하면서 지운 관심 분야가 다시 저장되지 않게, 탈퇴와 같은 회원 행을 먼저 잠그고 상태를 확인한다.
+        userRepository.findByIdForUpdate(userId)
+                .filter(user -> user.getStatus() == User.Status.ACTIVE)
+                .orElseThrow(() -> new ForbiddenException("활성 상태의 사용자만 관심 분야를 저장할 수 있습니다."));
+        // 프로필 수정과 동시에 실행돼도 태그가 섞이지 않게 updateMyProfile과 같은 행을 잠근다.
+        UserProfile profile = userProfileRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("관심 분야를 저장하려면 프로필을 먼저 등록해 주세요."));
+        List<ProfileTag> interests = findTags(interestTagIds, ProfileTag.TagType.INTEREST);
+
+        // replaceRoles와 같은 이유로 delete 직후 flush한다.
+        userProfileTagRepository.deleteByProfile_UserIdAndTag_TagType(userId, ProfileTag.TagType.INTEREST);
+        userProfileTagRepository.flush();
+        userProfileTagRepository.saveAll(interests.stream()
+                .map(tag -> UserProfileTag.create(profile, tag))
+                .toList());
+
+        return getMyInterests(userId);
+    }
+
     private MyProfileResponse saveMyProfile(Long userId, PutMyProfileRequest request) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));

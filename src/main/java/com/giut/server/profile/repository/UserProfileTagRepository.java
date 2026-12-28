@@ -21,4 +21,6 @@ public interface UserProfileTagRepository extends JpaRepository<UserProfileTag, 
     List<UserProfileTag> findAllByProfile_UserIdAndTag_TagTypeOrderByTag_IdAsc(Long userId, ProfileTag.TagType tagType);
 
     void deleteByProfile_UserId(Long userId);
+
+    void deleteByProfile_UserIdAndTag_TagType(Long userId, ProfileTag.TagType tagType);
 }
