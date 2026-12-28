@@ -49,7 +49,7 @@ public class TeamController {
     private final TeamService teamService;
 
     @GetMapping
-    @Operation(summary = "공모전별 모집 중인 팀 목록 조회", description = "공모전 ID로 모집 중인 팀을 최신순으로 조회합니다. 현재 사용자의 북마크 여부를 포함합니다.")
+    @Operation(summary = "공모전별 모집 중인 팀 목록 조회", description = "공모전 ID로 모집 중인 팀을 최신순으로 조회합니다. 삭제된 공모전의 팀은 제외하며 현재 사용자의 북마크 여부를 포함합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "팀 목록 조회 성공")
     public ResponseEntity<TeamPageResponse> getRecruitingTeams(
@@ -245,7 +245,7 @@ public class TeamController {
                     )
             ),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
-            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음 또는 삭제된 공모전의 팀에 활성 팀원이 아닌 사용자가 접근")
     })
     public ResponseEntity<TeamDetailResponse> getTeamDetail(
             Authentication authentication,
@@ -272,10 +272,12 @@ public class TeamController {
                     )
             ),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
-            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음 또는 삭제된 공모전의 팀에 활성 팀원이 아닌 사용자가 접근")
     })
-    public ResponseEntity<TeamMemberListResponse> getTeamMembers(@PathVariable Long teamId) {
-        return ResponseEntity.ok(teamService.getTeamMembers(teamId));
+    public ResponseEntity<TeamMemberListResponse> getTeamMembers(
+            Authentication authentication, @PathVariable Long teamId
+    ) {
+        return ResponseEntity.ok(teamService.getTeamMembers(teamId, Long.valueOf(authentication.getName())));
     }
 
     @GetMapping("/{teamId}/recruitments")
@@ -295,10 +297,12 @@ public class TeamController {
                     )
             ),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
-            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
+            @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음 또는 삭제된 공모전의 팀에 활성 팀원이 아닌 사용자가 접근")
     })
-    public ResponseEntity<TeamRecruitmentListResponse> getTeamRecruitments(@PathVariable Long teamId) {
-        return ResponseEntity.ok(teamService.getTeamRecruitments(teamId));
+    public ResponseEntity<TeamRecruitmentListResponse> getTeamRecruitments(
+            Authentication authentication, @PathVariable Long teamId
+    ) {
+        return ResponseEntity.ok(teamService.getTeamRecruitments(teamId, Long.valueOf(authentication.getName())));
     }
 
     @PostMapping("/{teamId}/applications")
@@ -330,7 +334,7 @@ public class TeamController {
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "신청자 또는 팀을 찾을 수 없음",
+                    description = "신청자 또는 팀을 찾을 수 없거나 삭제된 공모전의 팀",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Resource not Found : 팀을 찾을 수 없습니다.\",\"code\":404}"))
             )
     })
@@ -438,7 +442,7 @@ public class TeamController {
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "팀 또는 승인 대기 중인 신청 내역을 찾을 수 없음",
+                    description = "팀 또는 승인 대기 중인 신청 내역을 찾을 수 없거나 삭제된 공모전의 팀",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"Resource not Found : 승인 대기 중인 참가 신청을 찾을 수 없습니다.\",\"code\":404}"))
             )
     })
@@ -499,6 +503,7 @@ public class TeamController {
     @PostMapping("/{teamId}/invitations")
     @Operation(summary = "팀 합류 제안")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "404", description = "팀 또는 제안 대상자를 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<TeamApplicationResponse> inviteUser(
             Authentication authentication,
             @PathVariable Long teamId,
@@ -520,6 +525,7 @@ public class TeamController {
     @PostMapping("/{teamId}/invitations/{invitationId}/accept")
     @Operation(summary = "팀 합류 제안 수락")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "404", description = "팀 또는 대기 중인 합류 제안을 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<ApproveTeamApplicationResponse> acceptInvitation(
             Authentication authentication,
             @PathVariable Long teamId,

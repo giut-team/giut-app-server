@@ -1,6 +1,7 @@
 package com.giut.server.team.repository;
 
 import com.giut.server.team.entity.Team;
+import com.giut.server.competition.entity.Competition;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,8 +17,11 @@ import java.util.Optional;
 
 public interface TeamRepository extends JpaRepository<Team, Long> {
 
-    @EntityGraph(attributePaths = "collaborationTools")
+    @EntityGraph(attributePaths = {"collaborationTools", "competition"})
     Optional<Team> findWithCollaborationToolsById(Long id);
+
+    @EntityGraph(attributePaths = "competition")
+    Optional<Team> findWithCompetitionById(Long id);
 
     List<Team> findAllByCompetition_IdOrderByIdDesc(Long competitionId);
 
@@ -61,7 +65,9 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     boolean existsByCompetition_IdAndLeader_IdAndStatus(
             Long competitionId, Long leaderUserId, Team.Status status);
 
-    Page<Team> findAllByCompetition_IdAndStatus(Long competitionId, Team.Status status, Pageable pageable);
+    Page<Team> findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
+            Long competitionId, Competition.PublicationStatus excludedCompetitionStatus,
+            Team.Status status, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select team from Team team where team.id = :teamId")

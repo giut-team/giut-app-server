@@ -76,7 +76,7 @@ class PerformanceQueryCountBaselineTest {
         );
         var teamMembers = sqlStatementCounter.measure(
                 "GET /api/teams/{teamId}/members",
-                () -> teamService.getTeamMembers(teamId)
+                () -> teamService.getTeamMembers(teamId, seed.measurementUserId())
         );
         var chatRoomList = sqlStatementCounter.measure(
                 "GET /api/chat-rooms",
@@ -132,7 +132,7 @@ class PerformanceQueryCountBaselineTest {
     private void warmUp(Long userId, Long competitionId, Long teamId, Long chatRoomId) {
         teamService.getRecruitingTeams(userId, competitionId, 0, 10);
         teamService.getTeamDetail(teamId, userId);
-        teamService.getTeamMembers(teamId);
+        teamService.getTeamMembers(teamId, userId);
         chatService.getChatRooms(userId);
         chatService.getMessages(userId, chatRoomId, null, null, 30);
     }

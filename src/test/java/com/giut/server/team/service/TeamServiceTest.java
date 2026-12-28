@@ -213,8 +213,9 @@ class TeamServiceTest {
         Team second = team(13L);
         ReflectionTestUtils.setField(first, "id", 1L);
         ReflectionTestUtils.setField(second, "id", 2L);
-        when(teamRepository.findAllByCompetition_IdAndStatus(
+        when(teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
                 org.mockito.ArgumentMatchers.eq(3L),
+                org.mockito.ArgumentMatchers.eq(Competition.PublicationStatus.ARCHIVED),
                 org.mockito.ArgumentMatchers.eq(Team.Status.RECRUITING),
                 any(Pageable.class))).thenReturn(new PageImpl<>(List.of(first, second)));
         when(teamScrapRepository.findScrappedTeamIds(15L, List.of(1L, 2L)))

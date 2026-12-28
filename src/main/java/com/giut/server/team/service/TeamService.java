@@ -104,8 +104,9 @@ public class TeamService {
     public TeamPageResponse getRecruitingTeams(Long userId, Long competitionId, int page, int size) {
         int normalizedPage = Math.max(page, 0);
         int normalizedSize = size <= 0 ? 10 : Math.min(size, 20);
-        Page<Team> teams = teamRepository.findAllByCompetition_IdAndStatus(
+        Page<Team> teams = teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
                 competitionId,
+                Competition.PublicationStatus.ARCHIVED,
                 Team.Status.RECRUITING,
                 PageRequest.of(normalizedPage, normalizedSize, Sort.by(Sort.Direction.DESC, "id"))
         );
@@ -347,6 +348,7 @@ public class TeamService {
         Team team = teamRepository.findWithCollaborationToolsById(teamId)
                 .map(this::requireAvailableTeam)
                 .orElseThrow(() -> new ResourceNotFoundException("팀을 찾을 수 없습니다."));
+        requireTeamVisibleToUser(team, userId);
         List<TeamMember> activeMembers = teamMemberRepository.findAllByTeamIdAndStatus(
                 teamId,
                 TeamMember.Status.ACTIVE
@@ -382,8 +384,8 @@ public class TeamService {
     }
 
     @Transactional(readOnly = true)
-    public TeamMemberListResponse getTeamMembers(Long teamId) {
-        findTeam(teamId);
+    public TeamMemberListResponse getTeamMembers(Long teamId, Long userId) {
+        requireTeamVisibleToUser(findTeamWithCompetition(teamId), userId);
 
         List<TeamMemberResponse> members = teamMemberRepository
                 .findMemberDetails(teamId, TeamMember.Status.ACTIVE, User.Status.ACTIVE)
@@ -406,8 +408,8 @@ public class TeamService {
     }
 
     @Transactional(readOnly = true)
-    public TeamRecruitmentListResponse getTeamRecruitments(Long teamId) {
-        findTeam(teamId);
+    public TeamRecruitmentListResponse getTeamRecruitments(Long teamId, Long userId) {
+        requireTeamVisibleToUser(findTeamWithCompetition(teamId), userId);
         return new TeamRecruitmentListResponse(teamId, findRecruitmentResponses(teamId));
     }
 
@@ -427,6 +429,7 @@ public class TeamService {
         User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
         Team team = findTeamForUpdate(teamId);
 
+        requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
             throw new ConflictException("모집 중인 팀에만 참가 신청할 수 있습니다.");
         }
@@ -625,6 +628,7 @@ public class TeamService {
         Team team = findTeamForUpdate(teamId);
 
         validateTeamLeader(team, leaderUserId);
+        requireCompetitionAvailableForRecruitment(team);
 
         if(team.getStatus() != Team.Status.RECRUITING) {
             throw new ConflictException("모집 중인 팀만 제안할 수 있습니다.");
@@ -702,6 +706,7 @@ public class TeamService {
     @Transactional(readOnly = true)
     public TeamInvitePreviewResponse previewInviteLink(Long userId, Long teamId, String token) {
         Team team = findTeam(teamId);
+        requireCompetitionAvailableForRecruitment(team);
         TeamInviteLink link = findUsableInviteLink(teamId, token, clock.instant());
         boolean joinable = team.getStatus() == Team.Status.RECRUITING
                 && teamMemberRepository.findByTeamIdAndUserId(teamId, userId).isEmpty()
@@ -716,6 +721,7 @@ public class TeamService {
     public TeamInviteJoinResponse joinViaInviteLink(Long userId, Long teamId, String token) {
         // Use the same team lock as application approval and direct invitations.
         Team team = findTeamForUpdate(teamId);
+        requireCompetitionAvailableForRecruitment(team);
         Instant now = clock.instant();
         TeamInviteLink link = findUsableInviteLink(teamId, token, now);
         requireRecruiting(team);
@@ -789,7 +795,31 @@ public class TeamService {
         );
     }
 
+    private Team findTeamWithCompetition(Long teamId) {
+        return teamRepository.findWithCompetitionById(teamId)
+                .map(this::requireAvailableTeam)
+                .orElseThrow(() -> new ResourceNotFoundException("팀을 찾을 수 없습니다."));
+    }
+
+    private void requireTeamVisibleToUser(Team team, Long userId) {
+        if (isCompetitionArchived(team)
+                && !teamMemberRepository.existsByTeamIdAndUserIdAndStatus(team.getId(), userId, TeamMember.Status.ACTIVE)) {
+            throw new ResourceNotFoundException("팀을 찾을 수 없습니다.");
+        }
+    }
+
+    private boolean isCompetitionArchived(Team team) {
+        return team.getCompetition().getPublicationStatus() == Competition.PublicationStatus.ARCHIVED;
+    }
+
+    private void requireCompetitionAvailableForRecruitment(Team team) {
+        if (isCompetitionArchived(team)) {
+            throw new ResourceNotFoundException("팀을 찾을 수 없습니다.");
+        }
+    }
+
     private void requireRecruiting(Team team) {
+        requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
             throw new ConflictException("모집 중인 팀이 아닙니다.");
         }
