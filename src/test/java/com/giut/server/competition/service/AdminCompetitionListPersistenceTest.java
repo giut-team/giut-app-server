@@ -19,6 +19,7 @@ import com.giut.server.competition.repository.CompetitionVerificationLogReposito
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -646,6 +647,24 @@ class AdminCompetitionListPersistenceTest {
     }
 
     @Test
+    void closedFilterUsesPublicListDeadlineAndCombinesWithPublicationStatus() throws Exception {
+        Instant now = Instant.now();
+        Long expired = createWithPeriod(Competition.PublicationStatus.PUBLISHED, null, now.minusSeconds(60));
+        Long expiredDraft = createWithPeriod(Competition.PublicationStatus.DRAFT, null, now.minusSeconds(60));
+        Long open = createWithPeriod(Competition.PublicationStatus.PUBLISHED, null, now.plusSeconds(3600));
+        Long upcoming = createWithPeriod(Competition.PublicationStatus.PUBLISHED, now.plusSeconds(3600), now.plusSeconds(7200));
+        Long noDeadline = createWithPeriod(Competition.PublicationStatus.PUBLISHED, null, null);
+
+        assertThat(listedIds(get(PATH))).containsExactly(noDeadline, upcoming, open, expiredDraft, expired);
+        assertThat(listedIds(get(PATH).param("closed", "true"))).containsExactly(expiredDraft, expired);
+        assertThat(listedIds(get(PATH).param("closed", "true").param("publicationStatus", "PUBLISHED")))
+                .containsExactly(expired);
+        assertThat(listedIds(get(PATH).param("closed", "false").param("publicationStatus", "PUBLISHED")))
+                .containsExactly(noDeadline, upcoming, open)
+                .containsExactlyInAnyOrderElementsOf(listedIds(get("/api/competitions")));
+    }
+
+    @Test
     void currentStateAndUrlsAreReturnedAfterUpdatesPublishingAndArchiving() throws Exception {
         var created = create(admin, "처음", Competition.Category.ETC, Competition.PublicationStatus.DRAFT);
         assertThat(service.updateByAdmin(otherAdmin.getId(), created.id(),
@@ -691,7 +710,8 @@ class AdminCompetitionListPersistenceTest {
                 .andExpect(jsonPath("$.totalElements").value(0)).andExpect(jsonPath("$.competitions").isEmpty());
         for (String[] param : List.of(new String[]{"page", "-1"}, new String[]{"page", "abc"},
                 new String[]{"size", "0"}, new String[]{"size", "21"}, new String[]{"keyword", "x".repeat(101)},
-                new String[]{"category", "INVALID"}, new String[]{"publicationStatus", "INVALID"})) {
+                new String[]{"category", "INVALID"}, new String[]{"publicationStatus", "INVALID"},
+                new String[]{"closed", "INVALID"})) {
             mvc.perform(as(admin, get(PATH).param(param[0], param[1]))).andExpect(status().isBadRequest());
         }
         for (var tooLarge : List.of(get(PATH).param("page", "2147483647"),
@@ -731,6 +751,20 @@ class AdminCompetitionListPersistenceTest {
         return new UpsertCompetitionRequest(title, category, "검색주최", "대학생", "소개", null, Instant.parse("2099-01-01T00:00:00Z"), state,
                 List.of(new CompetitionUrlRequest(CompetitionUrl.Type.RECRUITMENT,
                         "https://example.com/created/" + (++urlSequence), true)));
+    }
+
+    private Long createWithPeriod(Competition.PublicationStatus state, Instant startAt, Instant endAt) {
+        return service.createByAdmin(admin.getId(), CreateCompetitionRequest.from(new UpsertCompetitionRequest(
+                "마감 필터", Competition.Category.ETC, "검색주최", "대학생", "소개", startAt, endAt, state,
+                List.of(new CompetitionUrlRequest(CompetitionUrl.Type.RECRUITMENT,
+                        "https://example.com/created/" + (++urlSequence), true))))).id();
+    }
+
+    private List<Long> listedIds(MockHttpServletRequestBuilder request) throws Exception {
+        String body = mvc.perform(as(admin, request)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Number> ids = JsonPath.read(body, "$.competitions[*].id");
+        return ids.stream().map(Number::longValue).toList();
     }
 
     private AiCompetitionRequest aiRequest(String url) {

@@ -27,12 +27,14 @@ public record AdminCompetitionSearchRequest(
         Competition.PublicationStatus publicationStatus,
         @Schema(description = "활동 유형. 분야 category와 독립적으로 적용합니다.", example = "HACKATHON")
         Competition.ActivityType activityType,
-        Competition.VerificationStatus verificationStatus
+        Competition.VerificationStatus verificationStatus,
+        @Schema(description = "마감 여부. true면 접수 마감이 지난 공모전만, false면 마감일이 없거나 아직 지나지 않은 공모전만 조회합니다. 생략하면 마감 여부를 가리지 않습니다.")
+        Boolean closed
 ) {
     public AdminCompetitionSearchRequest(Integer page, Integer size, String keyword, Competition.Category category,
                                          Competition.PublicationStatus publicationStatus,
                                          Competition.ActivityType activityType) {
-        this(page, size, keyword, category, publicationStatus, activityType, null);
+        this(page, size, keyword, category, publicationStatus, activityType, null, null);
     }
 
     public int pageOrDefault() { return page == null ? 0 : page; }
