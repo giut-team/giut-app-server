@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 /**
@@ -38,7 +39,8 @@ import java.util.function.LongSupplier;
 @Component
 public class CompetitionListCountCache {
 
-    // 검색어 없는 필터 조합(카테고리 × 활동 유형 × 모집 상태 × 참가 형태, 각각 null 포함 최대 2,160개)에 자주 찾는 검색어와 날짜를 더한 상한이다.
+    // 검색어 없는 필터 조합(카테고리 × 활동 유형 × 모집 상태 × 참가 형태, 각각 null 포함 최대 2,160개)과
+    // 추천의 관심 분야 조합(14개 중 2~3개, 455개)에 자주 찾는 검색어와 날짜를 더한 상한이다.
     // 항목 하나는 검색어(최대 100자)를 포함해 수백 바이트라 상한까지 차도 수 MB 수준이다(예상).
     private static final long MAXIMUM_SIZE = 10_000;
 
@@ -76,9 +78,11 @@ public class CompetitionListCountCache {
      *
      * <p>검색어는 앞뒤 공백을 뺀 값을 받아 소문자로 바꿔 둔다. 검색 조건이 대소문자를 가리지 않으므로
      * ({@code LOWER(...) LIKE 소문자 검색어}) "AI"와 "ai"는 같은 개수를 공유한다. 검색어가 없으면 {@code null}이다.
+     *
+     * <p>카테고리는 고른 순서와 상관없이 같은 개수를 공유한다. 카테고리를 고르지 않았으면 빈 집합이다.
      */
     public record Key(
-            Competition.Category category,
+            Set<Competition.Category> categories,
             Competition.ActivityType activityType,
             CompetitionRecruitmentStatus status,
             String keyword,
@@ -87,6 +91,7 @@ public class CompetitionListCountCache {
             CompetitionParticipationFilter participation
     ) {
         public Key {
+            categories = Set.copyOf(categories);
             keyword = keyword == null ? null : keyword.toLowerCase(Locale.ROOT);
         }
     }
