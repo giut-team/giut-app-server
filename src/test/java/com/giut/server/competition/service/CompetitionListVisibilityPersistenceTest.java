@@ -415,6 +415,9 @@ class CompetitionListVisibilityPersistenceTest {
         mvc.perform(as(unverified, get("/api/competitions"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.competitions[0].id").value(published.getId()));
+        mvc.perform(as(unverified, get("/api/competitions/recommended"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.competitions[0].id").value(published.getId()));
         for (String endpoint : List.of("/api/competitions/top5", "/api/competitions/closing-soon")) {
             String listPath = endpoint.endsWith("closing-soon") ? "$.competitions" : "$";
             mvc.perform(as(unverified, get(endpoint))).andExpect(status().isOk())
@@ -455,6 +458,7 @@ class CompetitionListVisibilityPersistenceTest {
     void anonymousAccessAndInvalidQueryParametersAreStillRejected() throws Exception {
         competition(Competition.PublicationStatus.DRAFT);
         mvc.perform(get("/api/competitions")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/competitions/recommended")).andExpect(status().isUnauthorized());
         for (String[] param : List.of(new String[]{"page", "-1"}, new String[]{"size", "0"},
                 new String[]{"size", "21"}, new String[]{"category", "INVALID"}, new String[]{"status", "DRAFT"},
                 new String[]{"participation", "BOTH"}, new String[]{"participation", "INVALID"})) {
