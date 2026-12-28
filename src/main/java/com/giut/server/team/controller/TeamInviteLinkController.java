@@ -51,7 +51,7 @@ public class TeamInviteLinkController {
     @ApiResponse(responseCode = "400", description = "잘못된 모집 분야 또는 요청")
     @ApiResponse(responseCode = "401", description = "인증 필요")
     @ApiResponse(responseCode = "403", description = "팀장 권한 또는 학교 인증 필요")
-    @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
+    @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음 또는 삭제된 공모전의 팀")
     @ApiResponse(responseCode = "409", description = "팀 모집 또는 정원 마감, 혹은 링크 발급 한도 초과")
     @ApiResponse(responseCode = "500", description = "초대 링크용 프론트 주소 미설정")
     public ResponseEntity<TeamInviteLinkResponse> create(
@@ -72,7 +72,7 @@ public class TeamInviteLinkController {
     @ApiResponse(responseCode = "400", description = "잘못된 토큰 형식")
     @ApiResponse(responseCode = "401", description = "인증 필요")
     @ApiResponse(responseCode = "403", description = "학교 인증 필요")
-    @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없음")
+    @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없거나 삭제된 공모전의 팀")
     @ApiResponse(responseCode = "409", description = "만료·폐기·사용된 링크")
     public ResponseEntity<TeamInvitePreviewResponse> preview(
             Authentication authentication,
@@ -89,7 +89,7 @@ public class TeamInviteLinkController {
     @ApiResponse(responseCode = "400", description = "잘못된 토큰 형식 또는 현재 모집하지 않는 분야")
     @ApiResponse(responseCode = "401", description = "인증 필요")
     @ApiResponse(responseCode = "403", description = "학교 인증 필요")
-    @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없음")
+    @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없거나 삭제된 공모전의 팀")
     @ApiResponse(responseCode = "409", description = "링크 사용 불가, 정원 마감 또는 기존 팀 참여 이력")
     public ResponseEntity<TeamInviteJoinResponse> accept(
             Authentication authentication,

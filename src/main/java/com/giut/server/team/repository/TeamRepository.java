@@ -20,6 +20,9 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     @EntityGraph(attributePaths = {"collaborationTools", "competition"})
     Optional<Team> findWithCollaborationToolsById(Long id);
 
+    @EntityGraph(attributePaths = "competition")
+    Optional<Team> findWithCompetitionById(Long id);
+
     List<Team> findAllByCompetition_IdOrderByIdDesc(Long competitionId);
 
     @Query("""

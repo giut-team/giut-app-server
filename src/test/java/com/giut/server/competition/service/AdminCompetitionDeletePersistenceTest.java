@@ -8,6 +8,10 @@ import com.giut.server.competition.entity.CompetitionScrap;
 import com.giut.server.competition.entity.CompetitionUrl;
 import com.giut.server.competition.entity.CompetitionVerificationLog;
 import com.giut.server.competition.repository.*;
+import com.giut.server.team.entity.TeamApplication;
+import com.giut.server.team.entity.TeamRecruitment;
+import com.giut.server.team.repository.TeamApplicationRepository;
+import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.repository.TeamMemberRepository;
@@ -64,6 +68,8 @@ class AdminCompetitionDeletePersistenceTest {
     @Autowired private TeamMemberRepository members;
     @Autowired private ChatRoomRepository rooms;
     @Autowired private com.giut.server.team.repository.TeamInviteLinkRepository inviteLinks;
+    @Autowired private TeamApplicationRepository applications;
+    @Autowired private TeamRecruitmentRepository recruitments;
     private MockMvc mvc;
     private User admin;
     private User student;
@@ -81,6 +87,8 @@ class AdminCompetitionDeletePersistenceTest {
     void cleanUp() {
         // Only this class's explicit disposable H2 database; dependency order preserves FK safety.
         inviteLinks.deleteAll();
+        applications.deleteAll();
+        recruitments.deleteAll();
         rooms.deleteAll();
         members.deleteAll();
         teams.deleteAll();
@@ -146,6 +154,10 @@ class AdminCompetitionDeletePersistenceTest {
         TeamMember member = members.saveAndFlush(TeamMember.createLeader(team.getId(), student.getId()));
         ChatRoom room = rooms.saveAndFlush(ChatRoom.createTeamRoom(team.getId()));
 
+        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND_DEVELOPER", (short) 1));
+        TeamApplication pending = applications.saveAndFlush(
+                TeamApplication.create(team.getId(), admin.getId(), "BACKEND_DEVELOPER", null));
+
         String token = "a".repeat(43);
         String tokenHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                 .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -184,6 +196,32 @@ class AdminCompetitionDeletePersistenceTest {
         String teamPath = "/api/teams/" + team.getId();
         mvc.perform(as(student, get(teamPath))).andExpect(status().isOk());
         mvc.perform(as(admin, get(teamPath))).andExpect(status().isNotFound());
+        for (String suffix : List.of("/members", "/recruitments")) {
+            mvc.perform(as(student, get(teamPath + suffix))).andExpect(status().isOk());
+            mvc.perform(as(admin, get(teamPath + suffix))).andExpect(status().isNotFound());
+        }
+        mvc.perform(as(student, post(teamPath + "/applications/" + pending.getId() + "/approve"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleCode":"BACKEND_DEVELOPER"}
+                                """))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(student, post(teamPath + "/invite-links")).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleCode":"BACKEND_DEVELOPER"}
+                                """))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(student, post(teamPath + "/invitations")).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteeUserId":%d,"roleCode":"BACKEND_DEVELOPER","message":"함께해요"}
+                                """.formatted(admin.getId())))
+                .andExpect(status().isNotFound());
+        assertThat(applications.findById(pending.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        assertThat(applications.count()).isEqualTo(1);
+        assertThat(inviteLinks.count()).isEqualTo(1);
+        assertThat(members.count()).isEqualTo(1);
+
         mvc.perform(as(admin, post(teamPath + "/applications")).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roleCode":"BACKEND_DEVELOPER","answers":[]}
