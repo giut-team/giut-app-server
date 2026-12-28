@@ -64,7 +64,7 @@ public record PutMyProfileRequest(
 
         @Schema(description = "관심 분야 태그 ID 목록. 선택지는 공모전 카테고리와 같습니다.", example = "[21, 25]")
         @NotNull(message = "관심 분야 목록은 필수입니다. 선택하지 않았다면 빈 배열을 입력하세요.")
-        @Size(max = 3, message = "관심 분야는 최대 3개까지 선택할 수 있습니다.")
+        @Size(max = UserProfile.MAX_INTERESTS, message = "관심 분야는 최대 {max}개까지 선택할 수 있습니다.")
         List<Long> interestTagIds
 ) {
     public PutMyProfileRequest {
