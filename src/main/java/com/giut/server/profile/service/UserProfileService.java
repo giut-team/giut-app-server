@@ -1,5 +1,6 @@
 package com.giut.server.profile.service;
 
+import com.giut.server.profile.dto.response.MyInterestsResponse;
 import com.giut.server.profile.dto.response.MyProfileResponse;
 import com.giut.server.profile.dto.response.MyProfileSummaryResponse;
 import com.giut.server.profile.repository.ProfileRecommendationRepository;
@@ -288,6 +289,20 @@ public class UserProfileService {
         replaceTags(profile, request.skillTagIds(), request.interestTagIds());
 
         return toMyProfileResponse(profile);
+    }
+
+    /** 프로필이 없는 회원도 선택지를 볼 수 있게 고른 목록만 비워서 응답한다. */
+    @Transactional(readOnly = true)
+    public MyInterestsResponse getMyInterests(Long userId) {
+        List<Long> selectedTagIds = userProfileTagRepository
+                .findAllByProfile_UserIdAndTag_TagTypeOrderByTag_IdAsc(userId, ProfileTag.TagType.INTEREST).stream()
+                .map(userProfileTag -> userProfileTag.getTag().getId())
+                .toList();
+        List<ProfileTagSummaryResponse> options = profileTagRepository
+                .findAllByTagTypeOrderByIdAsc(ProfileTag.TagType.INTEREST).stream()
+                .map(ProfileTagSummaryResponse::from)
+                .toList();
+        return new MyInterestsResponse(UserProfile.MAX_INTERESTS, selectedTagIds, options);
     }
 
     private MyProfileResponse saveMyProfile(Long userId, PutMyProfileRequest request) {
