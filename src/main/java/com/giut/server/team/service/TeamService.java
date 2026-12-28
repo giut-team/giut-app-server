@@ -134,7 +134,8 @@ public class TeamService {
         Map<Long, Long> memberCounts = countActiveMembersByTeamId(
                 page.getContent().stream().map(Team::getId).toList());
         List<TeamSummaryResponse> teams = page.getContent().stream()
-                .map(team -> TeamSummaryResponse.of(team, memberCounts.getOrDefault(team.getId(), 0L), true))
+                .map(team -> TeamSummaryResponse.of(team, memberCounts.getOrDefault(team.getId(), 0L), true,
+                        team.getCompetition().getTitle()))
                 .toList();
         return new TeamPageResponse(teams, page.getNumber(), page.getSize(),
                 page.getTotalElements(), page.getTotalPages(), page.hasNext());

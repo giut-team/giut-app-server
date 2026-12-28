@@ -135,6 +135,7 @@ class MyScrapListPersistenceTest {
         mvc.perform(as(me, get(TEAMS).param("size", "1"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.teams[0].teamId").value(closed.getId()))
                 .andExpect(jsonPath("$.teams[0].status").value("CLOSED"))
+                .andExpect(jsonPath("$.teams[0].competitionTitle").value("published"))
                 .andExpect(jsonPath("$.teams[0].scrapped").value(true))
                 .andExpect(jsonPath("$.teams[0].currentMemberCount").value(1))
                 .andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.totalPages").value(2))
@@ -199,7 +200,10 @@ class MyScrapListPersistenceTest {
             Competition competition = competition("count-" + i, Competition.PublicationStatus.PUBLISHED,
                     "2099-01-01T00:00:00Z");
             competitionScraps.saveAndFlush(CompetitionScrap.create(me, competition));
-            teamScraps.saveAndFlush(TeamScrap.create(me, team(competition, "count-team-" + i)));
+            User leader = user("count-leader-" + i);
+            Team team = teams.saveAndFlush(Team.create(competition, leader, "count-team-" + i, null,
+                    Team.ActivityMode.HYBRID, (short) 4, (short) 1, Team.MeetingPlace.CAMPUS));
+            teamScraps.saveAndFlush(TeamScrap.create(me, team));
         }
         var stats = emf.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);

@@ -16,7 +16,7 @@ public interface TeamScrapRepository extends JpaRepository<TeamScrap, Long> {
 
     @Query(value = """
             select t from TeamScrap s join s.team t
-            join fetch t.competition c join fetch t.leader
+            join fetch t.competition c
             where s.user.id = :userId and t.status <> :excludedStatus
               and c.publicationStatus <> :excludedCompetitionStatus
             order by s.id desc
