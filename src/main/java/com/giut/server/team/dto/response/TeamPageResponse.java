@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
 
-@Schema(description = "공모전별 팀 목록")
+@Schema(description = "팀 목록 페이지")
 public record TeamPageResponse(
         List<TeamSummaryResponse> teams,
         int page,

@@ -3,6 +3,8 @@ package com.giut.server.competition.repository;
 import com.giut.server.competition.entity.CompetitionScrap;
 import com.giut.server.competition.entity.Competition;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +13,17 @@ import java.util.Collection;
 import java.util.List;
 
 public interface CompetitionScrapRepository extends JpaRepository<CompetitionScrap, Long> {
+
+    @Query(value = """
+            select c from CompetitionScrap s join s.competition c
+            where s.user.id = :userId and c.publicationStatus = :status
+            order by s.id desc
+            """, countQuery = """
+            select count(s.id) from CompetitionScrap s join s.competition c
+            where s.user.id = :userId and c.publicationStatus = :status
+            """)
+    Page<Competition> findMyPublishedCompetitions(@Param("userId") Long userId,
+            @Param("status") Competition.PublicationStatus status, Pageable pageable);
 
     boolean existsByUser_IdAndCompetition_Id(Long userId, Long competitionId);
 

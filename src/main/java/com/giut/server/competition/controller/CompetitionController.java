@@ -1,6 +1,7 @@
 package com.giut.server.competition.controller;
 
 import com.giut.server.global.dto.ResultDto;
+import com.giut.server.global.dto.ScrapPageRequest;
 import com.giut.server.global.swagger.SwaggerExamples;
 import com.giut.server.competition.dto.request.CompetitionSearchRequest;
 import com.giut.server.competition.dto.request.CompetitionPageRequest;
@@ -23,6 +24,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -65,6 +67,16 @@ public class CompetitionController {
             org.springframework.security.core.Authentication authentication
     ) {
         return ResponseEntity.ok(competitionService.getCompetitions(Long.valueOf(authentication.getName()), request));
+    }
+
+    @GetMapping("/scraps/me")
+    @Operation(summary = "내가 스크랩한 공모전 목록", description = "로그인한 사용자가 스크랩한 게시 공모전을 최근 스크랩 순으로 조회합니다. 모집이 끝난 공모전도 포함하고, 게시 취소된 공모전은 제외합니다. page는 0부터, size는 기본 10·최대 20입니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "200", description = "내 공모전 스크랩 목록 조회 성공")
+    public ResponseEntity<PublicCompetitionListResponse> getMyScrappedCompetitions(
+            Authentication authentication, @Valid @ParameterObject @ModelAttribute ScrapPageRequest request) {
+        return ResponseEntity.ok(competitionService.getMyScrappedCompetitions(
+                Long.valueOf(authentication.getName()), request));
     }
 
     @GetMapping("/top5")

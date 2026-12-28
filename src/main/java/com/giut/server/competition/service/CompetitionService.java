@@ -29,6 +29,7 @@ import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.user.entity.User;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.global.dto.ScrapPageRequest;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.global.util.LikePattern;
@@ -125,6 +126,17 @@ public class CompetitionService {
                 // 캐시된 개수는 늦을 수 있으므로 다음 페이지 여부는 실제로 읽은 결과(size + 1건)로 정한다.
                 slice.hasNext()
         );
+    }
+
+    @Transactional(Transactional.TxType.SUPPORTS)
+    public PublicCompetitionListResponse getMyScrappedCompetitions(Long userId, ScrapPageRequest request) {
+        Page<Competition> page = competitionScrapRepository.findMyPublishedCompetitions(
+                userId, Competition.PublicationStatus.PUBLISHED,
+                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault()));
+        List<Competition> competitions = page.getContent();
+        Set<Long> ids = competitions.stream().map(Competition::getId).collect(Collectors.toSet());
+        return new PublicCompetitionListResponse(toPublicResponses(competitions, Instant.now(), ids),
+                page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages(), page.hasNext());
     }
 
     /**
