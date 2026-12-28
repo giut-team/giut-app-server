@@ -41,7 +41,8 @@ public record ApplyTeamRequest(
         List<@NotNull(message = "회의 가능 시간대에 빈 값을 포함할 수 없습니다.") MeetingTimeSlot> meetingTimeSlots,
 
         @Schema(description = "요일별 회의 가능 시간대. 기존 앱은 생략할 수 있습니다.")
-        @Size(max = 7) List<@NotNull @Valid MeetingAvailability> meetingAvailability
+        @Size(max = 7, message = "회의 가능 요일은 최대 7개까지 선택할 수 있습니다.")
+        List<@NotNull(message = "요일별 회의 가능 시간에 빈 값을 포함할 수 없습니다.") @Valid MeetingAvailability> meetingAvailability
 ) {
     public ApplyTeamRequest(String roleCode, String message, List<TeamApplicationAnswerRequest> answers,
                             Integer weeklyAvailableHours, List<MeetingTimeSlot> meetingTimeSlots) {

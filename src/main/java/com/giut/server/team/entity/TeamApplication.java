@@ -17,6 +17,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 @Entity
@@ -127,8 +128,11 @@ public class TeamApplication extends BaseTimeEntity {
         application.meetingTimeSlots = meetingTimeSlots == null || meetingTimeSlots.isEmpty()
                 ? null : meetingTimeSlots.stream().sorted().toList();
         if (meetingAvailability != null && !meetingAvailability.isEmpty()) {
-            application.meetingAvailability = List.copyOf(meetingAvailability);
-            application.meetingTimeSlots = meetingAvailability.stream()
+            application.meetingAvailability = meetingAvailability.stream()
+                    .map(day -> new MeetingAvailability(day.dayOfWeek(), day.timeSlots().stream().sorted().toList()))
+                    .sorted(Comparator.comparing(MeetingAvailability::dayOfWeek))
+                    .toList();
+            application.meetingTimeSlots = application.meetingAvailability.stream()
                     .flatMap(day -> day.timeSlots().stream()).distinct().sorted().toList();
         }
         return application;
