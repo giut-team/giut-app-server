@@ -1,6 +1,7 @@
 package com.giut.server.profile.service;
 
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.competition.entity.Competition;
 import com.giut.server.profile.entity.ProfileRole;
 import com.giut.server.profile.entity.ProfileTag;
 import com.giut.server.profile.repository.ProfileRoleRepository;
@@ -94,32 +95,35 @@ class DefaultProfileTagPersistenceTest {
         assertThat(first.createdCount()).isZero();
         assertThat(first.existingCount()).isEqualTo(60);
         assertThat(first.skillTagIds()).containsExactlyElementsOf(originalSkills.skillTagIds());
-        assertThat(first.interestTags().createdCount()).isEqualTo(5);
+        assertThat(first.interestTags().createdCount()).isEqualTo(14);
         assertThat(repeated.interestTags().createdCount()).isZero();
-        assertThat(repeated.interestTags().existingCount()).isEqualTo(5);
+        assertThat(repeated.interestTags().existingCount()).isEqualTo(14);
         assertThat(repeated.interestTags().tagIds()).containsExactlyElementsOf(first.interestTags().tagIds());
-        assertThat(tagRepository.count()).isEqualTo(65);
+        assertThat(tagRepository.count()).isEqualTo(74);
         assertThat(linkRepository.count()).isEqualTo(linkCount);
 
         assertReadWorks(token, "SKILL", 60);
-        assertReadWorks(token, "INTEREST", 5);
+        assertReadWorks(token, "INTEREST", 14);
     }
 
     @Test
     void keepsExistingNamesIdsAndCustomTags() {
-        ProfileTag existing = tagRepository.saveAndFlush(ProfileTag.create(ProfileTag.TagType.INTEREST, "it/과학", "it/과학"));
+        ProfileTag renamed = ProfileTag.createInterest(Competition.Category.AI_DATA);
+        ReflectionTestUtils.setField(renamed, "name", "인공지능");
+        ReflectionTestUtils.setField(renamed, "normalizedName", "인공지능");
+        ProfileTag existing = tagRepository.saveAndFlush(renamed);
         ProfileTag custom = tagRepository.saveAndFlush(ProfileTag.create(ProfileTag.TagType.INTEREST, "개인활동", "개인활동"));
 
         var response = service.seedDefaults(admin.getId());
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(response.interestTags().createdCount()).isEqualTo(4);
+        assertThat(response.interestTags().createdCount()).isEqualTo(13);
         assertThat(response.interestTags().existingCount()).isEqualTo(1);
-        assertThat(response.interestTags().tagIds().getFirst()).isEqualTo(existing.getId());
-        assertThat(tagRepository.findById(existing.getId()).orElseThrow().getName()).isEqualTo("it/과학");
+        assertThat(response.interestTags().tagIds()).contains(existing.getId());
+        assertThat(tagRepository.findById(existing.getId()).orElseThrow().getName()).isEqualTo("인공지능");
         assertThat(tagRepository.findById(custom.getId()).orElseThrow().getName()).isEqualTo("개인활동");
-        assertThat(tagRepository.count()).isEqualTo(66);
+        assertThat(tagRepository.count()).isEqualTo(75);
     }
 
     @Test
