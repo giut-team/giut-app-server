@@ -465,8 +465,14 @@ class CompetitionListVisibilityPersistenceTest {
             mvc.perform(as(admin, get("/api/competitions").param(param[0], param[1])))
                     .andExpect(status().isBadRequest());
         }
+        for (String[] param : List.of(new String[]{"page", "-1"}, new String[]{"size", "0"},
+                new String[]{"size", "21"})) {
+            mvc.perform(as(admin, get("/api/competitions/recommended").param(param[0], param[1])))
+                    .andExpect(status().isBadRequest());
+        }
         for (var tooLarge : List.of(get("/api/competitions").param("page", "2147483647"),
-                get("/api/competitions").param("size", "20").param("page", "107374183"))) {
+                get("/api/competitions").param("size", "20").param("page", "107374183"),
+                get("/api/competitions/recommended").param("size", "20").param("page", "107374183"))) {
             mvc.perform(as(admin, tooLarge)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("요청한 페이지가 너무 큽니다."));
         }
