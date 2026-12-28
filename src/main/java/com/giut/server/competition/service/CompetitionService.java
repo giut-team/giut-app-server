@@ -269,6 +269,12 @@ public class CompetitionService {
             specification = specification.and((root, query, builder) ->
                     builder.equal(root.get("verificationStatus"), request.verificationStatus()));
         }
+        if (request.closed() != null) {
+            Instant now = Instant.now();
+            specification = specification.and(request.closed()
+                    ? hasRecruitmentStatus(CompetitionRecruitmentStatus.CLOSED, now)
+                    : deadlineNotPassed(now));
+        }
         Page<Competition> page = competitionRepository.findAll(specification,
                 PageRequest.of(request.pageOrDefault(), request.sizeOrDefault(), Sort.by(Sort.Direction.DESC, "id")));
         List<Long> ids = page.getContent().stream().map(Competition::getId).toList();

@@ -44,7 +44,7 @@ public class AdminCompetitionController {
     private final CompetitionService competitionService;
 
     @GetMapping
-    @Operation(summary = "관리자 공모전 목록 조회", description = "등록 출처와 관계없이 모든 공모전을 ID 내림차순으로 조회합니다. 각 항목의 registrationSource는 생성 이력으로 판별한 등록 출처이며, 관리자 직접 등록(샘플 포함)은 ADMIN, AI 수집 등록은 AI, 회원 제출은 USER, 생성 이력이 없거나 상충해 판별할 수 없으면 UNKNOWN입니다. 기본은 ARCHIVED 제외이며 publicationStatus를 명시하면 해당 게시 상태만 조회합니다(예: AI 등록 후 DRAFT로 바뀐 공모전 확인). keyword, category, activityType, verificationStatus는 AND 조건입니다. 조회수는 증가하지 않습니다.")
+    @Operation(summary = "관리자 공모전 목록 조회", description = "등록 출처와 관계없이 모든 공모전을 ID 내림차순으로 조회합니다. 각 항목의 registrationSource는 생성 이력으로 판별한 등록 출처이며, 관리자 직접 등록(샘플 포함)은 ADMIN, AI 수집 등록은 AI, 회원 제출은 USER, 생성 이력이 없거나 상충해 판별할 수 없으면 UNKNOWN입니다. 기본은 ARCHIVED 제외이며 publicationStatus를 명시하면 해당 게시 상태만 조회합니다(예: AI 등록 후 DRAFT로 바뀐 공모전 확인). closed는 공개 목록과 같은 기준으로 접수 마감 여부를 가립니다(예: 앱에 보이는 공모전은 publicationStatus=PUBLISHED, closed=false). keyword, category, activityType, verificationStatus, closed는 AND 조건입니다. 조회수는 증가하지 않습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "관리자 공모전 목록", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdminCompetitionListResponse.class))),
