@@ -358,6 +358,18 @@ public class TeamService {
                 .forEach(TeamApplication::cancel);
     }
 
+    @Transactional
+    public void leaveTeam(Long userId, Long teamId) {
+        Team team = findTeamForUpdate(teamId);
+        TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
+                .filter(found -> found.getStatus() == TeamMember.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("활성 팀원 정보를 찾을 수 없습니다."));
+        if (member.getRole() == TeamMember.Role.LEADER) {
+            throw new ConflictException("팀장은 탈퇴할 수 없습니다.");
+        }
+        member.leave();
+    }
+
     @Transactional(readOnly = true)
     public TeamDetailResponse getTeamDetail(Long teamId, Long userId) {
         Team team = teamRepository.findWithCollaborationToolsById(teamId)
@@ -724,7 +736,7 @@ public class TeamService {
         requireCompetitionAvailableForRecruitment(team);
         TeamInviteLink link = findUsableInviteLink(teamId, token, clock.instant());
         boolean joinable = team.getStatus() == Team.Status.RECRUITING
-                && teamMemberRepository.findByTeamIdAndUserId(teamId, userId).isEmpty()
+                && !hasBlockingInviteMembership(teamId, userId)
                 && !isTeamFull(team, teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE))
                 && teamRecruitmentRepository.findByTeamIdAndRoleCode(teamId, link.getRoleCode())
                         .filter(recruitment -> !isRecruitmentFull(recruitment))
@@ -742,13 +754,19 @@ public class TeamService {
         requireRecruiting(team);
         TeamRecruitment recruitment = findRecruitment(teamId, link.getRoleCode());
         findActiveUser(userId, "사용자를 찾을 수 없습니다.");
-        if (teamMemberRepository.findByTeamIdAndUserId(teamId, userId).isPresent()) {
+        if (hasBlockingInviteMembership(teamId, userId)) {
             throw new ConflictException("이미 이 팀에 참여한 이력이 있습니다.");
         }
         long activeMemberCount = validateJoinCapacity(team, recruitment);
         TeamMember member = addMember(team, userId, link.getRoleCode(), activeMemberCount);
         link.use(now);
         return new TeamInviteJoinResponse(teamId, member.getId(), link.getRoleCode());
+    }
+
+    private boolean hasBlockingInviteMembership(Long teamId, Long userId) {
+        return teamMemberRepository.findByTeamIdAndUserId(teamId, userId)
+                .filter(member -> member.getStatus() != TeamMember.Status.LEFT)
+                .isPresent();
     }
 
     @Transactional
@@ -864,9 +882,15 @@ public class TeamService {
     }
 
     private TeamMember addMember(Team team, Long userId, String roleCode, long activeMemberCount) {
-        TeamMember member = teamMemberRepository.save(
-                TeamMember.createMember(team.getId(), userId, roleCode)
-        );
+        TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
+                .map(existing -> {
+                    if (existing.getStatus() != TeamMember.Status.LEFT) {
+                        throw new ConflictException("이미 팀 참여 이력이 있어 합류할 수 없습니다.");
+                    }
+                    existing.rejoin(roleCode);
+                    return existing;
+                })
+                .orElseGet(() -> teamMemberRepository.save(TeamMember.createMember(team.getId(), userId, roleCode)));
 
         if (team.getMaxMemberCount() != null
                 && activeMemberCount + 1 >= team.getMaxMemberCount()) {
