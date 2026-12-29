@@ -98,6 +98,12 @@ public class TeamMember extends BaseTimeEntity {
         this.status = Status.LEFT;
     }
 
+    public void rejoin(String roleCode) {
+        this.status = Status.ACTIVE;
+        this.roleCode = roleCode;
+        this.joinedAt = Instant.now();
+    }
+
     public void kick() {
         this.status = Status.KICKED;
     }

@@ -358,6 +358,18 @@ public class TeamService {
                 .forEach(TeamApplication::cancel);
     }
 
+    @Transactional
+    public void leaveTeam(Long userId, Long teamId) {
+        Team team = findTeamForUpdate(teamId);
+        TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
+                .filter(found -> found.getStatus() == TeamMember.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("활성 팀원 정보를 찾을 수 없습니다."));
+        if (member.getRole() == TeamMember.Role.LEADER) {
+            throw new ConflictException("팀장은 탈퇴할 수 없습니다.");
+        }
+        member.leave();
+    }
+
     @Transactional(readOnly = true)
     public TeamDetailResponse getTeamDetail(Long teamId, Long userId) {
         Team team = teamRepository.findWithCollaborationToolsById(teamId)
@@ -864,9 +876,15 @@ public class TeamService {
     }
 
     private TeamMember addMember(Team team, Long userId, String roleCode, long activeMemberCount) {
-        TeamMember member = teamMemberRepository.save(
-                TeamMember.createMember(team.getId(), userId, roleCode)
-        );
+        TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
+                .map(existing -> {
+                    if (existing.getStatus() != TeamMember.Status.LEFT) {
+                        throw new ConflictException("이미 팀 참여 이력이 있어 합류할 수 없습니다.");
+                    }
+                    existing.rejoin(roleCode);
+                    return existing;
+                })
+                .orElseGet(() -> teamMemberRepository.save(TeamMember.createMember(team.getId(), userId, roleCode)));
 
         if (team.getMaxMemberCount() != null
                 && activeMemberCount + 1 >= team.getMaxMemberCount()) {

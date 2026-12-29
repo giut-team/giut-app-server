@@ -401,6 +401,17 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{teamId}/leave")
+    @Operation(summary = "팀 탈퇴", description = "일반 팀원이 자신이 속한 팀에서 탈퇴합니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "204", description = "팀 탈퇴 성공")
+    @ApiResponse(responseCode = "404", description = "팀 또는 본인의 활성 팀원 정보를 찾을 수 없음")
+    @ApiResponse(responseCode = "409", description = "팀장은 탈퇴할 수 없음")
+    public ResponseEntity<Void> leaveTeam(Authentication authentication, @PathVariable Long teamId) {
+        teamService.leaveTeam(Long.valueOf(authentication.getName()), teamId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/{teamId}/close")
     @Operation(summary = "팀 모집 마감", description = "팀장이 팀의 모집 상태를 CLOSED로 변경합니다.")
     @SecurityRequirement(name = "JWT")
