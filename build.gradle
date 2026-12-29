@@ -46,6 +46,7 @@ dependencies {
 	// Test
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 	testRuntimeOnly 'com.h2database:h2'
 	testCompileOnly 'org.projectlombok:lombok'
 	testAnnotationProcessor 'org.projectlombok:lombok'
@@ -81,4 +82,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 실패 이유가 CI 로그에도 나오게 한다.
+	testLogging.exceptionFormat = 'full'
 }
