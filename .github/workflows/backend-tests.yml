@@ -77,6 +77,7 @@ jobs:
             --tests '*.AccountLinkRaceMySqlTest' \
             --tests '*.RefreshTokenRotationRaceMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
+            --tests '*.FlywayMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
             --tests '*.NotificationMySqlTest' \
             --tests '*.MyScrapListMySqlTest'
@@ -98,6 +99,7 @@ jobs:
               "com.giut.server.auth.service.AccountLinkRaceMySqlTest",
               "com.giut.server.auth.service.RefreshTokenRotationRaceMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
+              "com.giut.server.global.config.FlywayMigrationMySqlTest",
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
               "com.giut.server.scrap.MyScrapListMySqlTest",
