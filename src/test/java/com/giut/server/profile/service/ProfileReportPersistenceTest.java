@@ -220,6 +220,15 @@ class ProfileReportPersistenceTest {
         assertThat(reports.count()).isEqualTo(1);
     }
 
+    @Test
+    void adminListRejectsPageBeyondQueryLimit() throws Exception {
+        mvc.perform(as(admin, get("/api/admin/profile-reports").param("size", "100").param("page", "21474836")))
+                .andExpect(status().isOk());
+        mvc.perform(as(admin, get("/api/admin/profile-reports").param("size", "100").param("page", "21474837")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("요청한 페이지가 너무 큽니다."));
+    }
+
     private void completesThenResubmits(String decision) throws Exception {
         long first = submit(reporter, "OTHER", "첫 신고");
         mvc.perform(as(admin, patch("/api/admin/profile-reports/" + first + "/review"))

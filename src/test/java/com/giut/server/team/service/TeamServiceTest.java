@@ -28,6 +28,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.user.repository.UserRepository;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -230,6 +231,18 @@ class TeamServiceTest {
         assertEquals(3L, response.teams().get(1).currentMemberCount());
         assertFalse(response.teams().get(0).scrapped());
         assertTrue(response.teams().get(1).scrapped());
+    }
+
+    @Test
+    void listRejectsPageBeyondQueryLimit() {
+        when(teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
+                any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
+
+        assertTrue(teamService.getRecruitingTeams(15L, 3L, 107_374_182, 20).teams().isEmpty());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> teamService.getRecruitingTeams(15L, 3L, 107_374_183, 20));
+        assertEquals("요청한 페이지가 너무 큽니다.", exception.getMessage());
     }
 
     @Test

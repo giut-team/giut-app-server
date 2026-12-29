@@ -60,6 +60,9 @@ public class ProfileReportService {
     @Transactional(readOnly = true)
     public ProfileReportPageResponse getReports(Long adminUserId, ProfileReport.Status status, int page, int size) {
         findActiveAdmin(adminUserId);
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("요청한 페이지가 너무 큽니다.");
+        }
         PageRequest pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         Page<ProfileReport> reports = status == null

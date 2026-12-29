@@ -105,6 +105,9 @@ public class TeamService {
     public TeamPageResponse getRecruitingTeams(Long userId, Long competitionId, int page, int size) {
         int normalizedPage = Math.max(page, 0);
         int normalizedSize = size <= 0 ? 10 : Math.min(size, 20);
+        if ((long) normalizedPage * normalizedSize > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("요청한 페이지가 너무 큽니다.");
+        }
         Page<Team> teams = teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
                 competitionId,
                 Competition.PublicationStatus.ARCHIVED,
