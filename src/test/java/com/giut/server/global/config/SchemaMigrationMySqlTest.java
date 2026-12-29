@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.util.Arrays;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -222,6 +223,134 @@ class SchemaMigrationMySqlTest {
             assertThat(read(connection, "SELECT GROUP_CONCAT(id) FROM users")).isEqualTo("2");
             assertThat(read(connection, "SELECT GROUP_CONCAT(user_id) FROM login_sessions")).isEqualTo("2");
         });
+    }
+
+    @Test
+    void v48ReplacesOnlyOldInterestsAndKeepsNewChoicesWhenRerun() throws SQLException {
+        withDisposableSchema(connection -> {
+            execute(connection, """
+                    CREATE TABLE profile_tags (
+                        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                        tag_type VARCHAR(20) NOT NULL,
+                        name VARCHAR(80) NOT NULL,
+                        normalized_name VARCHAR(80) NOT NULL,
+                        created_at DATETIME(6) NOT NULL,
+                        UNIQUE KEY uk_profile_tags_type_name (tag_type, normalized_name)
+                    )
+                    """);
+            createTagLinkTable(connection, "user_profile_tags", "user_id");
+            createTagLinkTable(connection, "portfolio_item_skill_tags", "portfolio_item_id");
+            createTagLinkTable(connection, "profile_role_skill_tags", "role_id");
+            // 이름이 같은 SKILL 태그도 종류가 다르므로 지우지 않아야 한다.
+            execute(connection, """
+                    INSERT INTO profile_tags (id, tag_type, name, normalized_name, created_at) VALUES
+                        (1, 'SKILL', 'Python', 'python', NOW(6)), (2, 'SKILL', '데이터', '데이터', NOW(6))
+                    """);
+            String insertOldInterests = """
+                    INSERT INTO profile_tags (tag_type, name, normalized_name, created_at) VALUES
+                        ('INTEREST', 'IT/과학', 'it/과학', NOW(6)), ('INTEREST', '데이터', '데이터', NOW(6)),
+                        ('INTEREST', '창업', '창업', NOW(6)), ('INTEREST', '환경/ESG', '환경/esg', NOW(6)),
+                        ('INTEREST', '문화/예술', '문화/예술', NOW(6))
+                    """;
+            execute(connection, insertOldInterests);
+            // 회원 1은 둘 다, 회원 2는 기술 스택만, 회원 3은 관심 분야만 골랐다.
+            execute(connection, "INSERT INTO user_profile_tags VALUES (1, 1, NOW(6)), (2, 1, NOW(6)), (2, 2, NOW(6))");
+            linkInterest(connection, "user_profile_tags", 1, "데이터");
+            linkInterest(connection, "user_profile_tags", 3, "창업");
+            // 포트폴리오와 역할에도 예전 관심 분야를 가리키는 행이 남아 있다.
+            execute(connection, "INSERT INTO portfolio_item_skill_tags VALUES (1, 1, NOW(6))");
+            execute(connection, "INSERT INTO profile_role_skill_tags VALUES (1, 2, NOW(6))");
+            linkInterest(connection, "portfolio_item_skill_tags", 1, "데이터");
+            linkInterest(connection, "profile_role_skill_tags", 1, "창업");
+            assertThat(readLinkedTags(connection, "portfolio_item_skill_tags")).isEqualTo("SKILL:Python,INTEREST:데이터");
+            assertThat(readLinkedTags(connection, "profile_role_skill_tags")).isEqualTo("SKILL:데이터,INTEREST:창업");
+
+            applyMigration(connection, "V48__link_interest_tags_to_competition_categories.sql");
+
+            String skillTags = "1:Python:python:-,2:데이터:데이터:-";
+            String skillChoices = "1:Python,2:Python,2:데이터";
+            assertThat(readTags(connection, "SKILL")).isEqualTo(skillTags);
+            assertThat(readChoices(connection, "SKILL")).isEqualTo(skillChoices);
+            assertThat(readChoices(connection, "INTEREST")).isNull();
+            assertThat(readLinkedTags(connection, "portfolio_item_skill_tags")).isEqualTo("SKILL:Python");
+            assertThat(readLinkedTags(connection, "profile_role_skill_tags")).isEqualTo("SKILL:데이터");
+            // V48은 적용한 뒤 바꾸지 않으므로 Competition.Category가 아니라 고정 목록과 비교한다.
+            assertThat(Arrays.stream(readTags(connection, "INTEREST").split(","))
+                    .map(tag -> tag.substring(tag.indexOf(':') + 1)))
+                    .containsExactlyInAnyOrder(
+                            "기획/아이디어:기획/아이디어:PLANNING_IDEA",
+                            "광고/마케팅:광고/마케팅:ADVERTISING_MARKETING",
+                            "AI/데이터:ai/데이터:AI_DATA",
+                            "논문/리포트:논문/리포트:PAPER_REPORT",
+                            "영상/UCC/사진:영상/ucc/사진:VIDEO_UCC_PHOTO",
+                            "디자인/캐릭터/웹툰:디자인/캐릭터/웹툰:DESIGN_CHARACTER_WEBTOON",
+                            "웹/모바일/IT:웹/모바일/it:WEB_MOBILE_IT",
+                            "게임/소프트웨어:게임/소프트웨어:GAME_SOFTWARE",
+                            "과학/공학:과학/공학:SCIENCE_ENGINEERING",
+                            "문학/글/시나리오:문학/글/시나리오:LITERATURE_WRITING_SCENARIO",
+                            "건축/건설/인테리어:건축/건설/인테리어:ARCHITECTURE_CONSTRUCTION_INTERIOR",
+                            "네이밍/슬로건:네이밍/슬로건:NAMING_SLOGAN",
+                            "예체능/미술/음악:예체능/미술/음악:ENTERTAINMENT_ART_MUSIC",
+                            "기타:기타:ETC");
+
+            // 회원이 새 관심 분야를 고르고 태그 하나의 이름이 바뀐 뒤, 예전 서버가 카테고리 없는 관심 분야를 다시 만들었다.
+            linkInterest(connection, "user_profile_tags", 1, "AI/데이터");
+            linkInterest(connection, "user_profile_tags", 3, "기타");
+            execute(connection, """
+                    UPDATE profile_tags SET name = '그 외', normalized_name = '그 외' WHERE competition_category = 'ETC'
+                    """);
+            String newInterests = readTags(connection, "INTEREST");
+            execute(connection, insertOldInterests);
+            linkInterest(connection, "user_profile_tags", 3, "창업");
+            rerunMigration(connection, "V48__link_interest_tags_to_competition_categories.sql");
+
+            assertThat(readTags(connection, "INTEREST")).isEqualTo(newInterests);
+            assertThat(readChoices(connection, "INTEREST")).isEqualTo("1:AI/데이터,3:그 외");
+            assertThat(readTags(connection, "SKILL")).isEqualTo(skillTags);
+            assertThat(readChoices(connection, "SKILL")).isEqualTo(skillChoices);
+        });
+    }
+
+    private void createTagLinkTable(Connection connection, String table, String ownerColumn) throws SQLException {
+        execute(connection, """
+                CREATE TABLE %1$s (
+                    %2$s BIGINT NOT NULL,
+                    tag_id BIGINT NOT NULL,
+                    created_at DATETIME(6) NOT NULL,
+                    PRIMARY KEY (%2$s, tag_id),
+                    FOREIGN KEY (tag_id) REFERENCES profile_tags (id)
+                )
+                """.formatted(table, ownerColumn));
+    }
+
+    private void linkInterest(Connection connection, String table, long ownerId, String name) throws SQLException {
+        execute(connection, "INSERT INTO " + table + " SELECT " + ownerId + ", id, NOW(6) FROM profile_tags"
+                + " WHERE tag_type = 'INTEREST' AND name = '" + name + "'");
+    }
+
+    /** 태그마다 "id:이름:normalized_name:카테고리". */
+    private String readTags(Connection connection, String tagType) throws SQLException {
+        return read(connection, """
+                SELECT GROUP_CONCAT(id, ':', name, ':', normalized_name, ':', COALESCE(competition_category, '-')
+                                    ORDER BY id)
+                FROM profile_tags WHERE tag_type = '%s'
+                """.formatted(tagType));
+    }
+
+    /** 회원의 선택마다 "회원 id:태그 이름". */
+    private String readChoices(Connection connection, String tagType) throws SQLException {
+        return read(connection, """
+                SELECT GROUP_CONCAT(upt.user_id, ':', pt.name ORDER BY upt.user_id, pt.id)
+                FROM user_profile_tags upt JOIN profile_tags pt ON pt.id = upt.tag_id WHERE pt.tag_type = '%s'
+                """.formatted(tagType));
+    }
+
+    /** 연결된 태그마다 "종류:이름". */
+    private String readLinkedTags(Connection connection, String table) throws SQLException {
+        return read(connection, """
+                SELECT GROUP_CONCAT(pt.tag_type, ':', pt.name ORDER BY pt.id)
+                FROM %s link JOIN profile_tags pt ON pt.id = link.tag_id
+                """.formatted(table));
     }
 
     /** 인덱스마다 "이름:컬럼:NON_UNIQUE". */
