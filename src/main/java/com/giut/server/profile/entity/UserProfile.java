@@ -12,6 +12,9 @@ import java.util.List;
 
 @Entity @Table(name = "user_profiles") @Getter @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserProfile extends BaseTimeEntity {
+    /** 고를 수 있는 관심 분야 수. 프로필 등록·수정과 관심 분야 저장 API가 함께 쓴다. */
+    public static final int MAX_INTERESTS = 3;
+
     @Id @Column(name = "user_id")
     private Long userId;
 
