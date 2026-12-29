@@ -1,5 +1,6 @@
 package com.giut.server.team.service;
 
+import com.giut.server.competition.entity.Competition;
 import com.giut.server.team.dto.response.TeamScrapResponse;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamScrap;
@@ -26,7 +27,9 @@ public class TeamScrapService {
         User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getStatus() == User.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
-        Team team = teamRepository.findById(teamId)
+        Team team = teamRepository.findWithCompetitionById(teamId)
+                .filter(found -> found.getStatus() != Team.Status.ARCHIVED
+                        && found.getCompetition().getPublicationStatus() != Competition.PublicationStatus.ARCHIVED)
                 .orElseThrow(() -> new ResourceNotFoundException("팀을 찾을 수 없습니다."));
         if (!teamScrapRepository.existsByUser_IdAndTeam_Id(userId, teamId)) {
             teamScrapRepository.save(TeamScrap.create(user, team));

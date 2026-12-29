@@ -43,6 +43,7 @@ public class TeamScrapController {
     @PostMapping("/{teamId}/scrap")
     @Operation(summary = "팀 스크랩 추가", description = "팀을 내 스크랩에 저장합니다.")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없거나 삭제된 팀 또는 삭제된 공모전의 팀")
     public ResponseEntity<TeamScrapResponse> scrap(
             Authentication authentication,
             @PathVariable Long teamId

@@ -118,6 +118,33 @@ class MyScrapListPersistenceTest {
                 .andExpect(jsonPath("$.totalElements").value(2));
     }
 
+    @Test void rejectsAddingHiddenTeamsButAllowsRemovingExistingScraps() throws Exception {
+        Competition published = competition("published", Competition.PublicationStatus.PUBLISHED, "2099-01-01T00:00:00Z");
+        Competition archived = competition("archived", Competition.PublicationStatus.ARCHIVED, "2099-01-01T00:00:00Z");
+        Team archivedTeam = team(published, "archived team");
+        archivedTeam.archive();
+        teams.saveAndFlush(archivedTeam);
+        Team hiddenTeam = team(archived, "hidden team");
+        Team visible = team(published, "visible team");
+
+        for (Team hidden : java.util.List.of(archivedTeam, hiddenTeam)) {
+            String path = "/api/teams/" + hidden.getId() + "/scrap";
+            mvc.perform(as(me, post(path))).andExpect(status().isNotFound());
+            assertThat(teamScraps.existsByUser_IdAndTeam_Id(me.getId(), hidden.getId())).isFalse();
+
+            teamScraps.saveAndFlush(TeamScrap.create(me, hidden));
+            mvc.perform(as(me, post(path))).andExpect(status().isNotFound());
+            mvc.perform(as(me, delete(path))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.scrapped").value(false));
+            assertThat(teamScraps.existsByUser_IdAndTeam_Id(me.getId(), hidden.getId())).isFalse();
+        }
+
+        String path = "/api/teams/" + visible.getId() + "/scrap";
+        mvc.perform(as(me, post(path))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.scrapped").value(true));
+        mvc.perform(as(me, delete(path))).andExpect(status().isOk());
+    }
+
     @Test void teamsAreIsolatedOrderedAndPagedIncludingClosedExcludingArchived() throws Exception {
         Competition competition = competition("published", Competition.PublicationStatus.PUBLISHED, "2099-01-01T00:00:00Z");
         Team first = team(competition, "first");
