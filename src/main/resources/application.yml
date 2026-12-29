@@ -1,3 +1,9 @@
+spring:
+  flyway:
+    # 이미 쓰던 DB에 처음 켜면 V48까지는 적용한 것으로 기록하고 db/migration의 V49부터 실행한다.
+    # 켜는 것은 서버마다 환경변수 SPRING_FLYWAY_ENABLED=true로 한다.
+    baseline-on-migrate: true
+    baseline-version: 48
 management:
   health:
     mail:
