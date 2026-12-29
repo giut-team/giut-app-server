@@ -6,6 +6,7 @@ import com.giut.server.competition.dto.request.CompetitionUrlRequest;
 import com.giut.server.competition.dto.request.AiCompetitionRequest;
 import com.giut.server.competition.dto.request.CompetitionParticipationFilter;
 import com.giut.server.competition.dto.request.CompetitionSearchRequest;
+import com.giut.server.competition.dto.request.CompetitionSort;
 import com.giut.server.competition.dto.request.CompetitionPageRequest;
 import com.giut.server.competition.dto.request.AdminCompetitionSearchRequest;
 import com.giut.server.competition.dto.request.UpsertCompetitionRequest;
@@ -102,16 +103,47 @@ public class CompetitionService {
         }
         specification = specification.and(applicationPeriodOverlaps(request.from(), request.to()));
 
-        // 목록은 COUNT 없이 size + 1건만 읽고(Slice), 전체 개수는 따로 구한다.
-        Specification<Competition> listSpecification = specification;
-        Pageable pageable = PageRequest.of(
-                request.pageOrDefault(), request.sizeOrDefault(), request.sortOrDefault().toSort());
-        Slice<Competition> slice = competitionRepository.findBy(listSpecification, query -> query.slice(pageable));
-
-        LongSupplier totalCounter = () -> competitionListCountCache.get(
-                new CompetitionListCountCache.Key(request.category(), request.activityType(), request.status(),
+        return readPublicPage(
+                userId,
+                specification,
+                PageRequest.of(request.pageOrDefault(), request.sizeOrDefault(), request.sortOrDefault().toSort()),
+                new CompetitionListCountCache.Key(
+                        request.category() == null ? Set.of() : Set.of(request.category()),
+                        request.activityType(), request.status(),
                         request.normalizedKeyword(), request.from(), request.to(), request.participation()),
-                () -> competitionRepository.count(listSpecification));
+                now
+        );
+    }
+
+    /** 카테고리 중 하나에 속하는 공개 공모전을 조회수순으로 읽는다. 카테고리가 비어 있으면 전체에서 읽는다. */
+    @Transactional(Transactional.TxType.SUPPORTS)
+    public PublicCompetitionListResponse getMostViewedCompetitions(
+            Long userId, Set<Competition.Category> categories, int page, int size) {
+        Instant now = Instant.now();
+        Specification<Competition> specification = publishedCompetition().and(deadlineNotPassed(now));
+        if (!categories.isEmpty()) {
+            specification = specification.and(hasCategoryIn(categories));
+        }
+        return readPublicPage(
+                userId,
+                specification,
+                PageRequest.of(page, size, CompetitionSort.VIEWS.toSort()),
+                new CompetitionListCountCache.Key(categories, null, null, null, null, null, null),
+                now
+        );
+    }
+
+    /** 목록은 COUNT 없이 size + 1건만 읽고(Slice), 전체 개수는 따로 구한다. */
+    private PublicCompetitionListResponse readPublicPage(
+            Long userId,
+            Specification<Competition> specification,
+            Pageable pageable,
+            CompetitionListCountCache.Key countKey,
+            Instant now
+    ) {
+        Slice<Competition> slice = competitionRepository.findBy(specification, query -> query.slice(pageable));
+        LongSupplier totalCounter = () -> competitionListCountCache.get(
+                countKey, () -> competitionRepository.count(specification));
         Page<Competition> competitionPage = new PageImpl<>(
                 slice.getContent(), pageable, totalElements(slice, pageable, totalCounter));
         List<PublicCompetitionResponse> responses = toPublicResponses(
@@ -611,6 +643,10 @@ public class CompetitionService {
 
     private Specification<Competition> hasCategory(Competition.Category category) {
         return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("category"), category);
+    }
+
+    private Specification<Competition> hasCategoryIn(Set<Competition.Category> categories) {
+        return (root, query, criteriaBuilder) -> root.get("category").in(categories);
     }
 
     private Specification<Competition> hasActivityType(Competition.ActivityType activityType) {

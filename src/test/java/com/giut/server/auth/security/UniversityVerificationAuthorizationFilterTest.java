@@ -69,11 +69,13 @@ class UniversityVerificationAuthorizationFilterTest {
         var listResult = invoke("GET", "/api/competitions");
         var top5Result = invoke("GET", "/api/competitions/top5");
         var closingSoonResult = invoke("GET", "/api/competitions/closing-soon");
+        var recommendedResult = invoke("GET", "/api/competitions/recommended");
         var detailResult = invoke("GET", "/api/competitions/12");
 
         assertThat(listResult.continued()).isTrue();
         assertThat(top5Result.continued()).isTrue();
         assertThat(closingSoonResult.continued()).isTrue();
+        assertThat(recommendedResult.continued()).isTrue();
         assertThat(detailResult.continued()).isTrue();
         verifyNoInteractions(userRepository);
     }
@@ -84,6 +86,7 @@ class UniversityVerificationAuthorizationFilterTest {
         when(userRepository.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn(false);
 
         assertDenied(invoke("GET", "/api/competitions/internal-metrics"));
+        assertDenied(invoke("GET", "/api/competitions/recommended/x"));
     }
 
     @Test
@@ -93,12 +96,14 @@ class UniversityVerificationAuthorizationFilterTest {
 
         var profileResult = invoke("GET", "/api/profile");
         var scrapResult = invoke("POST", "/api/competitions/12/scrap");
+        var recommendedPostResult = invoke("POST", "/api/competitions/recommended");
         var shareAnotherProfileResult = invoke("POST", "/api/users/13/profile-share-links");
 
         assertDenied(profileResult);
         assertDenied(scrapResult);
+        assertDenied(recommendedPostResult);
         assertDenied(shareAnotherProfileResult);
-        verify(userRepository, times(3)).existsByIdAndUniversityVerifiedAtIsNotNull(42L);
+        verify(userRepository, times(4)).existsByIdAndUniversityVerifiedAtIsNotNull(42L);
     }
 
     @Test

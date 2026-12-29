@@ -5,10 +5,12 @@ import com.giut.server.global.dto.ScrapPageRequest;
 import com.giut.server.global.swagger.SwaggerExamples;
 import com.giut.server.competition.dto.request.CompetitionSearchRequest;
 import com.giut.server.competition.dto.request.CompetitionPageRequest;
+import com.giut.server.competition.dto.request.RecommendedCompetitionRequest;
 import com.giut.server.competition.dto.response.CompetitionScrapResponse;
 import com.giut.server.competition.dto.response.PublicCompetitionDetailResponse;
 import com.giut.server.competition.dto.response.PublicCompetitionListResponse;
 import com.giut.server.competition.dto.response.PublicCompetitionResponse;
+import com.giut.server.competition.service.CompetitionRecommendationService;
 import com.giut.server.competition.service.CompetitionService;
 import com.giut.server.competition.service.CompetitionTop5Cache;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +43,7 @@ public class CompetitionController {
 
     private final CompetitionService competitionService;
     private final CompetitionTop5Cache top5Cache;
+    private final CompetitionRecommendationService competitionRecommendationService;
 
     @GetMapping
     @Operation(
@@ -105,6 +108,22 @@ public class CompetitionController {
             @Valid @ParameterObject @ModelAttribute CompetitionPageRequest request,
             org.springframework.security.core.Authentication authentication) {
         return ResponseEntity.ok(competitionService.getClosingSoonCompetitions(
+                Long.valueOf(authentication.getName()), request));
+    }
+
+    @GetMapping("/recommended")
+    @Operation(summary = "추천 공모전 조회", description = "내가 고른 관심 분야의 게시 공모전을 조회수 순, 조회수가 같으면 최근 등록 순으로 조회합니다. 고른 관심 분야가 없거나 프로필이 없으면 전체 공모전에서 조회합니다. 마감된 공모전은 제외합니다. 고른 관심 분야에 공모전이 적어도 다른 분야로 채우지 않습니다. page는 0부터 시작하며 size는 기본 10, 최대 20입니다. 관심 분야는 PUT /api/users/me/interests로 저장합니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "추천 공모전 조회 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PublicCompetitionListResponse.class), examples = @ExampleObject(value = SwaggerExamples.COMPETITION_PAGE))),
+            @ApiResponse(responseCode = "400", description = "page 또는 size 오류"),
+            @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
+            @ApiResponse(responseCode = "500", description = "서버 내부 오류")
+    })
+    public ResponseEntity<PublicCompetitionListResponse> getRecommendedCompetitions(
+            @Valid @ParameterObject @ModelAttribute RecommendedCompetitionRequest request,
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(competitionRecommendationService.getRecommendedCompetitions(
                 Long.valueOf(authentication.getName()), request));
     }
 

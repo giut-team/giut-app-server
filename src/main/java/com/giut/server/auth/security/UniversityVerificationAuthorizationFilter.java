@@ -111,6 +111,7 @@ public class UniversityVerificationAuthorizationFilter extends OncePerRequestFil
         return "/api/competitions".equals(path)
                 || "/api/competitions/top5".equals(path)
                 || "/api/competitions/closing-soon".equals(path)
+                || "/api/competitions/recommended".equals(path)
                 || path.matches("/api/competitions/\\d+");
     }
 
