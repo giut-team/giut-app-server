@@ -1,6 +1,7 @@
 package com.giut.server.team.dto.request;
 
 import com.giut.server.team.entity.TeamApplication.MeetingTimeSlot;
+import com.giut.server.team.entity.MeetingAvailability;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -37,13 +38,38 @@ public record ApplyTeamRequest(
         @Schema(description = "회의 가능 시간대. 생략하거나 빈 배열로 보낼 수 있습니다. 1개 이상 선택하면 weeklyAvailableHours도 입력해야 합니다.",
                 example = "[\"MORNING\",\"EVENING\"]")
         @Size(max = 3, message = "회의 가능 시간대는 최대 3개까지 선택할 수 있습니다.")
-        List<@NotNull(message = "회의 가능 시간대에 빈 값을 포함할 수 없습니다.") MeetingTimeSlot> meetingTimeSlots
+        List<@NotNull(message = "회의 가능 시간대에 빈 값을 포함할 수 없습니다.") MeetingTimeSlot> meetingTimeSlots,
+
+        @Schema(description = "요일별 회의 가능 시간대. 기존 앱은 생략할 수 있습니다.")
+        @Size(max = 7, message = "회의 가능 요일은 최대 7개까지 선택할 수 있습니다.")
+        List<@NotNull(message = "요일별 회의 가능 시간에 빈 값을 포함할 수 없습니다.") @Valid MeetingAvailability> meetingAvailability
 ) {
+    public ApplyTeamRequest(String roleCode, String message, List<TeamApplicationAnswerRequest> answers,
+                            Integer weeklyAvailableHours, List<MeetingTimeSlot> meetingTimeSlots) {
+        this(roleCode, message, answers, weeklyAvailableHours, meetingTimeSlots, null);
+    }
+
+    @AssertTrue(message = "같은 요일이나 같은 요일의 시간대를 중복 선택할 수 없습니다.")
+    @JsonIgnore
+    @Schema(hidden = true)
+    public boolean isMeetingAvailabilityUnique() {
+        if (meetingAvailability == null) return true;
+        var days = new HashSet<java.time.DayOfWeek>();
+        for (var day : meetingAvailability) {
+            if (day == null) continue;
+            if (!days.add(day.dayOfWeek())) return false;
+            if (day.timeSlots() != null && new HashSet<>(day.timeSlots()).size() != day.timeSlots().size()) return false;
+        }
+        return true;
+    }
+
     @AssertTrue(message = "회의 가능 시간대를 선택하면 주간 투자 가능 시간도 입력해야 합니다.")
     @JsonIgnore
     @Schema(hidden = true)
     public boolean isMeetingTimeSlotsWithWeeklyHours() {
-        return meetingTimeSlots == null || meetingTimeSlots.isEmpty() || weeklyAvailableHours != null;
+        return weeklyAvailableHours != null
+                || ((meetingTimeSlots == null || meetingTimeSlots.isEmpty())
+                    && (meetingAvailability == null || meetingAvailability.isEmpty()));
     }
 
     @AssertTrue(message = "회의 가능 시간대는 한 번씩만 선택할 수 있습니다.")

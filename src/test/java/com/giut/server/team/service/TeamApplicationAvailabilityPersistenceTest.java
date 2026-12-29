@@ -18,6 +18,7 @@ import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -119,6 +120,66 @@ class TeamApplicationAvailabilityPersistenceTest {
     }
 
     @Test
+    void savesAndReturnsOnlySelectedWeekdaysWithTheirTimeSlots() throws Exception {
+        submit("""
+                ,"weeklyAvailableHours":5,"meetingAvailability":[
+                    {"dayOfWeek":"TUESDAY","timeSlots":["EVENING"]},
+                    {"dayOfWeek":"WEDNESDAY","timeSlots":["AFTERNOON"]}
+                ]
+                """).andExpect(status().isCreated());
+
+        mvc.perform(as(applicant, get(MY_APPLICATIONS))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications[0].meetingAvailability.length()").value(2))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[0].dayOfWeek").value("TUESDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[0].timeSlots[0]").value("EVENING"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].dayOfWeek").value("WEDNESDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].timeSlots[0]").value("AFTERNOON"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[0]").value("AFTERNOON"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[1]").value("EVENING"));
+    }
+
+    @Test
+    void sortsAvailabilityAndUsesItInsteadOfLegacyTimeSlots() throws Exception {
+        submit("""
+                ,"weeklyAvailableHours":5,"meetingTimeSlots":["AFTERNOON"],"meetingAvailability":[
+                    {"dayOfWeek":"FRIDAY","timeSlots":["EVENING","MORNING"]},
+                    {"dayOfWeek":"MONDAY","timeSlots":["MORNING"]}
+                ]
+                """).andExpect(status().isCreated());
+
+        mvc.perform(as(applicant, get(MY_APPLICATIONS))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[0].dayOfWeek").value("MONDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].dayOfWeek").value("FRIDAY"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].timeSlots[0]").value("MORNING"))
+                .andExpect(jsonPath("$.applications[0].meetingAvailability[1].timeSlots[1]").value("EVENING"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots.length()").value(2))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[0]").value("MORNING"))
+                .andExpect(jsonPath("$.applications[0].meetingTimeSlots[1]").value("EVENING"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            ,"meetingAvailability":[{"dayOfWeek":"TUESDAY","timeSlots":["EVENING"]}] | 회의 가능 시간대를 선택하면 주간 투자 가능 시간도 입력해야 합니다.
+            ,"weeklyAvailableHours":5,"meetingAvailability":[{"dayOfWeek":"TUESDAY","timeSlots":["EVENING","EVENING"]}] | 같은 요일이나 같은 요일의 시간대를 중복 선택할 수 없습니다.
+            ,"weeklyAvailableHours":5,"meetingAvailability":[{"dayOfWeek":"TUESDAY","timeSlots":[]}] | 요일마다 회의 가능 시간대를 하나 이상 선택해야 합니다.
+            ,"weeklyAvailableHours":5,"meetingAvailability":[{"timeSlots":["EVENING"]}] | 요일은 필수입니다.
+            """)
+    void rejectsInvalidWeekdayAvailability(String fields, String message) throws Exception {
+        submit(fields).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(message));
+    }
+
+    @Test
+    void rejectsDuplicateWeekdays() throws Exception {
+        submit("""
+                ,"weeklyAvailableHours":5,"meetingAvailability":[
+                    {"dayOfWeek":"TUESDAY","timeSlots":["MORNING"]},
+                    {"dayOfWeek":"TUESDAY","timeSlots":["EVENING"]}
+                ]
+                """).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void submittedAvailabilityAndAnswersAreVisibleToApplicantAndTeamLeader() throws Exception {
         submit(",\"weeklyAvailableHours\":20,\"meetingTimeSlots\":[\"EVENING\",\"MORNING\"]")
                 .andExpect(status().isCreated())
@@ -145,6 +206,7 @@ class TeamApplicationAvailabilityPersistenceTest {
                     .andExpect(jsonPath("$.applications[0].weeklyAvailableHours").value(20))
                     .andExpect(jsonPath("$.applications[0].meetingTimeSlots[0]").value("MORNING"))
                     .andExpect(jsonPath("$.applications[0].meetingTimeSlots[1]").value("EVENING"))
+                    .andExpect(jsonPath("$.applications[0].meetingAvailability").isEmpty())
                     .andExpect(jsonPath("$.applications[0].answers[0].answer").value("백엔드 구현에 참여하고 싶습니다."));
         }
         User other = createUser("다른 사용자");

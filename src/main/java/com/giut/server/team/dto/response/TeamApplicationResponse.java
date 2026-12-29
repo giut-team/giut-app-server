@@ -1,6 +1,7 @@
 package com.giut.server.team.dto.response;
 
 import com.giut.server.team.entity.TeamApplication;
+import com.giut.server.team.entity.MeetingAvailability;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
@@ -53,7 +54,10 @@ public record TeamApplicationResponse(
 
         @Schema(description = "회의 가능 시간대. 선택하지 않았으면 빈 배열입니다.",
                 example = "[\"MORNING\",\"EVENING\"]")
-        List<TeamApplication.MeetingTimeSlot> meetingTimeSlots
+        List<TeamApplication.MeetingTimeSlot> meetingTimeSlots,
+
+        @Schema(description = "요일별 회의 가능 시간대. 요일 정보가 없는 기존 지원서는 빈 배열입니다.")
+        List<MeetingAvailability> meetingAvailability
 ) {
 
     public static TeamApplicationResponse of(
@@ -84,7 +88,8 @@ public record TeamApplicationResponse(
                 team,
                 applicantNickname,
                 application.getWeeklyAvailableHours(),
-                application.getMeetingTimeSlots() == null ? List.of() : List.copyOf(application.getMeetingTimeSlots())
+                application.getMeetingTimeSlots() == null ? List.of() : List.copyOf(application.getMeetingTimeSlots()),
+                application.getMeetingAvailability() == null ? List.of() : List.copyOf(application.getMeetingAvailability())
         );
     }
 }
