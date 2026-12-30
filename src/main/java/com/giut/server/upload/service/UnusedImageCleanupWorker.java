@@ -1,5 +1,6 @@
 package com.giut.server.upload.service;
 
+import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.upload.config.UploadCleanupProperties;
 import com.giut.server.upload.config.UploadCleanupProperties.Mode;
 import com.giut.server.upload.config.UploadProperties;
@@ -17,6 +18,7 @@ import java.util.concurrent.Executors;
 class UnusedImageCleanupWorker {
 
     private final UnusedImageCleaner cleaner;
+    private final DiscordAlertService discordAlertService;
     private final Mode mode;
     private final boolean enabled;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
@@ -26,8 +28,9 @@ class UnusedImageCleanupWorker {
     });
 
     UnusedImageCleanupWorker(UnusedImageCleaner cleaner, UploadProperties uploadProperties,
-                             UploadCleanupProperties cleanupProperties) {
+                             UploadCleanupProperties cleanupProperties, DiscordAlertService discordAlertService) {
         this.cleaner = cleaner;
+        this.discordAlertService = discordAlertService;
         this.mode = cleanupProperties.mode();
         this.enabled = mode != Mode.OFF && uploadProperties.configured();
     }
@@ -42,6 +45,7 @@ class UnusedImageCleanupWorker {
                 cleaner.clean(mode);
             } catch (RuntimeException e) {
                 log.warn("Unused image cleanup failed. It will run again tomorrow.", e);
+                discordAlertService.notifyJobError("사용하지 않는 사진 정리", e);
             }
         });
     }

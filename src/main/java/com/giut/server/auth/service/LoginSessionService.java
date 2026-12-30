@@ -3,6 +3,7 @@ package com.giut.server.auth.service;
 import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +25,7 @@ class LoginSessionService {
     private final LoginSessionRepository loginSessionRepository;
     private final JwtProvider jwtProvider;
     private final Clock clock;
+    private final DiscordAlertService discordAlertService;
 
     @Value("${jwt.refresh-expiration-time}")
     private long refreshTokenLifetimeMillis;
@@ -64,6 +66,11 @@ class LoginSessionService {
     /** 만료된 기록에 묶인 토큰은 함께 만료돼 더 쓸 수 없으므로 지운다. */
     @Scheduled(initialDelayString = "5m", fixedDelayString = "1h")
     void deleteExpired() {
-        loginSessionRepository.deleteExpired(clock.instant());
+        try {
+            loginSessionRepository.deleteExpired(clock.instant());
+        } catch (RuntimeException e) {
+            log.error("Expired login session cleanup failed. It will run again in an hour.", e);
+            discordAlertService.notifyJobError("만료된 로그인 기록 정리", e);
+        }
     }
 }
