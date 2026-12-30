@@ -140,8 +140,8 @@ class UniversityEmailVerificationCodeStoreTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"STUDENT@uos.ac.kr", "student+1@uos.ac.kr"})
-    void wrongAnswersFromSeveralAccountsBlockOnlyThatEmailRegardlessOfCaseAndAlias(String sameEmail) {
+    @ValueSource(strings = {"STUDENT@uos.ac.kr", "Student@uos.ac.kr"})
+    void wrongAnswersFromSeveralAccountsBlockOnlyThatEmailRegardlessOfCase(String sameEmail) {
         var first = issue(1L, EMAIL);
         var second = issue(2L, sameEmail);
         var secondOther = issue(2L, "other@uos.ac.kr");

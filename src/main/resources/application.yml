@@ -16,3 +16,6 @@ management:
     health:
       show-details: never
       show-components: never
+university-email:
+  # 학교 이메일의 HMAC 키. 32바이트를 Base64로 적으며, 없으면 서버가 시작하지 않는다.
+  hash-key: ${UNIVERSITY_EMAIL_HASH_KEY:}

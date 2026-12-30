@@ -20,6 +20,7 @@ DB_URL='jdbc:mysql://localhost:3306/giut_perf?serverTimezone=Asia/Seoul&characte
 DB_USERNAME='root' \
 DB_PASSWORD='로컬_MySQL_비밀번호' \
 JWT_SECRET='로컬_JWT_SECRET' \
+UNIVERSITY_EMAIL_HASH_KEY='로컬_HMAC_키' \
 PERF_SEED_ENABLED=true \
 PERF_SEED_CONFIRMATION='CREATE_PERFORMANCE_DATA' \
 PERF_SEED_PASSWORD='성능측정계정_비밀번호' \
@@ -58,6 +59,7 @@ DB_URL='jdbc:mysql://localhost:3306/giut_perf?serverTimezone=Asia/Seoul&characte
 DB_USERNAME='root' \
 DB_PASSWORD='로컬_MySQL_비밀번호' \
 JWT_SECRET='로컬_JWT_SECRET' \
+UNIVERSITY_EMAIL_HASH_KEY='로컬_HMAC_키' \
 ./gradlew bootRun
 ```
 
