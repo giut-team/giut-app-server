@@ -1,5 +1,6 @@
 package com.giut.server.notification.service;
 
+import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.notification.config.PushProperties;
 import com.giut.server.notification.push.PushGateway;
 import com.giut.server.notification.push.PushGateway.PushReceipt;
@@ -37,21 +38,25 @@ public class PushDispatchWorker {
     public static final String CONFIGURATION_ERROR_LOG_PREFIX = "PUSH_CONFIGURATION_ERROR";
     private static final Logger log = LoggerFactory.getLogger(PushDispatchWorker.class);
     private static final int MAX_BATCHES_PER_TICK = 10;
+    private static final String JOB_NAME = "푸시 발송";
 
     private final PushDeliveryStore store;
     private final PushGateway gateway;
     private final PushProperties properties;
     private final Clock clock;
+    private final DiscordAlertService discordAlertService;
     private final ExecutorService executor;
     private final AtomicBoolean dispatching = new AtomicBoolean();
     private final AtomicBoolean checkingReceipts = new AtomicBoolean();
     private volatile boolean running = true;
 
-    public PushDispatchWorker(PushDeliveryStore store, PushGateway gateway, PushProperties properties, Clock clock) {
+    public PushDispatchWorker(PushDeliveryStore store, PushGateway gateway, PushProperties properties, Clock clock,
+                              DiscordAlertService discordAlertService) {
         this.store = store;
         this.gateway = gateway;
         this.properties = properties;
         this.clock = clock;
+        this.discordAlertService = discordAlertService;
         this.executor = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "push-dispatch");
             thread.setDaemon(true);
@@ -110,21 +115,21 @@ public class PushDispatchWorker {
             log.warn("PUSH_SEND_REQUEST_FAILED count={} code={} retryable={} message={}",
                     claimed.size(), exception.code(), exception.retryable(), exception.getMessage());
             try {
-                store.recordRequestFailure(claimed, exception, clock.instant());
+                if (store.recordRequestFailure(claimed, exception, clock.instant()) > 0) {
+                    discordAlertService.notifyJobProblem(JOB_NAME, "Expo에 보내지 못해 포기한 푸시가 있습니다("
+                            + exception.code() + "). Expo 상태와 접근 토큰, 서버 로그를 확인하세요.");
+                }
             } catch (RuntimeException saveFailure) {
                 log.warn("Saving push request failure failed; lease recovery will retry", saveFailure);
             }
             return claimed.size();
         } catch (RuntimeException exception) {
             log.error("Push send failed unexpectedly; lease recovery will retry {} deliveries", claimed.size(), exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
             return claimed.size();
         }
         try {
-            int configurationErrors = store.recordTickets(claimed, tickets, clock.instant());
-            if (configurationErrors > 0) {
-                log.error("{} source=ticket count={} (Expo/EAS 푸시 자격 증명을 확인하세요)",
-                        CONFIGURATION_ERROR_LOG_PREFIX, configurationErrors);
-            }
+            reportConfigurationErrors("ticket", store.recordTickets(claimed, tickets, clock.instant()));
         } catch (RuntimeException exception) {
             // Expo는 받았지만 결과를 저장하지 못했다. 임대 만료 뒤 다시 보내므로 같은 푸시가 한 번 더 갈 수 있다.
             log.warn("Saving push tickets failed; lease recovery will resend {} deliveries", claimed.size(), exception);
@@ -153,11 +158,7 @@ public class PushDispatchWorker {
             return 0;
         }
         try {
-            int configurationErrors = store.recordReceipts(due, receipts, clock.instant());
-            if (configurationErrors > 0) {
-                log.error("{} source=receipt count={} (Expo/EAS 푸시 자격 증명을 확인하세요)",
-                        CONFIGURATION_ERROR_LOG_PREFIX, configurationErrors);
-            }
+            reportConfigurationErrors("receipt", store.recordReceipts(due, receipts, clock.instant()));
         } catch (RuntimeException exception) {
             log.warn("Saving push receipts failed", exception);
         }
@@ -186,6 +187,14 @@ public class PushDispatchWorker {
         } catch (RuntimeException exception) {
             log.warn("Push cleanup failed", exception);
         }
+    }
+
+    private void reportConfigurationErrors(String source, int count) {
+        if (count == 0) {
+            return;
+        }
+        log.error("{} source={} count={} (Expo/EAS 푸시 자격 증명을 확인하세요)", CONFIGURATION_ERROR_LOG_PREFIX, source, count);
+        discordAlertService.notifyJobProblem(JOB_NAME, "푸시 인증 설정 오류입니다. Expo/EAS 푸시 자격 증명을 확인하세요.");
     }
 
     private void drain() {
