@@ -103,6 +103,7 @@ public class PushDispatchWorker {
             claimed = store.claim(properties.batchSize(), clock.instant());
         } catch (RuntimeException exception) {
             log.warn("Push delivery claim failed", exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
             return 0;
         }
         if (claimed.isEmpty()) {
@@ -121,6 +122,7 @@ public class PushDispatchWorker {
                 }
             } catch (RuntimeException saveFailure) {
                 log.warn("Saving push request failure failed; lease recovery will retry", saveFailure);
+                discordAlertService.notifyJobError(JOB_NAME, saveFailure);
             }
             return claimed.size();
         } catch (RuntimeException exception) {
@@ -133,6 +135,7 @@ public class PushDispatchWorker {
         } catch (RuntimeException exception) {
             // Expo는 받았지만 결과를 저장하지 못했다. 임대 만료 뒤 다시 보내므로 같은 푸시가 한 번 더 갈 수 있다.
             log.warn("Saving push tickets failed; lease recovery will resend {} deliveries", claimed.size(), exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
         }
         return claimed.size();
     }
@@ -174,6 +177,7 @@ public class PushDispatchWorker {
             }
         } catch (RuntimeException exception) {
             log.warn("Push delivery recovery failed", exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
         }
     }
 
