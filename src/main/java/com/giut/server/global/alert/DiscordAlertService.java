@@ -1,10 +1,11 @@
 package com.giut.server.global.alert;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,16 +23,14 @@ import reactor.core.publisher.Mono;
 public class DiscordAlertService {
 
     private static final Logger logger = LoggerFactory.getLogger(DiscordAlertService.class);
-    private static final long ALERT_COOLDOWN_MILLIS = Duration.ofMinutes(5).toMillis();
     private static final long TEST_ALERT_COOLDOWN_MILLIS = Duration.ofSeconds(30).toMillis();
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
 
     private final WebClient webClient;
     private final String webhookUrl;
     private final String environment;
-    private final AtomicLong lastAlertAtMillis = new AtomicLong();
+    private final ErrorAlertLimiter errorAlertLimiter = new ErrorAlertLimiter(Clock.systemUTC());
     private final AtomicLong lastTestAlertAtMillis = new AtomicLong();
-    private final AtomicInteger suppressedAlertCount = new AtomicInteger();
 
     public enum TestAlertResult {
         SENT,
@@ -54,18 +53,18 @@ public class DiscordAlertService {
             return;
         }
 
-        long now = System.currentTimeMillis();
-        if (!claimAlertSlot(now)) {
-            suppressedAlertCount.incrementAndGet();
+        ErrorSummary summary = ErrorSummary.of(exception);
+        Optional<ErrorAlertLimiter.Permit> permit = errorAlertLimiter.tryAcquire(summary.key());
+        if (permit.isEmpty()) {
             return;
         }
 
-        int suppressedCount = suppressedAlertCount.getAndSet(0);
-        String route = bestMatchingRoute(request);
+        int omittedCount = permit.get().omittedCount();
         sendAlert("서버 오류 알림", "🚨 **기웃 서버 오류 알림**", "시각(UTC): " + Instant.now()
-                + "\nHTTP: " + request.getMethod() + " " + route
-                + "\n오류 종류: " + exception.getClass().getSimpleName()
-                + (suppressedCount > 0 ? "\n최근 5분 동안의 추가 서버 오류 " + suppressedCount + "건은 묶어서 생략했습니다." : ""));
+                + "\n요청: " + request.getMethod() + " " + bestMatchingRoute(request)
+                + "\n" + summary.toText()
+                + (omittedCount > 0 ? "\n알리지 않은 같은 오류가 " + omittedCount + "번 더 있었습니다." : "")
+                + (permit.get().last() ? "\n⚠️ 오류가 많아 잠시 새 알림을 보내지 않습니다. 서버 로그를 확인하세요." : ""));
     }
 
     /** 부르는 쪽이 정한 문구를 서버 오류 알림과 같은 채널로 보낸다. 전송 간격은 제한하지 않는다. */
@@ -137,18 +136,6 @@ public class DiscordAlertService {
                 return false;
             }
             if (lastTestAlertAtMillis.compareAndSet(previous, now)) {
-                return true;
-            }
-        }
-    }
-
-    private boolean claimAlertSlot(long now) {
-        while (true) {
-            long previous = lastAlertAtMillis.get();
-            if (now - previous < ALERT_COOLDOWN_MILLIS) {
-                return false;
-            }
-            if (lastAlertAtMillis.compareAndSet(previous, now)) {
                 return true;
             }
         }

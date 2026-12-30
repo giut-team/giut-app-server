@@ -177,12 +177,13 @@ class SlowApiAlertServiceTest {
 
         warn(slow);
         awaitFinished(slow);
-        errors.notifyServerError(request, new IllegalStateException("PRIVATE_EXCEPTION"));
+        var error = new IllegalStateException("PRIVATE_EXCEPTION");
+        errors.notifyServerError(request, error);
         assertThat(payloads).hasSize(2);
         assertThat(payloads.getFirst()).contains("API 응답 지연");
         assertThat(payloads.getLast()).contains("서버 오류 알림").doesNotContain("PRIVATE_EXCEPTION");
         warn(slow);
-        errors.notifyServerError(request, new IllegalStateException());
+        errors.notifyServerError(request, error);
         assertThat(payloads).hasSize(2);
     }
 

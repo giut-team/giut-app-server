@@ -101,7 +101,8 @@ class DiscordAlertServiceTest {
 
             assertThat(receivedCount).hasValue(1);
             assertThat(receivedPayload.get())
-                    .contains("/api/users/{userId}", "IllegalStateException", "test")
+                    .contains("요청: GET /api/users/{userId}", "오류: 서버 내부 상태 오류 (IllegalStateException)",
+                            "위치: DiscordAlertServiceTest.java:", "환경: test")
                     .doesNotContain("must-not-leak-this-detail", "/api/users/123")
                     .contains("allowed_mentions", "parse");
         } finally {
