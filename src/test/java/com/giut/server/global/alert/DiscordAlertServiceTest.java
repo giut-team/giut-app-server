@@ -1,16 +1,30 @@
 package com.giut.server.global.alert;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -108,5 +122,46 @@ class DiscordAlertServiceTest {
         } finally {
             mockDiscord.stop(0);
         }
+    }
+
+    @Test
+    void alertsJobErrorAndGroupsRepeatedJobProblem() {
+        DiscordAlertService service = spy(new DiscordAlertService(WebClient.create(), "http://unused", "test"));
+        doNothing().when(service).sendAlert(any(), any(), any());
+
+        service.notifyJobError("푸시 발송", new IllegalStateException());
+        service.notifyJobProblem("푸시 발송", "인증 설정 오류");
+        service.notifyJobProblem("푸시 발송", "인증 설정 오류");
+
+        verify(service).sendAlert(any(), any(), contains("\n작업: 푸시 발송\n오류: 서버 내부 상태 오류 "
+                + "(IllegalStateException)\n위치: DiscordAlertServiceTest.java:"));
+        verify(service).sendAlert(any(), any(), contains("\n작업: 푸시 발송\n문제: 인증 설정 오류"));
+    }
+
+    @Test
+    void tellsOmittedCountAndThatAlertsPauseAtTheLimit() {
+        DiscordAlertService service = spy(new DiscordAlertService(WebClient.create(), "http://unused", "test"));
+        doNothing().when(service).sendAlert(any(), any(), any());
+        Instant start = Instant.parse("2026-12-30T00:00:00Z");
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start, start, start.plus(Duration.ofMinutes(5)));
+        ReflectionTestUtils.setField(service, "errorAlertLimiter", new ErrorAlertLimiter(clock));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/teams");
+        Exception repeated = new IllegalStateException();
+        for (int count = 0; count < 3; count++) {
+            service.notifyServerError(request, repeated);
+        }
+        for (int number = 2; number <= 10; number++) {
+            service.notifyJobProblem("푸시 발송", "문제 " + number);
+        }
+
+        // 첫 알림, 5분 뒤 같은 오류, 다른 오류 9개. 두 번째 알림부터 10건이 한 5분 안에 있다.
+        ArgumentCaptor<String> bodies = ArgumentCaptor.forClass(String.class);
+        verify(service, times(11)).sendAlert(any(), any(), bodies.capture());
+        List<String> sent = bodies.getAllValues();
+        assertThat(sent.get(1)).contains("알리지 않은 같은 오류가 1번 더 있었습니다.");
+        assertThat(sent.getLast()).contains("잠시 새 알림을 보내지 않습니다");
+        assertThat(sent.subList(0, 10)).noneMatch(body -> body.contains("잠시 새 알림을 보내지 않습니다"));
     }
 }

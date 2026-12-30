@@ -14,7 +14,7 @@ class ErrorAlertLimiter {
 
     private final Clock clock;
     private final Map<String, Instant> recentAlerts = new HashMap<>();
-    // 키가 오류 종류와 코드 위치라서 코드 줄 수보다 많아지지 않는다.
+    // 지우지 않아도 되도록 키에는 오류 종류와 코드 위치, 정해진 문구처럼 가짓수가 한정된 값만 쓴다.
     private final Map<String, Integer> omittedCounts = new HashMap<>();
 
     ErrorAlertLimiter(Clock clock) {
