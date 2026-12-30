@@ -147,6 +147,7 @@ public class PushDispatchWorker {
             due = store.findReceiptDue(clock.instant());
         } catch (RuntimeException exception) {
             log.warn("Finding push receipts failed", exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
             return 0;
         }
         if (due.isEmpty()) {
@@ -164,6 +165,7 @@ public class PushDispatchWorker {
             reportConfigurationErrors("receipt", store.recordReceipts(due, receipts, clock.instant()));
         } catch (RuntimeException exception) {
             log.warn("Saving push receipts failed", exception);
+            discordAlertService.notifyJobError(JOB_NAME, exception);
         }
         return due.size();
     }

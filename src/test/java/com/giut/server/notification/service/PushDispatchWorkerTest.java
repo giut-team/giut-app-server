@@ -5,14 +5,17 @@ import com.giut.server.notification.config.PushProperties;
 import com.giut.server.notification.push.PushGateway;
 import com.giut.server.notification.push.PushGatewayException;
 import com.giut.server.notification.service.PushDeliveryStore.ClaimedPush;
+import com.giut.server.notification.service.PushDeliveryStore.ReceiptCheck;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -46,5 +49,19 @@ class PushDispatchWorkerTest {
         verify(discord).notifyJobError("푸시 발송", requestFailure);
         worker.recoverOnce();
         verify(discord).notifyJobError("푸시 발송", recoveryFailure);
+    }
+
+    @Test
+    void alertsWhenReceiptDatabaseWorkFails() {
+        RuntimeException findFailure = new IllegalStateException("find receipts");
+        RuntimeException saveFailure = new IllegalStateException("save receipts");
+        when(store.findReceiptDue(any())).thenThrow(findFailure).thenReturn(List.of(new ReceiptCheck(1L, "ticket")));
+        when(gateway.receipts(anyList())).thenReturn(Map.of());
+        when(store.recordReceipts(anyList(), anyMap(), any())).thenThrow(saveFailure);
+
+        worker.checkReceiptsOnce();
+        verify(discord).notifyJobError("푸시 발송", findFailure);
+        worker.checkReceiptsOnce();
+        verify(discord).notifyJobError("푸시 발송", saveFailure);
     }
 }
