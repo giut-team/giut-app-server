@@ -178,15 +178,13 @@ class TeamInviteLinkPersistenceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TeamMember.Status.class)
+    @EnumSource(value = TeamMember.Status.class, names = {"ACTIVE", "KICKED"})
     void previousMembershipRejectsAcceptanceWithoutUsingLink(TeamMember.Status membershipStatus) throws Exception {
         TeamInviteLinkResponse link = issueLink();
         User invitee = createStudent(true);
         TeamMember member = TeamMember.createMember(team.getId(), invitee.getId(), ROLE_CODE);
-        switch (membershipStatus) {
-            case ACTIVE -> { }
-            case LEFT -> member.leave();
-            case KICKED -> member.kick();
+        if (membershipStatus == TeamMember.Status.KICKED) {
+            member.kick();
         }
         teamMemberRepository.save(member);
         assertThat(teamService.previewInviteLink(invitee.getId(), team.getId(), tokenFrom(link)).joinable()).isFalse();
@@ -194,6 +192,26 @@ class TeamInviteLinkPersistenceTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("이미 이 팀에 참여한 이력이 있습니다."));
         assertThat(inviteLinkRepository.findById(link.inviteLinkId()).orElseThrow().getUsedAt()).isNull();
+    }
+
+    @Test
+    void departedMemberCanPreviewAndRejoinWithNewLink() throws Exception {
+        User invitee = createStudent(true);
+        TeamMember member = teamMemberRepository.saveAndFlush(
+                TeamMember.createMember(team.getId(), invitee.getId(), ROLE_CODE));
+        teamService.leaveTeam(invitee.getId(), team.getId());
+        TeamInviteLinkResponse link = issueLink();
+        String body = "{\"token\":\"" + tokenFrom(link) + "\"}";
+
+        mvc.perform(as(invitee, jsonRequest("/preview", body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.joinable").value(true));
+        mvc.perform(as(invitee, jsonRequest("/accept", body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.teamMemberId").value(member.getId()));
+        assertThat(teamMemberRepository.findById(member.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamMember.Status.ACTIVE);
+        assertThat(inviteLinkRepository.findById(link.inviteLinkId()).orElseThrow().getUsedAt()).isNotNull();
     }
 
     @Test

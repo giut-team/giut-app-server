@@ -28,6 +28,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.user.repository.UserRepository;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -233,6 +234,18 @@ class TeamServiceTest {
     }
 
     @Test
+    void listRejectsPageBeyondQueryLimit() {
+        when(teamRepository.findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
+                any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
+
+        assertTrue(teamService.getRecruitingTeams(15L, 3L, 107_374_182, 20).teams().isEmpty());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> teamService.getRecruitingTeams(15L, 3L, 107_374_183, 20));
+        assertEquals("요청한 페이지가 너무 큽니다.", exception.getMessage());
+    }
+
+    @Test
     void listsTeamsWhereCurrentUserIsLeaderOrMember() {
         Team leaderTeam = team(15L);
         Team memberTeam = team(20L);
@@ -389,6 +402,35 @@ class TeamServiceTest {
     }
 
     @Test
+    void activeMemberCanLeaveWithoutChangingTeamStatus() {
+        Team team = Team.create(mock(Competition.class), mock(User.class), "테스트 팀", null,
+                Team.ActivityMode.ONLINE, (short) 4, (short) 1, Team.MeetingPlace.CAMPUS);
+        ReflectionTestUtils.setField(team, "id", 1L);
+        TeamMember member = TeamMember.createMember(1L, 11L, "BACKEND");
+        when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
+        when(teamMemberRepository.findByTeamIdAndUserId(1L, 11L)).thenReturn(Optional.of(member));
+
+        teamService.leaveTeam(11L, 1L);
+
+        assertEquals(TeamMember.Status.LEFT, member.getStatus());
+        assertEquals(Team.Status.RECRUITING, team.getStatus());
+        assertThrows(ResourceNotFoundException.class, () -> teamService.leaveTeam(11L, 1L));
+    }
+
+    @Test
+    void leaderCannotLeaveTeam() {
+        Team team = Team.create(mock(Competition.class), mock(User.class), "테스트 팀", null,
+                Team.ActivityMode.ONLINE, (short) 4, (short) 1, Team.MeetingPlace.CAMPUS);
+        ReflectionTestUtils.setField(team, "id", 1L);
+        TeamMember leader = TeamMember.createLeader(1L, 10L);
+        when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
+        when(teamMemberRepository.findByTeamIdAndUserId(1L, 10L)).thenReturn(Optional.of(leader));
+
+        assertThrows(ConflictException.class, () -> teamService.leaveTeam(10L, 1L));
+        assertEquals(TeamMember.Status.ACTIVE, leader.getStatus());
+    }
+
+    @Test
     void nonLeaderCannotDeleteTeam() {
         Team team = team(10L);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
@@ -418,6 +460,26 @@ class TeamServiceTest {
         assertEquals("FRONTEND", application.getAssignedRoleCode());
         assertEquals("FRONTEND", member.getValue().getRoleCode());
         assertEquals("FRONTEND", response.roleCode());
+    }
+
+    @Test
+    void approvalReactivatesPreviousMembership() {
+        Team team = team(10L);
+        ReflectionTestUtils.setField(team, "id", 1L);
+        TeamMember previousMember = TeamMember.createMember(1L, 11L, "BACKEND");
+        previousMember.leave();
+        TeamApplication application = TeamApplication.create(1L, 11L, "FRONTEND", null);
+        TeamRecruitment recruitment = TeamRecruitment.create(1L, "FRONTEND", (short) 1);
+        when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
+        when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));
+        when(teamRecruitmentRepository.findByTeamIdAndRoleCode(1L, "FRONTEND")).thenReturn(Optional.of(recruitment));
+        when(teamMemberRepository.findByTeamIdAndUserId(1L, 11L)).thenReturn(Optional.of(previousMember));
+
+        teamService.approveApplication(10L, 1L, 2L, "FRONTEND");
+
+        assertEquals(TeamMember.Status.ACTIVE, previousMember.getStatus());
+        assertEquals("FRONTEND", previousMember.getRoleCode());
+        verify(teamMemberRepository, never()).save(any(TeamMember.class));
     }
 
     @Test
