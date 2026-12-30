@@ -8,6 +8,7 @@ import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UniversityEmailHasher;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore;
 import com.giut.server.user.service.UserWithdrawalService;
 import com.giut.server.user.support.PersonalDataFixture;
@@ -91,6 +92,7 @@ class AccountLinkRaceMySqlTest {
     @Autowired private KakaoAccountService kakaoAccounts;
     @Autowired private AppleAccountService appleAccounts;
     @Autowired private UniversityEmailVerificationCodeStore codeStore;
+    @Autowired private UniversityEmailHasher emailHasher;
     @Autowired private JwtProvider jwt;
     @Autowired private RaceGate gate;
     @Autowired private UserWithdrawalService withdrawals;
@@ -109,7 +111,7 @@ class AccountLinkRaceMySqlTest {
         personalData = new PersonalDataFixture(em, transactions, jdbc);
         existingId = kakaoAccounts.login(new KakaoUserInfo("kakao", "first@example.com", "기존 회원")).getId();
         User existing = users.findById(existingId).orElseThrow();
-        existing.verifyUniversityEmail(UNIVERSITY_EMAIL);
+        existing.verifyUniversityEmail(emailHasher.hash(UNIVERSITY_EMAIL));
         users.saveAndFlush(existing);
         gate.watch(existingId);
     }
@@ -180,7 +182,7 @@ class AccountLinkRaceMySqlTest {
                 .isEqualTo(linkFirst ? List.of(200, 204) : List.of(204, 409));
         assertThat(gate.sawLockWait()).as("두 번째 요청이 잠금을 기다렸는지").isTrue();
         User existing = users.findById(existingId).orElseThrow();
-        assertThat(existing.getUniversityEmail()).isNull();
+        assertThat(existing.getUniversityEmailHash()).isNull();
         assertThat(existing.getUniversityVerifiedAt()).isNull();
         assertThat(existing.getAppleId()).isEqualTo(linkFirst ? "apple-1" : null);
         assertThat(users.existsById(added.getId())).isEqualTo(!linkFirst);
@@ -208,7 +210,7 @@ class AccountLinkRaceMySqlTest {
                 .isEqualTo(linkFirst ? List.of(200, 404) : List.of(204, 400));
         assertThat(gate.sawLockWait()).as("두 번째 요청이 잠금을 기다렸는지").isTrue();
         User existing = users.findById(existingId).orElseThrow();
-        assertThat(existing.getUniversityEmail()).isEqualTo(UNIVERSITY_EMAIL);
+        assertThat(existing.getUniversityEmailHash()).isEqualTo(emailHasher.hash(UNIVERSITY_EMAIL));
         assertThat(existing.getUniversityVerifiedAt()).isNotNull();
         assertThat(existing.getKakaoId()).isEqualTo("kakao");
         assertThat(existing.getAppleId()).isEqualTo(linkFirst ? "apple-1" : null);
@@ -326,7 +328,7 @@ class AccountLinkRaceMySqlTest {
     private void assertErased(Long userId) {
         assertThat(personalData.ownedRows(userId)).allSatisfy((table, rows) -> assertThat(rows).as(table).isEmpty());
         assertThat(users.findById(userId).orElseThrow())
-                .extracting("studentNo", "universityEmail", "universityVerifiedAt", "oauthProviderId").containsOnlyNulls();
+                .extracting("studentNo", "universityEmailHash", "universityVerifiedAt", "oauthProviderId").containsOnlyNulls();
         assertThat(jdbc.queryForObject("select concat(json_type(primary_roles), json_length(primary_roles)) "
                 + "from user_profiles where user_id = ? and bio is null", String.class, userId)).isEqualTo("ARRAY0");
         assertThat(personalData.reportOf(userId)).containsEntry("snapshot_nickname", "탈퇴한 회원")
@@ -336,7 +338,7 @@ class AccountLinkRaceMySqlTest {
     private LoginResponse confirmedAppleLogin(String appleId) {
         LoginResponse account = appleAccounts.login(
                 appleId, appleId + "@example.com", "새 회원", "com.giut.test", "token-" + appleId);
-        codeStore.allowLink(account.getId(), existingId, UNIVERSITY_EMAIL);
+        codeStore.allowLink(account.getId(), existingId, emailHasher.hash(UNIVERSITY_EMAIL));
         return account;
     }
 

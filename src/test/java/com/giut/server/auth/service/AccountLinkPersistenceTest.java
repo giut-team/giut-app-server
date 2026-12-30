@@ -18,6 +18,7 @@ import com.giut.server.user.entity.User.OAuthProvider;
 import com.giut.server.user.repository.UserRecordRepository;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.MailService;
+import com.giut.server.user.service.UniversityEmailHasher;
 import com.giut.server.user.service.UniversityEmailSendRateLimiter;
 import com.google.gson.JsonParser;
 import jakarta.persistence.EntityManagerFactory;
@@ -105,6 +106,7 @@ class AccountLinkPersistenceTest {
     @Autowired private AppleTokenRevocationWorker appleRevocationWorker;
     @Autowired private JwtProvider jwt;
     @Autowired private UniversityEmailSendRateLimiter sendRateLimiter;
+    @Autowired private UniversityEmailHasher emailHasher;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @MockitoBean private MailService mail;
@@ -152,7 +154,7 @@ class AccountLinkPersistenceTest {
             assertThat(member.getId()).isEqualTo(existing.getId());
             assertThat(member.getEmail()).isEqualTo(existing.getEmail());
             assertThat(member.getNickname()).isEqualTo(existing.getNickname());
-            assertThat(member.getUniversityEmail()).isEqualTo(UNIVERSITY_EMAIL);
+            assertThat(member.getUniversityEmailHash()).isEqualTo(emailHasher.hash(UNIVERSITY_EMAIL));
             assertThat(member.getOauthProvider()).isEqualTo(first);
             assertThat(member.getKakaoId()).isEqualTo(first == OAuthProvider.KAKAO ? "first" : "second");
             assertThat(member.getAppleId()).isEqualTo(first == OAuthProvider.APPLE ? "first" : "second");
@@ -251,7 +253,7 @@ class AccountLinkPersistenceTest {
         });
         assertThat(users.findById(joined.getId()).orElseThrow()).satisfies(member -> {
             assertThat(member.getStatus()).isEqualTo(User.Status.ACTIVE);
-            assertThat(member.getUniversityEmail()).isEqualTo(UNIVERSITY_EMAIL);
+            assertThat(member.getUniversityEmailHash()).isEqualTo(emailHasher.hash(UNIVERSITY_EMAIL));
             assertThat(member.getKakaoId()).isEqualTo(provider == OAuthProvider.KAKAO ? "first" : null);
             assertThat(member.getAppleId()).isEqualTo(provider == OAuthProvider.APPLE ? "second" : null);
         });
@@ -285,7 +287,7 @@ class AccountLinkPersistenceTest {
         assertThat(joined.getId()).isNotEqualTo(old.getId());
         assertThat(users.findById(old.getId()).orElseThrow()).satisfies(erased -> {
             assertThat(erased.getEmail()).isEqualTo("withdrawn-" + old.getId());
-            assertThat(erased).extracting("universityEmail", "oauthProviderId", "kakaoId", "appleId").containsOnlyNulls();
+            assertThat(erased).extracting("universityEmailHash", "oauthProviderId", "kakaoId", "appleId").containsOnlyNulls();
         });
         assertThat(profiles.findById(old.getId()).orElseThrow().getBio()).isNull();
         confirmEmail(joined).andExpect(status().isOk());
@@ -493,7 +495,7 @@ class AccountLinkPersistenceTest {
 
     private User verifiedMember(OAuthProvider provider, String socialId) {
         User member = users.findById(login(provider, socialId).getId()).orElseThrow();
-        member.verifyUniversityEmail(UNIVERSITY_EMAIL);
+        member.verifyUniversityEmail(emailHasher.hash(UNIVERSITY_EMAIL));
         saveProfile(users.saveAndFlush(member));
         return users.findById(member.getId()).orElseThrow();
     }

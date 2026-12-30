@@ -109,10 +109,10 @@ public class UniversityEmailVerificationCodeStore {
     }
 
     /** 코드는 맞았지만 이미 쓰인 이메일일 때, 그 이메일의 계정에 연결할 수 있게 확인한 사실을 5분 동안 남긴다. */
-    public void allowLink(Long memberId, Long existingUserId, String email) {
+    public void allowLink(Long memberId, Long existingUserId, String emailHash) {
         states.compute(memberId, (id, previous) -> {
             VerificationState state = previous == null ? new VerificationState() : previous;
-            state.linkable = new LinkableAccount(existingUserId, email, clock.instant().plus(CODE_TTL));
+            state.linkable = new LinkableAccount(existingUserId, emailHash, clock.instant().plus(CODE_TTL));
             return state;
         });
     }
@@ -180,8 +180,8 @@ public class UniversityEmailVerificationCodeStore {
         return new TooManyRequestsException("인증코드 오답 횟수를 초과했습니다. 30분간 인증과 메일 발송이 제한됩니다.", seconds);
     }
 
-    /** 인증번호를 확인한 학교 이메일과, 그때 그 이메일로 인증돼 있던 회원 */
-    public record LinkableAccount(Long userId, String universityEmail, Instant expiresAt) {}
+    /** 인증번호를 확인한 학교 이메일의 HMAC 값과, 그때 그 이메일로 인증돼 있던 회원 */
+    public record LinkableAccount(Long userId, String universityEmailHash, Instant expiresAt) {}
     private record StoredCode(String hash, Instant expiresAt) {}
 
     private static final class VerificationState {

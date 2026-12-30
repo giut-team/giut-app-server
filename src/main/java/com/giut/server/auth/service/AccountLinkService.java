@@ -47,7 +47,7 @@ public class AccountLinkService {
         // 잠금을 기다리는 동안 승인이 만료되거나 취소되고 두 계정도 바뀔 수 있어, 잠근 뒤 다시 확인한다.
         LinkableAccount linkable = codeStore.requireLinkableAccount(newAccountId);
         if (!linkable.userId().equals(existingId)
-                || !linkable.universityEmail().equals(existing.getUniversityEmail())
+                || !linkable.universityEmailHash().equals(existing.getUniversityEmailHash())
                 || !accountLinkPolicy.canLink(newAccount, existing)) {
             throw notLinkable(null);
         }

@@ -156,7 +156,7 @@ class UserWithdrawalPersistenceTest {
         assertThat(stored.getEmail()).isEqualTo("withdrawn-" + target.getId());
         assertThat(stored.getNickname()).isEqualTo("탈퇴한 회원");
         assertThat(stored.getOauthProviderId()).isNull();
-        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityEmailHash()).isNull();
         assertThat(stored.getUniversityVerifiedAt()).isNull();
         assertThat(stored.getCreatedAt()).isEqualTo(target.getCreatedAt());
         assertThat(profiles.findById(target.getId()).orElseThrow().getBio()).isNull();

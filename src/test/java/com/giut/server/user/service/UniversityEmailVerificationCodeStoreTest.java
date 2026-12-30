@@ -131,7 +131,7 @@ class UniversityEmailVerificationCodeStoreTest {
     void revocationBeforeFifthWrongAnswerRemovesLinkApprovalButDoesNotResetFailureBudget() {
         var first = issue(1L, EMAIL);
         wrongFour(1L, EMAIL, first.code());
-        store.allowLink(1L, 9L, EMAIL);
+        store.allowLink(1L, 9L, "email-hash");
         store.invalidateCodes(1L);
         assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);
         var fresh = issue(1L, EMAIL);
@@ -193,10 +193,10 @@ class UniversityEmailVerificationCodeStoreTest {
     @Test
     void confirmedEmailCanBeLinkedForFiveMinutesByThatAccountOnly() {
         assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);
-        store.allowLink(1L, 9L, EMAIL);
+        store.allowLink(1L, 9L, "email-hash");
         clock.advance(Duration.ofMinutes(5).minusMillis(1));
         store.cleanupExpired();
-        assertThat(store.requireLinkableAccount(1L).universityEmail()).isEqualTo(EMAIL);
+        assertThat(store.requireLinkableAccount(1L).universityEmailHash()).isEqualTo("email-hash");
         assertThatThrownBy(() -> store.requireLinkableAccount(2L)).isInstanceOf(IllegalArgumentException.class);
         clock.advance(Duration.ofMillis(1));
         assertThatThrownBy(() -> store.requireLinkableAccount(1L)).isInstanceOf(IllegalArgumentException.class);

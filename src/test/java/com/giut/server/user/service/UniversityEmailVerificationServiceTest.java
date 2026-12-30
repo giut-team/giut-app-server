@@ -25,8 +25,9 @@ class UniversityEmailVerificationServiceTest {
     private final MailService mail = mock(MailService.class);
     private final UniversityEmailVerificationCodeStore codeStore = new UniversityEmailVerificationCodeStore(
             encoder, new UniversityEmailSendRateLimiter());
+    private final UniversityEmailHasher emailHasher = new UniversityEmailHasher("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
     private final UniversityEmailVerificationService service = new UniversityEmailVerificationService(
-            users, mail, codeStore, mock(AccountLinkPolicy.class));
+            users, mail, codeStore, mock(AccountLinkPolicy.class), emailHasher);
 
     @Test
     void changedEmailsShareUserQuotaAndRejectionDoesNotHashOrSend() {
@@ -65,7 +66,7 @@ class UniversityEmailVerificationServiceTest {
 
     @Test
     void alreadyUsedEmailsConsumeQuotaLikeOthersButInvalidEmailsDoNot() {
-        when(users.findByUniversityEmail("used@uos.ac.kr")).thenReturn(Optional.of(mock(User.class)));
+        when(users.findByUniversityEmailHash(emailHasher.hash("used@uos.ac.kr"))).thenReturn(Optional.of(mock(User.class)));
         for (int i = 0; i < 6; i++) {
             assertThatThrownBy(() -> service.sendCode(1L, request("invalid@example.com")))
                     .isInstanceOf(IllegalArgumentException.class);
