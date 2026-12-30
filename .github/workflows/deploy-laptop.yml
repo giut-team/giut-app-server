@@ -47,7 +47,8 @@ jobs:
           test -n "$JAR_FILE"
           cp "$JAR_FILE" deploy-dev.jar
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build -f Dockerfile.dev \
+          # 빌드 정보를 따로 올리지 않아야 배포 한 번이 GHCR에서 버전 하나로 세어집니다.
+          docker build -f Dockerfile.dev --provenance=false \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -t "$IMAGE" .
           docker push "$IMAGE"
@@ -85,3 +86,18 @@ jobs:
           done
           echo "Timed out waiting for the laptop." >&2
           exit 1
+
+  # deploy의 토큰은 노트북으로 보내므로, 삭제 권한은 이 작업에만 줍니다.
+  cleanup:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Keep the latest 10 images
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: giut-app-server-dev
+          package-type: container
+          min-versions-to-keep: 10
