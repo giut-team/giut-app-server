@@ -2,6 +2,8 @@ package com.giut.server.bugreport.repository;
 
 import com.giut.server.bugreport.entity.BugReport;
 import com.giut.server.user.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +20,8 @@ public interface BugReportRepository extends JpaRepository<BugReport, Long> {
             order by r.createdAt
             """)
     List<Instant> findSubmittedTimes(@Param("reporterUserId") Long reporterUserId, @Param("after") Instant after);
+
+    Page<BugReport> findAllByReporter_Id(Long reporterUserId, Pageable pageable);
 
     @Modifying
     @Query("update BugReport r set r.reporter = :to where r.reporter = :from")

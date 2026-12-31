@@ -82,8 +82,9 @@ public class UniversityVerificationAuthorizationFilter extends OncePerRequestFil
             return false;
         }
 
-        // 인증 메일이 오지 않는 것처럼 학교 인증 단계에서 겪은 버그도 받는다.
-        if (HttpMethod.POST.matches(method) && "/api/bug-reports".equals(path)) {
+        // 인증 메일이 오지 않는 것처럼 학교 인증 단계에서 겪은 버그도 받고, 보낸 사람이 답변을 볼 수 있게 한다.
+        if ((HttpMethod.POST.matches(method) && "/api/bug-reports".equals(path))
+                || (HttpMethod.GET.matches(method) && "/api/bug-reports/me".equals(path))) {
             return false;
         }
 

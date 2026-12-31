@@ -105,6 +105,10 @@ public final class SwaggerExamples {
             {"reports":[{"id":1,"reporterUserId":3,"reportedProfileUserId":12,"reason":"FALSE_INFORMATION_IMPERSONATION","status":"PENDING","createdAt":"2026-10-02T06:00:00Z"}],"page":0,"size":20,"totalElements":1,"totalPages":1}
             """;
 
+    public static final String MY_BUG_REPORT_LIST = """
+            {"reports":[{"id":1,"content":"채팅방에 들어가면 앱이 꺼져요.","appVersion":"1.2.0","device":"iPhone 15, iOS 19.1","screen":"채팅방","status":"RESOLVED","resolvedAt":"2027-01-03T02:00:00Z","reply":"1.2.1 버전에서 고쳤습니다. 앱을 업데이트해 주세요.","repliedAt":"2027-01-02T05:00:00Z","createdAt":"2027-01-02T01:00:00Z"}],"page":0,"size":20,"totalElements":1,"totalPages":1}
+            """;
+
     public static final String SHARED_PROFILE = """
             {"nickname":"김민재","universityVerified":true,"profileImageUrl":"https://cdn.giut.com/profiles/12.png","activityStatus":"LOOKING_FOR_TEAM","activityStatusName":"팀 찾는 중","primaryRoles":[{"code":"DEVELOPMENT","name":"개발"}],"departmentName":"컴퓨터과학부","grade":3,"bio":"백엔드 프로젝트에 관심이 있습니다.","skills":[{"id":1,"type":"SKILL","name":"Python"}]}
             """;

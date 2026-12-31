@@ -160,6 +160,18 @@ class UniversityVerificationAuthorizationFilterTest {
     }
 
     @Test
+    void unverifiedUserCanReachOnlyTheExactMyBugReportsGetRoute() throws Exception {
+        authenticateAsStudent("42");
+
+        assertThat(invoke("GET", "/api/bug-reports/me").continued()).isTrue();
+        verifyNoInteractions(userRepository);
+
+        assertDenied(invoke("POST", "/api/bug-reports/me"));
+        assertDenied(invoke("GET", "/api/bug-reports/me/"));
+        assertDenied(invoke("GET", "/api/bug-reports/1"));
+    }
+
+    @Test
     void verifiedUserCanAccessOtherApis() throws Exception {
         authenticateAsStudent("42");
         when(userRepository.existsByIdAndUniversityVerifiedAtIsNotNull(42L)).thenReturn(true);
