@@ -387,10 +387,11 @@ public class TeamService {
         if (leaderUserId.equals(newLeaderUserId)) {
             throw new IllegalArgumentException("본인에게 팀장을 위임할 수 없습니다.");
         }
+        // 지원·승인·차단과 같은 순서로 팀을 먼저 잠근다.
+        Team team = findTeamForUpdate(teamId);
         User newLeader = userRepository.findByIdForUpdate(newLeaderUserId)
                 .filter(user -> user.getStatus() == User.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("활성 사용자를 찾을 수 없습니다."));
-        Team team = findTeamForUpdate(teamId);
         validateTeamLeader(team, leaderUserId);
         if (team.getParticipationConfirmedAt() == null) {
             throw new ConflictException("참가 확정된 팀에서만 팀장을 위임할 수 있습니다.");
