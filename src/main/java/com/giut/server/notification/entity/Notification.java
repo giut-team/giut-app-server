@@ -92,6 +92,8 @@ public class Notification {
         /** 참가 확정이나 팀 삭제로 대기 중이던 지원·합류 제안이 취소됐다. */
         TEAM_RECRUITMENT_ENDED,
         TEAM_LEADER_TRANSFERRED,
+        /** 내일 공모전 접수가 마감되는데 아직 참가를 확정하지 않았다. */
+        TEAM_DEADLINE_SOON,
         COMPETITION_DEADLINE_SOON, SYSTEM,
         /** 추출 정보가 완성돼 검토 대기로 자동 제출됐다(공개는 관리자 승인 후). */
         COMPETITION_EXTRACTION_SUBMITTED,
