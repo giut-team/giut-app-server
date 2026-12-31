@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +31,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.servlet.HandlerMapping;
 
 class DiscordAlertServiceTest {
+
+    private final DiscordWebhookSender sender = new DiscordWebhookSender(WebClient.create());
 
     @Test
     void sendsAConfirmedTestMessageAndLimitsRepeatedTestRequests() throws Exception {
@@ -46,7 +50,7 @@ class DiscordAlertServiceTest {
 
         try {
             String webhookUrl = "http://127.0.0.1:" + mockDiscord.getAddress().getPort() + "/webhook/test";
-            DiscordAlertService service = new DiscordAlertService(WebClient.create(), webhookUrl, "dev");
+            DiscordAlertService service = new DiscordAlertService(sender, webhookUrl, "dev");
 
             assertThat(service.sendTestAlert()).isEqualTo(DiscordAlertService.TestAlertResult.SENT);
             assertThat(service.sendTestAlert()).isEqualTo(DiscordAlertService.TestAlertResult.RATE_LIMITED);
@@ -59,17 +63,18 @@ class DiscordAlertServiceTest {
 
     @Test
     void reportsMissingWebhookWithoutMakingANetworkRequest() {
-        DiscordAlertService service = new DiscordAlertService(WebClient.create(), " ", "dev");
+        DiscordAlertService service = new DiscordAlertService(sender, " ", "dev");
 
         assertThat(service.sendTestAlert()).isEqualTo(DiscordAlertService.TestAlertResult.NOT_CONFIGURED);
     }
 
-    @Test
-    void reportsWebhookFailureWithoutExposingRemoteErrorBody() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {302, 500})
+    void reportsWebhookFailureWithoutExposingRemoteErrorBody(int status) throws Exception {
         HttpServer mockDiscord = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mockDiscord.createContext("/webhook/test", exchange -> {
             byte[] body = "private remote response".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(500, body.length);
+            exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -77,7 +82,7 @@ class DiscordAlertServiceTest {
 
         try {
             String webhookUrl = "http://127.0.0.1:" + mockDiscord.getAddress().getPort() + "/webhook/test";
-            DiscordAlertService service = new DiscordAlertService(WebClient.create(), webhookUrl, "dev");
+            DiscordAlertService service = new DiscordAlertService(sender, webhookUrl, "dev");
 
             assertThat(service.sendTestAlert()).isEqualTo(DiscordAlertService.TestAlertResult.FAILED);
         } finally {
@@ -103,7 +108,7 @@ class DiscordAlertServiceTest {
 
         try {
             String webhookUrl = "http://127.0.0.1:" + mockDiscord.getAddress().getPort() + "/webhook/test";
-            DiscordAlertService service = new DiscordAlertService(WebClient.create(), webhookUrl, "test");
+            DiscordAlertService service = new DiscordAlertService(sender, webhookUrl, "test");
             MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/users/123");
             request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/users/{userId}");
             Exception exception = new IllegalStateException("must-not-leak-this-detail");
@@ -126,7 +131,7 @@ class DiscordAlertServiceTest {
 
     @Test
     void alertsJobErrorAndGroupsRepeatedJobProblem() {
-        DiscordAlertService service = spy(new DiscordAlertService(WebClient.create(), "http://unused", "test"));
+        DiscordAlertService service = spy(new DiscordAlertService(sender, "http://unused", "test"));
         doNothing().when(service).sendAlert(any(), any(), any());
 
         service.notifyJobError("푸시 발송", new IllegalStateException());
@@ -140,7 +145,7 @@ class DiscordAlertServiceTest {
 
     @Test
     void tellsOmittedCountAndThatAlertsPauseAtTheLimit() {
-        DiscordAlertService service = spy(new DiscordAlertService(WebClient.create(), "http://unused", "test"));
+        DiscordAlertService service = spy(new DiscordAlertService(sender, "http://unused", "test"));
         doNothing().when(service).sendAlert(any(), any(), any());
         Instant start = Instant.parse("2026-12-30T00:00:00Z");
         Clock clock = mock(Clock.class);

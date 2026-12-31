@@ -188,7 +188,7 @@ class SlowApiObservationIntegrationTest {
                             return ClientResponse.create(HttpStatus.NO_CONTENT).build();
                         });
             }).build();
-            return new SlowApiAlertService(webClient,
+            return new SlowApiAlertService(new DiscordWebhookSender(webClient),
                     "https://discord.com/api/webhooks/123456/FAKE_TOKEN",
                     "test", true, 50, 300, state.clock::get, Clock.systemUTC());
         }

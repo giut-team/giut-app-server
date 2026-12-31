@@ -1,6 +1,7 @@
 package com.giut.server.competition.service;
 
 import com.giut.server.competition.event.CompetitionExtractionFailedEvent;
+import com.giut.server.global.alert.DiscordWebhookSender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -109,8 +110,8 @@ class CompetitionExtractionFailureAlertServiceTest {
 
     @Test
     void sanitizesEnvironmentAndMultilineValues(CapturedOutput output) throws Exception {
-        var service = new CompetitionExtractionFailureAlertService(client(() -> Mono.just(
-                ClientResponse.create(HttpStatus.NO_CONTENT).build())), WEBHOOK, "@everyone\nSECRET", true, clock);
+        var service = new CompetitionExtractionFailureAlertService(new DiscordWebhookSender(client(() -> Mono.just(
+                ClientResponse.create(HttpStatus.NO_CONTENT).build()))), WEBHOOK, "@everyone\nSECRET", true, clock);
         service.onFailed(new CompetitionExtractionFailedEvent(9L, "https://example.com/a\nINJECTED", "bad code\n@here",
                 "line1\nline2", "d1\r\nd2", 1, 0, clock.instant()));
         awaitFinished(service);
@@ -122,7 +123,7 @@ class CompetitionExtractionFailureAlertServiceTest {
 
     private CompetitionExtractionFailureAlertService service(String webhook, boolean enabled,
                                                              Supplier<Mono<ClientResponse>> response) {
-        return new CompetitionExtractionFailureAlertService(client(response), webhook, "dev", enabled, clock);
+        return new CompetitionExtractionFailureAlertService(new DiscordWebhookSender(client(response)), webhook, "dev", enabled, clock);
     }
 
     private WebClient client(Supplier<Mono<ClientResponse>> response) {

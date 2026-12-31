@@ -1,5 +1,6 @@
 package com.giut.server.profile.service;
 
+import com.giut.server.global.alert.DiscordWebhookSender;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -11,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ProfileReportAlertConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withBean(WebClient.class, WebClient::create)
+            .withBean(DiscordWebhookSender.class, () -> new DiscordWebhookSender(WebClient.create()))
             .withBean(ProfileReportAlertService.class);
 
     @Test

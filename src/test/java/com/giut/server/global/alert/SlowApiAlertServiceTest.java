@@ -117,12 +117,12 @@ class SlowApiAlertServiceTest {
                 "https://evil.invalid/api/webhooks/123/token",
                 WEBHOOK + "?secret=private", WEBHOOK + "#fragment",
                 "https://discord.com@evil.invalid/api/webhooks/123/token")) {
-            var service = new SlowApiAlertService(WebClient.create(), webhook, "dev", true,
+            var service = new SlowApiAlertService(new DiscordWebhookSender(WebClient.create()), webhook, "dev", true,
                     2000, 300, nanos::get, CLOCK);
             assertThat(service.isActive()).isFalse();
             assertThatCode(() -> warn(service)).doesNotThrowAnyException();
         }
-        var disabled = new SlowApiAlertService(WebClient.create(), WEBHOOK, "dev", false,
+        var disabled = new SlowApiAlertService(new DiscordWebhookSender(WebClient.create()), WEBHOOK, "dev", false,
                 2000, 300, nanos::get, CLOCK);
         assertThat(disabled.isActive()).isFalse();
         warn(disabled);
@@ -132,14 +132,14 @@ class SlowApiAlertServiceTest {
     void invalidConfigIsRejectedAndUnknownMetadataIsNotReflected() throws Exception {
         for (long threshold : new long[]{0, -1, 3_600_001}) {
             assertThatIllegalArgumentException().isThrownBy(() -> new SlowApiAlertService(
-                    WebClient.create(), WEBHOOK, "dev", true, threshold, 300, nanos::get, CLOCK));
+                    new DiscordWebhookSender(WebClient.create()), WEBHOOK, "dev", true, threshold, 300, nanos::get, CLOCK));
         }
         for (long cooldown : new long[]{0, -1, 86_401}) {
             assertThatIllegalArgumentException().isThrownBy(() -> new SlowApiAlertService(
-                    WebClient.create(), WEBHOOK, "dev", true, 2000, cooldown, nanos::get, CLOCK));
+                    new DiscordWebhookSender(WebClient.create()), WEBHOOK, "dev", true, 2000, cooldown, nanos::get, CLOCK));
         }
-        var service = new SlowApiAlertService(client(() -> Mono.just(
-                ClientResponse.create(HttpStatus.NO_CONTENT).build())), WEBHOOK, "@everyone\nsecret",
+        var service = new SlowApiAlertService(new DiscordWebhookSender(client(() -> Mono.just(
+                ClientResponse.create(HttpStatus.NO_CONTENT).build()))), WEBHOOK, "@everyone\nsecret",
                 true, 2000, 300, nanos::get, CLOCK);
         service.notifySlowRequest("GET\nPRIVATE", null, 0, 3_000_000_000L);
         awaitFinished(service);
@@ -168,9 +168,9 @@ class SlowApiAlertServiceTest {
     @Test
     void slowWarningAndExistingServerErrorHaveIndependentCooldownBudgets() throws Exception {
         WebClient webClient = client(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
-        var slow = new SlowApiAlertService(webClient, WEBHOOK, "dev", true,
+        var slow = new SlowApiAlertService(new DiscordWebhookSender(webClient), WEBHOOK, "dev", true,
                 2000, 300, nanos::get, CLOCK);
-        var errors = new DiscordAlertService(webClient, WEBHOOK, "dev");
+        var errors = new DiscordAlertService(new DiscordWebhookSender(webClient), WEBHOOK, "dev");
         var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/profile/5");
         request.setAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
                 "/api/profile/{userId}");
@@ -188,7 +188,7 @@ class SlowApiAlertServiceTest {
     }
 
     private SlowApiAlertService service(Supplier<Mono<ClientResponse>> response) {
-        return new SlowApiAlertService(client(response), WEBHOOK, "dev", true,
+        return new SlowApiAlertService(new DiscordWebhookSender(client(response)), WEBHOOK, "dev", true,
                 2000, 300, nanos::get, CLOCK);
     }
 
