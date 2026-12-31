@@ -28,6 +28,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -67,7 +68,9 @@ class TeamServiceTest {
     @Mock CompetitionRepository competitionRepository;
     @Mock UserRepository userRepository;
     @Mock ProfileRoleRepository profileRoleRepository;
+    @Mock UserBlockService userBlockService;
     @Mock Clock clock;
+    @Mock com.giut.server.notification.service.NotificationService notifications;
 
     @InjectMocks TeamService teamService;
 
@@ -441,9 +444,13 @@ class TeamServiceTest {
 
     @Test
     void approvalAssignsRoleAndAddsMember() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "FRONTEND", (short) 1);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));
@@ -464,11 +471,15 @@ class TeamServiceTest {
 
     @Test
     void approvalReactivatesPreviousMembership() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamMember previousMember = TeamMember.createMember(1L, 11L, "BACKEND");
         previousMember.leave();
         TeamApplication application = TeamApplication.create(1L, 11L, "FRONTEND", null);
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "FRONTEND", (short) 1);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));
@@ -484,9 +495,13 @@ class TeamServiceTest {
 
     @Test
     void approvalClosesRecruitmentWhenTeamBecomesFull() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "BACKEND", (short) 4);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));

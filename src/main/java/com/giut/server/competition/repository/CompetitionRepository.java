@@ -21,6 +21,10 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long>,
     @Query("select competition from Competition competition where competition.id = :id")
     Optional<Competition> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select c.id from Competition c where c.publicationStatus = :status and c.applicationEndAt > :now and c.applicationEndAt <= :until order by c.id")
+    List<Long> findDeadlineNotificationCandidateIds(@Param("status") Competition.PublicationStatus status,
+            @Param("now") Instant now, @Param("until") Instant until);
+
     Optional<Competition> findByIdAndPublicationStatus(Long id, Competition.PublicationStatus publicationStatus);
 
     // 스크랩 수를 공모전별로 따로 세지 않고 LEFT JOIN + GROUP BY 한 번으로 집계해서 N+1을 피한다.

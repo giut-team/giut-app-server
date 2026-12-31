@@ -1,6 +1,9 @@
 package com.giut.server.team.service;
 
 import com.giut.server.profile.entity.ProfileRole;
+import com.giut.server.notification.entity.Notification;
+import com.giut.server.notification.service.NotificationCommand;
+import com.giut.server.notification.service.NotificationService;
 import com.giut.server.team.dto.request.CreateTeamRequest;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.dto.request.CreateTeamQuestionRequest;
@@ -53,6 +56,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.profile.repository.ProfileRoleRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -99,7 +103,9 @@ public class TeamService {
     private final CompetitionRepository competitionRepository;
     private final UserRepository userRepository;
     private final ProfileRoleRepository profileRoleRepository;
+    private final UserBlockService userBlockService;
     private final Clock clock;
+    private final NotificationService notifications;
 
     @Transactional(readOnly = true)
     public TeamPageResponse getRecruitingTeams(Long userId, Long competitionId, int page, int size) {
@@ -381,10 +387,11 @@ public class TeamService {
         if (leaderUserId.equals(newLeaderUserId)) {
             throw new IllegalArgumentException("본인에게 팀장을 위임할 수 없습니다.");
         }
+        // 지원·승인·차단과 같은 순서로 팀을 먼저 잠근다.
+        Team team = findTeamForUpdate(teamId);
         User newLeader = userRepository.findByIdForUpdate(newLeaderUserId)
                 .filter(user -> user.getStatus() == User.Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("활성 사용자를 찾을 수 없습니다."));
-        Team team = findTeamForUpdate(teamId);
         validateTeamLeader(team, leaderUserId);
         if (team.getParticipationConfirmedAt() == null) {
             throw new ConflictException("참가 확정된 팀에서만 팀장을 위임할 수 있습니다.");
@@ -501,8 +508,9 @@ public class TeamService {
 
     @Transactional
     public TeamApplicationResponse applyTeam(Long userId, Long teamId, ApplyTeamRequest request) {
-        User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
+        // 잠금을 기다리는 동안 저장된 차단도 보이도록 다른 조회보다 먼저 팀을 잠근다.
         Team team = findTeamForUpdate(teamId);
+        User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
 
         requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
@@ -512,6 +520,7 @@ public class TeamService {
         if (team.getLeader().getId().equals(user.getId())) {
             throw new IllegalArgumentException("팀장은 자신의 팀에 참가 신청할 수 없습니다.");
         }
+        userBlockService.requireCanInteract(team.getLeader().getId(), userId);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(teamId, user.getId(), TeamMember.Status.ACTIVE)) {
             throw new ConflictException("이미 참여 중인 팀입니다.");
@@ -534,6 +543,7 @@ public class TeamService {
         List<TeamApplicationQuestion> questions = findActiveQuestions(team.getId());
         List<TeamApplicationAnswer> answers = saveApplicationAnswers(application.getId(), questions, request.answers());
 
+        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_APPLICATION_RECEIVED, team, application);
         return TeamApplicationResponse.of(application, toAnswerResponses(questions, answers));
     }
 
@@ -554,7 +564,9 @@ public class TeamService {
             throw new ConflictException("참가 신청이 아닙니다.");
         }
 
-        return registerTeamMember(team, application, roleCode);
+        ApproveTeamApplicationResponse result = registerTeamMember(team, application, roleCode);
+        notifyTeam(application.getUserId(), Notification.Type.TEAM_APPLICATION_ACCEPTED, team, application);
+        return result;
     }
 
     @Transactional
@@ -566,7 +578,7 @@ public class TeamService {
 
         TeamApplication application = findPendingApplication(teamId, applicationId);
         application.reject(reason);
-
+        notifyTeam(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
         return TeamApplicationResponse.of(application, findAnswerResponses(application));
     }
 
@@ -714,6 +726,7 @@ public class TeamService {
         if(leaderUserId.equals(user.getId())) {
             throw new IllegalArgumentException("자기 자신에게 제안할 수 없습니다.");
         }
+        userBlockService.requireCanInteract(leaderUserId, inviteeUserId);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(teamId, inviteeUserId, TeamMember.Status.ACTIVE)) {
             throw new ConflictException("이미 팀원인 사용자입니다.");
@@ -735,7 +748,7 @@ public class TeamService {
         );
 
         teamApplicationRepository.save(invitation);
-
+        notifyTeam(inviteeUserId, Notification.Type.TEAM_INVITED, team, invitation);
         return TeamApplicationResponse.of(invitation, List.of());
     }
 
@@ -785,6 +798,7 @@ public class TeamService {
         TeamInviteLink link = findUsableInviteLink(teamId, token, clock.instant());
         boolean joinable = team.getStatus() == Team.Status.RECRUITING
                 && !hasBlockingInviteMembership(teamId, userId)
+                && !userBlockService.isBlockedBetween(team.getLeader().getId(), userId)
                 && !isTeamFull(team, teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE))
                 && teamRecruitmentRepository.findByTeamIdAndRoleCode(teamId, link.getRoleCode())
                         .filter(recruitment -> !isRecruitmentFull(recruitment))
@@ -805,6 +819,7 @@ public class TeamService {
         if (hasBlockingInviteMembership(teamId, userId)) {
             throw new ConflictException("이미 이 팀에 참여한 이력이 있습니다.");
         }
+        userBlockService.requireCanInteract(team.getLeader().getId(), userId);
         long activeMemberCount = validateJoinCapacity(team, recruitment);
         TeamMember member = addMember(team, userId, link.getRoleCode(), activeMemberCount);
         link.use(now);
@@ -855,6 +870,8 @@ public class TeamService {
         Long teamId = team.getId();
 
         requireRecruiting(team);
+        // 차단하면 대기 중인 요청을 취소하지만, 이 기능이 생기기 전에 차단한 사이의 요청은 남아 있을 수 있다.
+        userBlockService.requireCanInteract(team.getLeader().getId(), application.getUserId());
         TeamRecruitment recruitment = findRecruitment(teamId, roleCode);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(
@@ -930,6 +947,9 @@ public class TeamService {
     }
 
     private TeamMember addMember(Team team, Long userId, String roleCode, long activeMemberCount) {
+        userRepository.findByIdForUpdate(userId)
+                .filter(user -> user.getStatus() == User.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("활성 사용자를 찾을 수 없습니다."));
         TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
                 .map(existing -> {
                     if (existing.getStatus() != TeamMember.Status.LEFT) {
@@ -967,11 +987,9 @@ public class TeamService {
             throw new ForbiddenException("본인에게 온 제안만 수락할 수 있습니다.");
         }
 
-        return registerTeamMember(
-                team,
-                invitation,
-                invitation.getRoleCode()
-        );
+        ApproveTeamApplicationResponse result = registerTeamMember(team, invitation, invitation.getRoleCode());
+        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_INVITATION_ACCEPTED, team, invitation);
+        return result;
     }
 
     @Transactional
@@ -980,7 +998,7 @@ public class TeamService {
             Long teamId,
             Long invitationId
     ) {
-        findTeamForUpdate(teamId);
+        Team team = findTeamForUpdate(teamId);
 
         TeamApplication invitation =
                 findPendingApplication(teamId, invitationId);
@@ -994,8 +1012,26 @@ public class TeamService {
         }
 
         invitation.reject(null);
-
+        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_INVITATION_REJECTED, team, invitation);
         return TeamApplicationResponse.of(invitation, List.of());
+    }
+
+    private void notifyTeam(Long recipientId, Notification.Type type, Team team, TeamApplication application) {
+        boolean invitation = application.getType() == TeamApplication.Type.INVITATION;
+        String idKey = invitation ? "invitationId" : "applicationId";
+        String title = switch (type) {
+            case TEAM_INVITED -> "팀 합류 제안이 도착했어요";
+            case TEAM_INVITATION_ACCEPTED -> "팀 합류 제안을 수락했어요";
+            case TEAM_INVITATION_REJECTED -> "팀 합류 제안을 거절했어요";
+            case TEAM_APPLICATION_RECEIVED -> "새로운 팀 지원이 도착했어요";
+            case TEAM_APPLICATION_ACCEPTED -> "팀 지원이 승인됐어요";
+            case TEAM_APPLICATION_REJECTED -> "팀 지원이 거절됐어요";
+            default -> throw new IllegalArgumentException("지원하지 않는 팀 알림 유형입니다.");
+        };
+        String actionPath = "/teams/" + team.getId();
+        notifications.createAll(List.of(new NotificationCommand(recipientId, type, title,
+                team.getName(), actionPath, Map.of("teamId", team.getId(), idKey, application.getId()),
+                "team:" + application.getId() + ":" + type.name())), clock.instant());
     }
 
     @Transactional(readOnly = true)

@@ -7,6 +7,7 @@ import com.giut.server.team.dto.response.TeamInviteLinkResponse;
 import com.giut.server.team.dto.response.TeamInviteLinkSummaryResponse;
 import com.giut.server.team.dto.response.TeamInvitePreviewResponse;
 import com.giut.server.team.service.TeamService;
+import com.giut.server.team.service.TeamJoinService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -29,6 +30,7 @@ import java.util.List;
 public class TeamInviteLinkController {
 
     private final TeamService teamService;
+    private final TeamJoinService teamJoinService;
 
     @GetMapping
     @Operation(summary = "활성 팀 초대 링크 목록 조회",
@@ -88,16 +90,16 @@ public class TeamInviteLinkController {
     @ApiResponse(responseCode = "201", description = "팀 합류 성공")
     @ApiResponse(responseCode = "400", description = "잘못된 토큰 형식 또는 현재 모집하지 않는 분야")
     @ApiResponse(responseCode = "401", description = "인증 필요")
-    @ApiResponse(responseCode = "403", description = "학교 인증 필요")
+    @ApiResponse(responseCode = "403", description = "학교 인증 필요 또는 팀장과 차단한 사이")
     @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없거나 삭제된 공모전의 팀")
-    @ApiResponse(responseCode = "409", description = "링크 사용 불가, 정원 마감 또는 기존 팀 참여 이력")
+    @ApiResponse(responseCode = "409", description = "링크 사용 불가, 정원 마감, 기존 팀 참여 이력 또는 다른 요청과 잠금 충돌")
     public ResponseEntity<TeamInviteJoinResponse> accept(
             Authentication authentication,
             @PathVariable Long teamId,
             @Valid @RequestBody TeamInviteTokenRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(
-                teamService.joinViaInviteLink(Long.valueOf(authentication.getName()), teamId, request.token())
+                teamJoinService.joinViaInviteLink(Long.valueOf(authentication.getName()), teamId, request.token())
         );
     }
 
