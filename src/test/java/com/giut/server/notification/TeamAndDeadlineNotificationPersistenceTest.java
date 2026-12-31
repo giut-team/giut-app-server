@@ -17,6 +17,7 @@ import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
+import com.giut.server.team.service.TeamDeadlineNotifier;
 import com.giut.server.team.service.TeamService;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.entity.UserBlock;
@@ -40,6 +41,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -66,6 +68,7 @@ class TeamAndDeadlineNotificationPersistenceTest {
     @Autowired UserBlockRepository blocks;
     @Autowired TeamService service;
     @Autowired CompetitionDeadlineNotifier deadlineNotifier;
+    @Autowired TeamDeadlineNotifier teamDeadlineNotifier;
     @Autowired NotificationRepository notifications;
     @Autowired NotificationService notificationService;
     @Autowired PlatformTransactionManager transactionManager;
@@ -215,7 +218,11 @@ class TeamAndDeadlineNotificationPersistenceTest {
     }
 
     private Team team(User leader, short maxMemberCount) {
-        Team team = teams.saveAndFlush(Team.create(competition(leader, null), leader, "테스트", null,
+        return team(leader, maxMemberCount, null);
+    }
+
+    private Team team(User leader, short maxMemberCount, Instant deadline) {
+        Team team = teams.saveAndFlush(Team.create(competition(leader, deadline), leader, "테스트", null,
                 Team.ActivityMode.ONLINE, maxMemberCount, (short) 1, Team.MeetingPlace.ANYWHERE));
         members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
         recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
@@ -266,21 +273,52 @@ class TeamAndDeadlineNotificationPersistenceTest {
     }
 
     @Test
-    void deadlineNotificationsAreDeduplicatedAndExcludeClosedCompetitions() {
-        Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        when(clock.instant()).thenReturn(now);
+    void scrapNoticeGoesOutOnceThreeKoreanDaysBeforeTheDeadline() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T03:00:00Z"));
         User user = user();
-        Competition due = competition(user, now.plusSeconds(48 * 3600));
-        Competition expired = competition(user, now.minusSeconds(60));
-        scraps.saveAllAndFlush(List.of(CompetitionScrap.create(user, due), CompetitionScrap.create(user, expired)));
+        // 한국 시간 1월 4일의 처음과 끝, 그리고 그 하루 앞뒤
+        Competition first = competition(user, Instant.parse("2026-01-03T15:00:00Z"));
+        Competition last = competition(user, Instant.parse("2026-01-04T14:59:59Z"));
+        Competition tooSoon = competition(user, Instant.parse("2026-01-03T14:59:59Z"));
+        Competition tooLate = competition(user, Instant.parse("2026-01-04T15:00:00Z"));
+        scraps.saveAllAndFlush(Stream.of(first, last, tooSoon, tooLate)
+                .map(competition -> CompetitionScrap.create(user, competition)).toList());
+
         deadlineNotifier.notifyUpcomingDeadlines();
         deadlineNotifier.notifyUpcomingDeadlines();
-        var list = notifications.findPage(user.getId(), null, Limit.of(20));
-        assertThat(list).filteredOn(n -> n.getNotificationType() == Notification.Type.COMPETITION_DEADLINE_SOON)
-                .hasSize(1).first().satisfies(n -> {
-                    assertThat(n.getPayload()).contains("\"competitionId\":" + due.getId());
-                    assertThat(n.getActionPath()).isEqualTo("/competitions/" + due.getId());
-                });
+
+        var sent = notifications.findPage(user.getId(), null, Limit.of(20));
+        assertThat(sent).extracting(Notification::getActionPath)
+                .containsExactlyInAnyOrder("/competitions/" + first.getId(), "/competitions/" + last.getId());
+        assertThat(sent).allSatisfy(n -> {
+            assertThat(n.getNotificationType()).isEqualTo(Notification.Type.COMPETITION_DEADLINE_SOON);
+            assertThat(n.getTitle()).contains("1월 4일");
+            assertThat(n.getPayload()).contains("\"competitionId\":");
+        });
+    }
+
+    @Test
+    void unconfirmedTeamLeadersHearOnceTheDayBeforeTheDeadline() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T03:00:00Z"));
+        User leader = user();
+        Instant tomorrow = Instant.parse("2026-01-02T14:59:59Z");
+        Team recruiting = team(leader, (short) 5, tomorrow);
+        Team full = team(leader, (short) 5, tomorrow);
+        full.closeRecruitment();
+        Team confirmed = team(leader, (short) 5, tomorrow);
+        confirmed.confirmParticipation(clock.instant());
+        Team deleted = team(leader, (short) 5, tomorrow);
+        deleted.archive();
+        teams.saveAllAndFlush(List.of(full, confirmed, deleted));
+        team(leader, (short) 5, Instant.parse("2026-01-01T14:59:59Z"));
+        team(leader, (short) 5, Instant.parse("2026-01-02T15:00:00Z"));
+
+        teamDeadlineNotifier.notifyTomorrowDeadlines();
+        teamDeadlineNotifier.notifyTomorrowDeadlines();
+
+        assertThat(notifications.findPage(leader.getId(), null, Limit.of(20))).extracting(Notification::getActionPath)
+                .containsExactlyInAnyOrder("/teams/" + recruiting.getId(), "/teams/" + full.getId());
+        assertThat(typesOf(leader)).containsOnly(Notification.Type.TEAM_DEADLINE_SOON);
     }
 
     private User user() {

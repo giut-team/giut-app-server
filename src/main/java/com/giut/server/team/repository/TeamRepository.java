@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -68,6 +69,18 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     Page<Team> findAllByCompetition_IdAndCompetition_PublicationStatusNotAndStatus(
             Long competitionId, Competition.PublicationStatus excludedCompetitionStatus,
             Team.Status status, Pageable pageable);
+
+    @Query("""
+            select team.id from Team team
+            where team.participationConfirmedAt is null and team.status <> :excludedStatus
+              and team.competition.publicationStatus = :competitionStatus
+              and team.competition.applicationEndAt >= :from and team.competition.applicationEndAt < :until
+            order by team.id
+            """)
+    List<Long> findUnconfirmedIdsByDeadlineBetween(
+            @Param("excludedStatus") Team.Status excludedStatus,
+            @Param("competitionStatus") Competition.PublicationStatus competitionStatus,
+            @Param("from") Instant from, @Param("until") Instant until);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select team from Team team where team.id = :teamId")

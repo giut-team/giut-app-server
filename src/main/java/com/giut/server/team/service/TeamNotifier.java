@@ -73,6 +73,15 @@ public class TeamNotifier {
         sendToLeader(team, Notification.Type.TEAM_LEADER_TRANSFERRED, "팀장이 됐어요");
     }
 
+    /** 마감일마다 한 번만 알린다. */
+    public void notifyDeadline(Team team, LocalDate deadlineDate) {
+        Long leaderId = team.getLeader().getId();
+        String title = "%d월 %d일에 접수가 마감돼요. 참가를 확정해 주세요"
+                .formatted(deadlineDate.getMonthValue(), deadlineDate.getDayOfMonth());
+        notifications.createAll(List.of(command(leaderId, team, Notification.Type.TEAM_DEADLINE_SOON, title,
+                "team-deadline:" + team.getId() + ":" + deadlineDate + ":" + leaderId)), clock.instant());
+    }
+
     /** 대기 중인 요청을 취소하기 전에 부른다. 이유는 {@link #sendRecruitmentEnded}에 있다. */
     public void notifyConfirmed(Team team, List<TeamMember> members, List<TeamApplication> pending) {
         sendRecruitmentEnded(team, members, pending,
@@ -108,9 +117,14 @@ public class TeamNotifier {
     }
 
     private NotificationCommand command(Long recipientId, Team team, Notification.Type type, String title) {
+        return command(recipientId, team, type, title, null);
+    }
+
+    private NotificationCommand command(Long recipientId, Team team, Notification.Type type, String title,
+                                        String dedupKey) {
         // 삭제된 팀은 화면을 열 수 없다.
         String actionPath = team.getStatus() == Team.Status.ARCHIVED ? null : "/teams/" + team.getId();
         return new NotificationCommand(recipientId, type, title, team.getName(), actionPath,
-                Map.of("teamId", team.getId()), null);
+                Map.of("teamId", team.getId()), dedupKey);
     }
 }

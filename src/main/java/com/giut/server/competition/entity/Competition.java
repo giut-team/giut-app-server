@@ -8,6 +8,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.type.SqlTypes;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Objects;
 
 @Entity @Table(name = "competitions", uniqueConstraints =
@@ -210,6 +212,12 @@ public class Competition extends BaseTimeEntity {
             verificationStatus = VerificationStatus.REJECTED;
             publicationStatus = PublicationStatus.REJECTED;
         }
+    }
+
+    /** 공개 중이고 한국 날짜로 주어진 날에 접수가 마감되는지 확인한다. */
+    public boolean isPublishedAndDueOn(LocalDate date) {
+        return publicationStatus == PublicationStatus.PUBLISHED && applicationEndAt != null
+                && LocalDate.ofInstant(applicationEndAt, ZoneId.of("Asia/Seoul")).equals(date);
     }
 
     public void publish() {
