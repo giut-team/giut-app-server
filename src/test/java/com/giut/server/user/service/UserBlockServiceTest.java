@@ -1,6 +1,7 @@
 package com.giut.server.user.service;
 
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.team.entity.Team;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
@@ -29,14 +30,16 @@ class UserBlockServiceTest {
     @InjectMocks private UserBlockService service;
 
     @Test
-    void locksInAscendingOrderButStoresTheAuthenticatedDirection() {
+    void locksTeamsThenUsersInAscendingOrderButStoresTheAuthenticatedDirection() {
         User actor = user(9L), target = user(3L);
         when(users.findByIdForUpdate(9L)).thenReturn(Optional.of(actor));
         when(users.findByIdForUpdate(3L)).thenReturn(Optional.of(target));
 
         assertThat(service.block(9L, 3L).blocked()).isTrue();
 
-        var order = inOrder(users, blocks);
+        var order = inOrder(teams, users, blocks);
+        order.verify(teams).findAllByLeaderIdForUpdate(3L, Team.Status.ARCHIVED);
+        order.verify(teams).findAllByLeaderIdForUpdate(9L, Team.Status.ARCHIVED);
         order.verify(users).findByIdForUpdate(3L);
         order.verify(users).findByIdForUpdate(9L);
         order.verify(blocks).existsByBlocker_IdAndBlockedUser_Id(9L, 3L);

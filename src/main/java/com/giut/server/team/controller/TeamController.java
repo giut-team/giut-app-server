@@ -415,7 +415,7 @@ public class TeamController {
     public ResponseEntity<Void> transferLeadership(
             Authentication authentication, @PathVariable Long teamId, @PathVariable Long newLeaderUserId
     ) {
-        teamService.transferLeadership(Long.valueOf(authentication.getName()), teamId, newLeaderUserId);
+        teamJoinService.transferLeadership(Long.valueOf(authentication.getName()), teamId, newLeaderUserId);
         return ResponseEntity.noContent().build();
     }
 

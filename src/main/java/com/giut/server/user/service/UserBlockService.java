@@ -33,9 +33,14 @@ public class UserBlockService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public UserBlockResponse block(Long currentUserId, Long targetUserId) {
         validateDistinct(currentUserId, targetUserId);
+        Long firstId = Math.min(currentUserId, targetUserId);
+        Long secondId = Math.max(currentUserId, targetUserId);
+        // 팀 지원·초대·승인은 팀을 잠근 뒤 회원 행을 잠근다. 반대로 잠그면 교착되므로 차단도 팀부터 잠근다.
+        lockTeamsLedBy(firstId);
+        lockTeamsLedBy(secondId);
         // Match recommendation creation's ascending user-lock order to serialize concurrent writes.
-        User first = lockUser(Math.min(currentUserId, targetUserId));
-        User second = lockUser(Math.max(currentUserId, targetUserId));
+        User first = lockUser(firstId);
+        User second = lockUser(secondId);
         User actor = first.getId().equals(currentUserId) ? first : second;
         User target = first.getId().equals(targetUserId) ? first : second;
         requireActive(actor);
@@ -43,6 +48,7 @@ public class UserBlockService {
         if (!blocks.existsByBlocker_IdAndBlockedUser_Id(currentUserId, targetUserId)) {
             blocks.saveAndFlush(UserBlock.create(actor, target));
         }
+        // 회원 잠금을 기다리는 동안 새로 이끌게 된 팀도 포함하도록 팀을 다시 조회한다.
         cancelPendingTeamRequests(currentUserId, targetUserId);
         return new UserBlockResponse(targetUserId, true);
     }

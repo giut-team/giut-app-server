@@ -4,6 +4,7 @@ import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamApplication;
@@ -78,6 +79,7 @@ class TeamBlockRaceMySqlTest {
     @Autowired TeamMemberRepository members;
     @Autowired TeamRecruitmentRepository recruitments;
     @Autowired TeamApplicationRepository applications;
+    @Autowired NotificationRepository notifications;
     @Autowired TransactionTemplate transactions;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate jdbc;
@@ -99,6 +101,7 @@ class TeamBlockRaceMySqlTest {
     void cleanUp() {
         executor.shutdownNow();
         blocks.deleteAll();
+        notifications.deleteAll();
         applications.deleteAll();
         members.deleteAll();
         recruitments.deleteAll();
