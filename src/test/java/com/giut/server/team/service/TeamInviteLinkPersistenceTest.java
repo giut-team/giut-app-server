@@ -133,10 +133,18 @@ class TeamInviteLinkPersistenceTest {
 
         mvc.perform(as(invitee, post(confirm))).andExpect(status().isForbidden());
         assertThat(teamRepository.findById(team.getId()).orElseThrow().getParticipationConfirmedAt()).isNull();
+        assertThat(teamApplicationRepository.findById(application.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        assertThat(teamApplicationRepository.findById(invitation.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
         mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentMemberCount").value(1))
                 .andExpect(jsonPath("$.status").value("CLOSED"))
                 .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
+        assertThat(teamApplicationRepository.findById(application.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.CANCELED);
+        assertThat(teamApplicationRepository.findById(invitation.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.CANCELED);
         when(clock.instant()).thenReturn(NOW.plusSeconds(60));
         mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
@@ -147,9 +155,9 @@ class TeamInviteLinkPersistenceTest {
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"roleCode":"BACKEND_DEVELOPER"}
                                 """)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
         mvc.perform(as(invitee, post(path + "/invitations/" + invitation.getId() + "/accept")))
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
         mvc.perform(as(leader, post(path + "/invitations").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"inviteeUserId":%d,"roleCode":"BACKEND_DEVELOPER"}

@@ -414,7 +414,7 @@ public class TeamController {
     }
 
     @PostMapping("/{teamId}/confirm-participation")
-    @Operation(summary = "공모전 참가 확정", description = "팀장이 현재 인원으로 참가를 확정하고 팀 모집을 마감합니다. 재요청해도 최초 확정 시각을 유지합니다.")
+    @Operation(summary = "공모전 참가 확정", description = "팀장이 현재 인원으로 참가를 확정하고 팀 모집을 마감합니다. 대기 중인 참가 신청과 합류 제안을 취소하며, 재요청해도 최초 확정 시각을 유지합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "참가 확정 성공")
     @ApiResponse(responseCode = "403", description = "팀장 권한 필요")

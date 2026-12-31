@@ -370,6 +370,8 @@ public class TeamService {
         validateTeamLeader(team, leaderUserId);
         requireCompetitionAvailableForRecruitment(team);
         team.confirmParticipation(clock.instant());
+        teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
+                .forEach(TeamApplication::cancel);
         return getTeamDetail(teamId, leaderUserId);
     }
 
