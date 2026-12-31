@@ -4,6 +4,7 @@ import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserBlockRepository;
@@ -26,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,7 +62,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * 한 기존 계정으로 연결하는 요청이 동시에 오거나 관리자의 인증 해제, 기존 회원의 차단과 겹칠 때를
+ * 한 기존 계정으로 연결하는 요청이 동시에 오거나 관리자의 인증 해제, 기존 회원의 차단, 새 계정의 버그 리포트와 겹칠 때를
  * MySQL의 실제 행 잠금으로 확인한다.
  * 직접 켤 때만 실행한다. 폐기용 스키마이므로 공유 DB를 가리키면 안 된다.
  */
@@ -89,6 +91,7 @@ class AccountLinkRaceMySqlTest {
     @Autowired private UserBlockRepository blocks;
     @Autowired private AppleRefreshTokenRepository appleTokens;
     @Autowired private NotificationRepository notifications;
+    @Autowired private BugReportRepository bugReports;
     @Autowired private KakaoAccountService kakaoAccounts;
     @Autowired private AppleAccountService appleAccounts;
     @Autowired private UniversityEmailVerificationCodeStore codeStore;
@@ -121,6 +124,7 @@ class AccountLinkRaceMySqlTest {
         executor.shutdownNow();
         personalData.deleteAll();
         notifications.deleteAll();
+        bugReports.deleteAll();
         appleTokens.deleteAll();
         blocks.deleteAll();
         users.deleteAll();
@@ -247,6 +251,29 @@ class AccountLinkRaceMySqlTest {
         assertThat(notifications.count()).isEqualTo(linkFirst ? 1 : 0);
     }
 
+    /** 접수가 새 계정을 잠그지 않으면, 리포트를 옮긴 뒤 저장된 리포트가 외래 키로 삭제를 막거나 삭제된 회원에게 저장하다 실패한다. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void linkAndBugReportOfNewAccountAtOnceFinishInOrder(boolean linkFirst) throws Exception {
+        LoginResponse added = confirmedAppleLogin("apple-1");
+        gate.watch(added.getId());
+
+        CompletableFuture<MockHttpServletResponse> first =
+                CompletableFuture.supplyAsync(() -> linkFirst ? link(added) : submitBugReport(added), executor);
+        gate.awaitFirstRead();
+        CompletableFuture<MockHttpServletResponse> second =
+                CompletableFuture.supplyAsync(() -> linkFirst ? submitBugReport(added) : link(added), executor);
+        int firstStatus = first.get(30, TimeUnit.SECONDS).getStatus();
+        int secondStatus = second.get(30, TimeUnit.SECONDS).getStatus();
+
+        assertThat(List.of(firstStatus, secondStatus))
+                .isEqualTo(linkFirst ? List.of(200, 403) : List.of(201, 200));
+        assertThat(gate.sawLockWait()).as("두 번째 요청이 잠금을 기다렸는지").isTrue();
+        assertThat(users.findAll()).extracting(User::getId).containsExactly(existingId);
+        assertThat(bugReports.findAll()).extracting(report -> report.getReporter().getId())
+                .isEqualTo(linkFirst ? List.of() : List.of(existingId));
+    }
+
     /** 지우는 쿼리의 외래 키 순서, JSON 컬럼, 소셜 회원 ID를 비우는 case 식을 실제 MySQL에서 확인한다. */
     @ParameterizedTest(name = "정보를 지우지 않던 때 탈퇴 {0}")
     @ValueSource(booleans = {false, true})
@@ -361,6 +388,12 @@ class AccountLinkRaceMySqlTest {
     private MockHttpServletResponse block(LoginResponse target) {
         String path = "/api/users/" + target.getId() + "/block";
         return perform(post(path).servletPath(path), jwt.generateAccessToken(users.findById(existingId).orElseThrow()));
+    }
+
+    private MockHttpServletResponse submitBugReport(LoginResponse account) {
+        String path = "/api/bug-reports";
+        return perform(post(path).servletPath(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"인증 메일이 안 와요\"}"), account.getAccessToken());
     }
 
     private MockHttpServletResponse perform(MockHttpServletRequestBuilder request, String accessToken) {

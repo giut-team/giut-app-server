@@ -6,6 +6,8 @@ import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.bugreport.entity.BugReport;
+import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.competition.entity.CompetitionVerificationLog;
 import com.giut.server.competition.entity.DuplicateAuditCandidate;
 import com.giut.server.competition.entity.DuplicateReview;
@@ -54,6 +56,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
@@ -99,6 +102,7 @@ class AccountLinkPersistenceTest {
     @Autowired private UserProfileRepository profiles;
     @Autowired private AppleRefreshTokenRepository appleTokens;
     @Autowired private NotificationRepository notifications;
+    @Autowired private BugReportRepository bugReports;
     @Autowired private KakaoAccountService kakaoAccounts;
     @Autowired private AppleAccountService appleAccounts;
     @Autowired private AppleTokenEncryptor encryptor;
@@ -125,6 +129,7 @@ class AccountLinkPersistenceTest {
         // 모든 테스트가 한 이메일로 보내므로, 비우지 않으면 앞 테스트의 발송 횟수가 이어진다.
         ((Map<?, ?>) ReflectionTestUtils.getField(sendRateLimiter, "emails")).clear();
         notifications.deleteAll();
+        bugReports.deleteAll();
         appleTokens.deleteAll();
         profiles.deleteAll();
         users.deleteAll();
@@ -353,6 +358,29 @@ class AccountLinkPersistenceTest {
         assertThat(users.findAll()).extracting(User::getId).containsExactly(existing.getId());
     }
 
+    /** 학교 인증 전에 보낸 리포트가 외래 키로 새 계정의 삭제를 막지 않고, 연결한 회원의 것으로 남아야 한다. */
+    @Test
+    void movesOnlyNewAccountsBugReportsToExistingMember() throws Exception {
+        User existing = verifiedMember(OAuthProvider.KAKAO, "first");
+        LoginResponse added = login(OAuthProvider.APPLE, "second");
+        LoginResponse another = login(OAuthProvider.KAKAO, "third");
+        mvc.perform(path(bugReport("로그인 안 함"))).andExpect(status().isUnauthorized());
+        submitBugReport(jwt.generateAccessToken(existing), "기존 계정");
+        submitBugReport(added.getAccessToken(), "새 계정 1");
+        submitBugReport(added.getAccessToken(), "새 계정 2");
+        submitBugReport(another.getAccessToken(), "다른 회원");
+
+        confirmEmail(added).andExpect(jsonPath("$.accountLink.provider").value("KAKAO"));
+        mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isOk());
+
+        assertThat(users.findAll()).extracting(User::getId)
+                .containsExactlyInAnyOrder(existing.getId(), another.getId());
+        assertThat(bugReports.findAll())
+                .extracting(BugReport::getContent, report -> report.getReporter().getId())
+                .containsExactlyInAnyOrder(tuple("기존 계정", existing.getId()), tuple("새 계정 1", existing.getId()),
+                        tuple("새 계정 2", existing.getId()), tuple("다른 회원", another.getId()));
+    }
+
     enum Unlinkable { NEW_ACCOUNT_HAS_RECORD, SAME_PROVIDER, EXISTING_SUSPENDED, EXISTING_DELETED }
 
     @ParameterizedTest
@@ -376,6 +404,7 @@ class AccountLinkPersistenceTest {
             case EXISTING_DELETED -> changeStatus(existing, User.Status.DELETED);
             case SAME_PROVIDER -> { }
         }
+        submitBugReport(added.getAccessToken(), "새 계정");
         var before = accounts();
 
         confirmEmail(added).andExpect(status().isConflict())
@@ -434,7 +463,7 @@ class AccountLinkPersistenceTest {
         assertThat(accounts()).isEqualTo(before);
     }
 
-    /** 엔티티를 지운 예전 테이블의 기록은 UserRecordRepository가 보지 못하고 외래 키만 삭제를 막는다. */
+    /** 엔티티를 지운 예전 테이블의 기록은 UserRecordRepository가 보지 못하고 외래 키만 삭제를 막는다. 이미 옮긴 리포트도 되돌려야 한다. */
     @Test
     void recordInTableWithoutEntityIsConflictAndKeepsBothAccounts() throws Exception {
         verifiedMember(OAuthProvider.KAKAO, "first");
@@ -443,6 +472,7 @@ class AccountLinkPersistenceTest {
         jdbc.execute("create table legacy_user_records (user_id bigint not null references users (id))");
         try {
             jdbc.update("insert into legacy_user_records values (?)", added.getId());
+            submitBugReport(added.getAccessToken(), "새 계정");
             var before = accounts();
 
             mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isConflict());
@@ -457,7 +487,7 @@ class AccountLinkPersistenceTest {
     @Test
     void recordQueryCoversEveryEntityThatReferencesAMember() throws Exception {
         Set<String> movedDeletedOrAdminOnly = Set.of(AppleRefreshToken.class.getSimpleName(),
-                LoginSession.class.getSimpleName(),
+                BugReport.class.getSimpleName(), LoginSession.class.getSimpleName(),
                 CompetitionVerificationLog.class.getSimpleName(), DuplicateReview.class.getSimpleName(),
                 DuplicateAuditCandidate.class.getSimpleName());
         Set<String> referencingMember = entityManagerFactory.getMetamodel().getEntities().stream()
@@ -523,6 +553,15 @@ class AccountLinkPersistenceTest {
         return code.getValue();
     }
 
+    private void submitBugReport(String token, String content) throws Exception {
+        mvc.perform(withToken(token, bugReport(content))).andExpect(status().isCreated());
+    }
+
+    private static MockHttpServletRequestBuilder bugReport(String content) {
+        return post("/api/bug-reports").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"" + content + "\"}");
+    }
+
     private static MockHttpServletRequestBuilder verification(String code) {
         return post(VERIFY).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"universityEmail\":\"" + UNIVERSITY_EMAIL + "\",\"code\":\"" + code + "\"}");
@@ -533,7 +572,8 @@ class AccountLinkPersistenceTest {
         return List.of(jdbc.queryForList("select * from users order by id"),
                 jdbc.queryForList("select * from apple_refresh_tokens order by id"),
                 jdbc.queryForList("select user_id, bio from user_profiles order by user_id"),
-                jdbc.queryForList("select * from notifications order by id"));
+                jdbc.queryForList("select * from notifications order by id"),
+                jdbc.queryForList("select * from bug_reports order by id"));
     }
 
     private static OAuthProvider other(OAuthProvider provider) {
