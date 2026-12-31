@@ -441,6 +441,9 @@ class TeamServiceTest {
 
     @Test
     void approvalAssignsRoleAndAddsMember() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");
@@ -464,6 +467,9 @@ class TeamServiceTest {
 
     @Test
     void approvalReactivatesPreviousMembership() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamMember previousMember = TeamMember.createMember(1L, 11L, "BACKEND");
@@ -484,6 +490,9 @@ class TeamServiceTest {
 
     @Test
     void approvalClosesRecruitmentWhenTeamBecomesFull() {
+        when(userRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(
+                User.createOAuthUser("join@example.com", "지원자", User.OAuthProvider.KAKAO, "join-test")));
+
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");

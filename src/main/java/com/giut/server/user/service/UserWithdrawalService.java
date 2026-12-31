@@ -6,6 +6,10 @@ import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.profile.entity.UserProfile;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamMember;
+import com.giut.server.team.entity.TeamApplication;
+import com.giut.server.team.repository.TeamMemberRepository;
+import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserPersonalDataRepository;
@@ -20,6 +24,8 @@ public class UserWithdrawalService {
 
     private final UserRepository userRepository;
     private final TeamRepository teamRepository;
+    private final TeamMemberRepository teamMemberRepository;
+    private final TeamApplicationRepository teamApplicationRepository;
     private final UserPersonalDataRepository personalDataRepository;
     private final UserProfileRepository userProfileRepository;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
@@ -33,9 +39,46 @@ public class UserWithdrawalService {
         if (user.getRole() == User.Role.ADMIN) {
             throw new ForbiddenException("관리자 계정은 회원 탈퇴 API를 사용할 수 없습니다.");
         }
-        if (teamRepository.existsByLeader_IdAndStatusNot(userId, Team.Status.ARCHIVED)) {
-            throw new ConflictException("팀장인 팀을 먼저 보관 처리한 후 탈퇴해 주세요.");
+        var ledTeamIds = teamRepository.findAllByLeader_Id(userId).stream()
+                .map(Team::getId).sorted().toList();
+        for (Long teamId : ledTeamIds) {
+            Team team = teamRepository.findByIdForUpdate(teamId).orElseThrow();
+            if (team.getStatus() == Team.Status.ARCHIVED || !team.getLeader().getId().equals(userId)) {
+                continue;
+            }
+            var candidates = teamMemberRepository.findAllByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE).stream()
+                    .filter(member -> !member.getUserId().equals(userId))
+                    .sorted(java.util.Comparator.comparing(TeamMember::getJoinedAt).thenComparing(TeamMember::getId))
+                    .toList();
+            boolean transferred = false;
+            boolean hasActiveCandidate = false;
+            for (TeamMember candidate : candidates) {
+                User successor = userRepository.findByIdForUpdate(candidate.getUserId()).orElse(null);
+                if (successor == null || successor.getStatus() != User.Status.ACTIVE) {
+                    continue;
+                }
+                hasActiveCandidate = true;
+                if (team.getStatus() == Team.Status.RECRUITING
+                        && teamRepository.existsByCompetition_IdAndLeader_IdAndStatus(
+                                team.getCompetition().getId(), successor.getId(), Team.Status.RECRUITING)) {
+                    continue;
+                }
+                candidate.transferRole(TeamMember.Role.LEADER);
+                team.transferLeadership(successor);
+                transferred = true;
+                break;
+            }
+            if (!transferred) {
+                if (hasActiveCandidate) {
+                    throw new ConflictException("팀장을 위임할 수 있는 활성 팀원이 없습니다.");
+                }
+                team.archive();
+                teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
+                        .forEach(TeamApplication::cancel);
+            }
         }
+        teamMemberRepository.findAllByUserIdAndStatus(userId, TeamMember.Status.ACTIVE)
+                .forEach(TeamMember::leave);
         user.withdraw();
         erasePersonalData(user);
     }
