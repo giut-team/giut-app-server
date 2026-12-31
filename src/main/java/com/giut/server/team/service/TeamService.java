@@ -356,8 +356,9 @@ public class TeamService {
         Team team = findTeamForUpdate(teamId);
         validateTeamLeader(team, leaderUserId);
 
-        if (team.getParticipationConfirmedAt() != null) {
-            throw new ConflictException("참가가 확정된 팀은 삭제할 수 없습니다.");
+        if (team.getParticipationConfirmedAt() != null
+                && teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE) > 1) {
+            throw new ConflictException("다른 팀원이 있는 참가 확정 팀은 삭제할 수 없습니다.");
         }
         team.archive();
         teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
@@ -373,6 +374,29 @@ public class TeamService {
         teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
                 .forEach(TeamApplication::cancel);
         return getTeamDetail(teamId, leaderUserId);
+    }
+
+    @Transactional
+    public void transferLeadership(Long leaderUserId, Long teamId, Long newLeaderUserId) {
+        if (leaderUserId.equals(newLeaderUserId)) {
+            throw new IllegalArgumentException("본인에게 팀장을 위임할 수 없습니다.");
+        }
+        User newLeader = userRepository.findByIdForUpdate(newLeaderUserId)
+                .filter(user -> user.getStatus() == User.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("활성 사용자를 찾을 수 없습니다."));
+        Team team = findTeamForUpdate(teamId);
+        validateTeamLeader(team, leaderUserId);
+        TeamMember current = teamMemberRepository.findByTeamIdAndUserId(teamId, leaderUserId)
+                .filter(member -> member.getStatus() == TeamMember.Status.ACTIVE
+                        && member.getRole() == TeamMember.Role.LEADER)
+                .orElseThrow(() -> new ConflictException("활성 팀장 정보를 찾을 수 없습니다."));
+        TeamMember successor = teamMemberRepository.findByTeamIdAndUserId(teamId, newLeaderUserId)
+                .filter(member -> member.getStatus() == TeamMember.Status.ACTIVE
+                        && member.getRole() == TeamMember.Role.MEMBER)
+                .orElseThrow(() -> new ConflictException("활성 팀원에게만 팀장을 위임할 수 있습니다."));
+        current.transferRole(TeamMember.Role.MEMBER);
+        successor.transferRole(TeamMember.Role.LEADER);
+        team.transferLeadership(newLeader);
     }
 
     @Transactional

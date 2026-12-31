@@ -74,6 +74,7 @@ class TeamInviteLinkPersistenceTest {
     private static final Instant NOW = Instant.parse("2026-11-20T12:00:00Z");
 
     @Autowired TeamService teamService;
+    @Autowired com.giut.server.user.service.UserWithdrawalService withdrawalService;
     @Autowired UserRepository userRepository;
     @Autowired CompetitionRepository competitionRepository;
     @Autowired TeamRepository teamRepository;
@@ -150,6 +151,8 @@ class TeamInviteLinkPersistenceTest {
                 .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
         mvc.perform(as(leader, get("/api/teams/me"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.teams[0].participationConfirmedAt").value(NOW.toString()));
+        User teammate = createStudent(true);
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), teammate.getId(), ROLE_CODE));
         mvc.perform(as(leader, delete(path))).andExpect(status().isConflict());
         mvc.perform(as(leader, post(path + "/applications/" + application.getId() + "/approve")
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -172,6 +175,46 @@ class TeamInviteLinkPersistenceTest {
                 .andExpect(status().isConflict());
         assertThat(inviteLinkRepository.findById(link.inviteLinkId()).orElseThrow().getUsedAt()).isNull();
         assertThat(teamRepository.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.CLOSED);
+    }
+
+    @Test
+    void confirmedSoloTeamCanBeDeleted() throws Exception {
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, delete(path))).andExpect(status().isNoContent());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.ARCHIVED);
+    }
+
+    @Test
+    void confirmedTeamLeadershipCanBeTransferredToActiveMember() throws Exception {
+        User member = createStudent(true);
+        User outsider = createStudent(true);
+        TeamMember membership = teamMemberRepository.saveAndFlush(
+                TeamMember.createMember(team.getId(), member.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, post(path + "/leader/" + outsider.getId()))).andExpect(status().isConflict());
+        mvc.perform(as(member, post(path + "/leader/" + outsider.getId()))).andExpect(status().isForbidden());
+        mvc.perform(as(leader, post(path + "/leader/" + member.getId()))).andExpect(status().isNoContent());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(member.getId());
+        assertThat(teamMemberRepository.findById(membership.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.LEADER);
+        assertThat(teamMemberRepository.findByTeamIdAndUserId(team.getId(), leader.getId()).orElseThrow().getRole())
+                .isEqualTo(TeamMember.Role.MEMBER);
+    }
+
+    @Test
+    void confirmedTeamLeaderCanWithdrawAfterTransferringLeadership() {
+        User originalLeader = createStudent(true);
+        User successor = createStudent(true);
+        Team owned = teamRepository.saveAndFlush(Team.create(team.getCompetition(), originalLeader,
+                "위임 테스트", "설명", Team.ActivityMode.HYBRID, (short) 3, (short) 1, Team.MeetingPlace.CAMPUS));
+        teamMemberRepository.saveAndFlush(TeamMember.createLeader(owned.getId(), originalLeader.getId()));
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(owned.getId(), successor.getId(), ROLE_CODE));
+        teamService.confirmParticipation(originalLeader.getId(), owned.getId());
+        teamService.transferLeadership(originalLeader.getId(), owned.getId(), successor.getId());
+        withdrawalService.withdraw(originalLeader.getId());
+        assertThat(userRepository.findById(originalLeader.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+        assertThat(teamRepository.findById(owned.getId()).orElseThrow().getLeader().getId()).isEqualTo(successor.getId());
     }
 
     @Test

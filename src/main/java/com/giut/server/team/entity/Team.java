@@ -72,6 +72,10 @@ public class Team extends BaseTimeEntity {
         this.status = Status.CLOSED;
     }
 
+    public void transferLeadership(User newLeader) {
+        this.leader = newLeader;
+    }
+
     public void confirmParticipation(Instant confirmedAt) {
         if (participationConfirmedAt == null) {
             participationConfirmedAt = confirmedAt;

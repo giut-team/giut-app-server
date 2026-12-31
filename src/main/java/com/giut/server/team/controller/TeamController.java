@@ -217,7 +217,7 @@ public class TeamController {
             @ApiResponse(responseCode = "204", description = "팀 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 삭제 요청"),
-            @ApiResponse(responseCode = "409", description = "참가가 확정된 팀은 삭제할 수 없음"),
+            @ApiResponse(responseCode = "409", description = "다른 팀원이 있는 참가 확정 팀은 삭제할 수 없음"),
             @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
     })
     public ResponseEntity<Void> deleteTeam(
@@ -399,6 +399,20 @@ public class TeamController {
     ) {
         Long userId = Long.valueOf(authentication.getName());
         teamService.cancelApplication(userId, teamId, applicationId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{teamId}/leader/{newLeaderUserId}")
+    @Operation(summary = "팀장 위임", description = "팀장이 활성 팀원에게 팀장 권한을 넘깁니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "204", description = "팀장 위임 성공")
+    @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
+    @ApiResponse(responseCode = "404", description = "팀 또는 사용자를 찾을 수 없음")
+    @ApiResponse(responseCode = "409", description = "활성 팀장이나 위임 대상 팀원이 아님")
+    public ResponseEntity<Void> transferLeadership(
+            Authentication authentication, @PathVariable Long teamId, @PathVariable Long newLeaderUserId
+    ) {
+        teamService.transferLeadership(Long.valueOf(authentication.getName()), teamId, newLeaderUserId);
         return ResponseEntity.noContent().build();
     }
 

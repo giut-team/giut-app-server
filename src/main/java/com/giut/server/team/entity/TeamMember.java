@@ -94,6 +94,10 @@ public class TeamMember extends BaseTimeEntity {
         return teamMember;
     }
 
+    public void transferRole(Role newRole) {
+        this.role = newRole;
+    }
+
     public void leave() {
         this.status = Status.LEFT;
     }
