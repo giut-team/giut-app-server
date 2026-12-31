@@ -14,7 +14,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -54,7 +53,7 @@ public class UniversityEmailVerificationCodeStore {
     public LocalDateTime issue(Long memberId, String email, Consumer<String> sender) {
         states.compute(memberId, (id, previous) -> {
             VerificationState state = requireNotBlocked(previous, email, clock.instant());
-            sendRateLimiter.acquire(memberId, emailKey(email));
+            sendRateLimiter.acquire(memberId, UniversityEmailHasher.normalize(email));
             return state;
         });
         String code = String.format("%06d", random.nextInt(1_000_000));
@@ -76,7 +75,7 @@ public class UniversityEmailVerificationCodeStore {
         states.computeIfPresent(memberId, (id, state) -> {
             Instant now = clock.instant();
             state.prune(now);
-            emailFailures.compute(emailKey(email), (key, previous) -> {
+            emailFailures.compute(UniversityEmailHasher.normalize(email), (key, previous) -> {
                 FailureLimit emailLimit = previous == null ? new FailureLimit() : previous;
                 emailLimit.prune(now);
                 failure.set(check(state, emailLimit, email, code, now));
@@ -110,10 +109,10 @@ public class UniversityEmailVerificationCodeStore {
     }
 
     /** 코드는 맞았지만 이미 쓰인 이메일일 때, 그 이메일의 계정에 연결할 수 있게 확인한 사실을 5분 동안 남긴다. */
-    public void allowLink(Long memberId, Long existingUserId, String email) {
+    public void allowLink(Long memberId, Long existingUserId, String emailHash) {
         states.compute(memberId, (id, previous) -> {
             VerificationState state = previous == null ? new VerificationState() : previous;
-            state.linkable = new LinkableAccount(existingUserId, email, clock.instant().plus(CODE_TTL));
+            state.linkable = new LinkableAccount(existingUserId, emailHash, clock.instant().plus(CODE_TTL));
             return state;
         });
     }
@@ -165,7 +164,7 @@ public class UniversityEmailVerificationCodeStore {
         VerificationState state = previous == null ? new VerificationState() : previous;
         state.prune(now);
         requireNotBlocked(state.failures, now);
-        emailFailures.computeIfPresent(emailKey(email), (key, limit) -> {
+        emailFailures.computeIfPresent(UniversityEmailHasher.normalize(email), (key, limit) -> {
             requireNotBlocked(limit, now);
             return limit;
         });
@@ -176,18 +175,13 @@ public class UniversityEmailVerificationCodeStore {
         if (limit.isBlocked(now)) throw blocked(now, limit.blockedUntil);
     }
 
-    /** 대소문자를 바꾸거나 같은 메일함으로 갈 수 있는 +별칭을 붙여 횟수를 늘리지 못하게 한다. */
-    private static String emailKey(String email) {
-        return email.toLowerCase(Locale.ROOT).replaceFirst("\\+[^@]*", "");
-    }
-
     private TooManyRequestsException blocked(Instant now, Instant until) {
         long seconds = Duration.between(now, until).plusNanos(999_999_999).getSeconds();
         return new TooManyRequestsException("인증코드 오답 횟수를 초과했습니다. 30분간 인증과 메일 발송이 제한됩니다.", seconds);
     }
 
-    /** 인증번호를 확인한 학교 이메일과, 그때 그 이메일로 인증돼 있던 회원 */
-    public record LinkableAccount(Long userId, String universityEmail, Instant expiresAt) {}
+    /** 인증번호를 확인한 학교 이메일의 HMAC 값과, 그때 그 이메일로 인증돼 있던 회원 */
+    public record LinkableAccount(Long userId, String universityEmailHash, Instant expiresAt) {}
     private record StoredCode(String hash, Instant expiresAt) {}
 
     private static final class VerificationState {

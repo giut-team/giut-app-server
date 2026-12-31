@@ -37,7 +37,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") Long userId);
 
-    Optional<User> findByUniversityEmail(String universityEmail);
+    Optional<User> findByUniversityEmailHash(String universityEmailHash);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))

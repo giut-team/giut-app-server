@@ -23,6 +23,7 @@ public class UniversityEmailVerificationService {
     private final MailService mailService;
     private final UniversityEmailVerificationCodeStore codeStore;
     private final AccountLinkPolicy accountLinkPolicy;
+    private final UniversityEmailHasher emailHasher;
 
     public UniversityEmailSendResponse sendCode(Long memberId, UniversityEmailSendRequest request) {
         String universityEmail = request.getUniversityEmail();
@@ -47,16 +48,17 @@ public class UniversityEmailVerificationService {
         User user = userRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("회원을 찾을 수 없습니다."));
         codeStore.verify(memberId, universityEmail, request.getCode());
+        String emailHash = emailHasher.hash(universityEmail);
         // 메일을 받은 본인에게만 이미 쓰인 이메일이라고 알리도록, 코드가 맞은 뒤에 검사한다.
-        userRepository.findByUniversityEmail(universityEmail)
+        userRepository.findByUniversityEmailHash(emailHash)
                 .ifPresent(existing -> rejectUsedUniversityEmail(user, existing));
-        user.verifyUniversityEmail(universityEmail);
+        user.verifyUniversityEmail(emailHash);
         flushUniversityEmail();
         codeStore.clearFailures(memberId);
 
         return new UniversityEmailVerifyResponse(
                 user.getId(),
-                user.getUniversityEmail(),
+                universityEmail,
                 user.getUniversityVerifiedAt()
         );
     }
@@ -88,7 +90,7 @@ public class UniversityEmailVerificationService {
         if (!accountLinkPolicy.canLink(user, existing)) {
             throw new ConflictException("이미 인증에 사용된 학교 이메일입니다.");
         }
-        codeStore.allowLink(user.getId(), existing.getId(), existing.getUniversityEmail());
+        codeStore.allowLink(user.getId(), existing.getId(), existing.getUniversityEmailHash());
         throw new AccountLinkAvailableException(existing.getOauthProvider());
     }
 

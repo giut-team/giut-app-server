@@ -75,8 +75,9 @@ public class User {
     @Column(nullable = false, length = 20, columnDefinition = "varchar(20)")
     private Role role;
 
+    /** 학교 이메일의 HMAC 값. 원문은 저장하지 않으며, 컬럼 이름은 원문을 저장하던 때 그대로다. */
     @Column(name = "university_email", unique = true, length = 255)
-    private String universityEmail;
+    private String universityEmailHash;
 
     @Column(name = "university_verified_at")
     private LocalDateTime universityVerifiedAt;
@@ -137,18 +138,18 @@ public class User {
         return user;
     }
 
-    public void verifyUniversityEmail(String universityEmail) {
-        this.universityEmail = universityEmail;
+    public void verifyUniversityEmail(String universityEmailHash) {
+        this.universityEmailHash = universityEmailHash;
         this.universityVerifiedAt = LocalDateTime.now();
         this.updatedAt = this.universityVerifiedAt;
     }
 
     public void revokeUniversityVerification() {
         // 이미 미인증 상태면 조용히 반환 — updatedAt을 불필요하게 갱신하지 않기 위함.
-        if (universityEmail == null && universityVerifiedAt == null) {
+        if (universityEmailHash == null && universityVerifiedAt == null) {
             return;
         }
-        this.universityEmail = null;
+        this.universityEmailHash = null;
         this.universityVerifiedAt = null;
         this.updatedAt = LocalDateTime.now();
     }
@@ -191,7 +192,7 @@ public class User {
         this.email = "withdrawn-" + id;
         this.nickname = WITHDRAWN_NICKNAME;
         this.studentNo = null;
-        this.universityEmail = null;
+        this.universityEmailHash = null;
         this.universityVerifiedAt = null;
         this.oauthProviderId = null;
     }

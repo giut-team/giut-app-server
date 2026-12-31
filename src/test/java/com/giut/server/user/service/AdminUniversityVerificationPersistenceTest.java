@@ -71,6 +71,7 @@ class AdminUniversityVerificationPersistenceTest {
     @Autowired private UserProfileRepository profiles;
     @Autowired private UniversityEmailVerificationService service;
     @Autowired private UniversityEmailVerificationCodeStore codeStore;
+    @Autowired private UniversityEmailHasher emailHasher;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private MailService mail;
@@ -85,7 +86,7 @@ class AdminUniversityVerificationPersistenceTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         admin = users.saveAndFlush(User.createAdmin("revoke-admin@example.com", "hash", "관리자"));
         target = student("target");
-        target.verifyUniversityEmail(USED_EMAIL);
+        target.verifyUniversityEmail(emailHasher.hash(USED_EMAIL));
         ReflectionTestUtils.setField(target, "updatedAt", LocalDateTime.of(2020, 1, 1, 0, 0));
         target = users.saveAndFlush(target);
         other = users.saveAndFlush(student("other"));
@@ -123,7 +124,7 @@ class AdminUniversityVerificationPersistenceTest {
         verify(mail, times(1)).sendUniversityVerificationCode(anyString(), anyString());
         User stored = users.findById(other.getId()).orElseThrow();
         assertThat(stored.getUniversityVerifiedAt()).isNull();
-        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityEmailHash()).isNull();
         issueCode(target, "unaffected-after-wrong@uos.ac.kr");
     }
 
@@ -153,10 +154,10 @@ class AdminUniversityVerificationPersistenceTest {
         mvc.perform(as(other, verification(USED_EMAIL, code))).andExpect(status().isBadRequest());
 
         User requester = users.findById(other.getId()).orElseThrow();
-        assertThat(requester.getUniversityEmail()).isNull();
+        assertThat(requester.getUniversityEmailHash()).isNull();
         assertThat(requester.getUniversityVerifiedAt()).isNull();
         User owner = users.findById(target.getId()).orElseThrow();
-        assertThat(owner.getUniversityEmail()).isEqualTo(USED_EMAIL);
+        assertThat(owner.getUniversityEmailHash()).isEqualTo(emailHasher.hash(USED_EMAIL));
         assertThat(owner.getUniversityVerifiedAt()).isEqualTo(verifiedAt);
     }
 
@@ -186,7 +187,7 @@ class AdminUniversityVerificationPersistenceTest {
 
         try (var executor = Executors.newSingleThreadExecutor()) {
             var losing = new TransactionTemplate(transactionManager).execute(tx -> {
-                target.verifyUniversityEmail(email);
+                target.verifyUniversityEmail(emailHasher.hash(email));
                 users.saveAndFlush(target);
                 var request = executor.submit(() -> mvc.perform(as(other, verification(email, correct))).andReturn());
                 // 늦은 요청이 사전 검사를 지나 UPDATE에서 이 트랜잭션을 기다릴 때까지 커밋하지 않는다.
@@ -204,16 +205,28 @@ class AdminUniversityVerificationPersistenceTest {
         }
 
         User loser = users.findById(other.getId()).orElseThrow();
-        assertThat(loser.getUniversityEmail()).isNull();
+        assertThat(loser.getUniversityEmailHash()).isNull();
         assertThat(loser.getUniversityVerifiedAt()).isNull();
         User winner = users.findById(target.getId()).orElseThrow();
-        assertThat(winner.getUniversityEmail()).isEqualTo(email);
+        assertThat(winner.getUniversityEmailHash()).isEqualTo(emailHasher.hash(email));
         assertThat(winner.getUniversityVerifiedAt()).isNotNull();
 
         String nextEmail = "after-race@uos.ac.kr";
         String nextCode = issueCode(other, nextEmail);
         mvc.perform(as(other, verification(nextEmail, "000000".equals(nextCode) ? "000001" : "000000")))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void verifiedResponseReturnsEnteredEmailWhileDatabaseKeepsOnlyHash() throws Exception {
+        String email = "New.Member@uos.ac.kr";
+        String code = issueCode(other, email);
+
+        mvc.perform(as(other, verification(email, code))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.universityEmail").value(email));
+
+        assertThat(jdbc.queryForObject("select university_email from users where id = ?", String.class, other.getId()))
+                .isEqualTo(emailHasher.hash("new.member@uos.ac.kr"));
     }
 
     @Test
@@ -229,7 +242,7 @@ class AdminUniversityVerificationPersistenceTest {
             mvc.perform(as(other, verification(email, wrong))).andExpect(status().isBadRequest());
         }
         mvc.perform(as(other, verification(email, correct))).andExpect(status().isOk());
-        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmail()).isEqualTo(email);
+        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmailHash()).isEqualTo(emailHasher.hash(email));
     }
 
     @Test
@@ -269,7 +282,7 @@ class AdminUniversityVerificationPersistenceTest {
         verify(mail, times(5)).sendUniversityVerificationCode(eq(email), codes.capture());
         mvc.perform(as(other, verification(email, codes.getAllValues().getLast())))
                 .andExpect(status().isOk());
-        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmail()).isEqualTo(email);
+        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmailHash()).isEqualTo(emailHasher.hash(email));
         issueCode(target, "independent-rate-limit@uos.ac.kr");
         // Successful verification and admin revocation must not reset the send budget.
         mvc.perform(as(admin, delete(path(other)))).andExpect(status().isNoContent());
@@ -303,7 +316,7 @@ class AdminUniversityVerificationPersistenceTest {
                 .andExpect(content().string(""));
 
         User stored = users.findById(target.getId()).orElseThrow();
-        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityEmailHash()).isNull();
         assertThat(stored.getUniversityVerifiedAt()).isNull();
         assertThat(stored.getUpdatedAt()).isAfter(LocalDateTime.of(2020, 1, 1, 0, 0));
         assertThat(stored.getEmail()).isEqualTo(target.getEmail());
@@ -324,7 +337,7 @@ class AdminUniversityVerificationPersistenceTest {
         profiles.saveAndFlush(UserProfile.create(target, UserProfile.DepartmentType.COMPUTER_SCIENCE,
                 UserProfile.ActivityStatus.RESTING, (short) 2, UserProfile.Gender.MALE,
                 null, "보존할 소개", false, "[\"DEVELOPMENT\"]"));
-        other.verifyUniversityEmail("revoke-other@uos.ac.kr");
+        other.verifyUniversityEmail(emailHasher.hash("revoke-other@uos.ac.kr"));
         users.saveAndFlush(other);
 
         mvc.perform(as(admin, delete(path(target)))).andExpect(status().isNoContent());
@@ -333,11 +346,11 @@ class AdminUniversityVerificationPersistenceTest {
 
         User stored = users.findById(target.getId()).orElseThrow();
         assertThat(stored.getUniversityVerifiedAt()).isNull();
-        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityEmailHash()).isNull();
         assertThat(stored.getUpdatedAt()).isEqualTo(updatedAt);
         assertThat(profiles.findById(target.getId()).orElseThrow().getBio()).isEqualTo("보존할 소개");
-        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmail())
-                .isEqualTo("revoke-other@uos.ac.kr");
+        assertThat(users.findById(other.getId()).orElseThrow().getUniversityEmailHash())
+                .isEqualTo(emailHasher.hash("revoke-other@uos.ac.kr"));
     }
 
     @Test
@@ -434,8 +447,8 @@ class AdminUniversityVerificationPersistenceTest {
             service.revokeUniversityVerification(admin.getId(), target.getId());
             throw new IllegalStateException("synthetic rollback");
         })).isInstanceOf(IllegalStateException.class);
-        assertThat(users.findById(target.getId()).orElseThrow().getUniversityEmail())
-                .isEqualTo("revoke-target@uos.ac.kr");
+        assertThat(users.findById(target.getId()).orElseThrow().getUniversityEmailHash())
+                .isEqualTo(emailHasher.hash(USED_EMAIL));
         mvc.perform(as(target, verification("revoke-rollback-pending@uos.ac.kr", code)))
                 .andExpect(status().isBadRequest());
     }
@@ -474,7 +487,7 @@ class AdminUniversityVerificationPersistenceTest {
             }
         }
         User stored = users.findById(target.getId()).orElseThrow();
-        assertThat(stored.getUniversityEmail()).isNull();
+        assertThat(stored.getUniversityEmailHash()).isNull();
         assertThat(stored.getUniversityVerifiedAt()).isNull();
     }
 

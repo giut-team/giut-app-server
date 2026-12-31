@@ -10,6 +10,7 @@ import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.entity.TeamRecruitment;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UniversityEmailHasher;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,6 +33,7 @@ public class PerformanceDataSeedService {
     private final EntityManager entityManager;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final UniversityEmailHasher emailHasher;
 
     @Transactional
     public PerformanceSeedResult generate(PerformanceSeedProperties properties) {
@@ -72,7 +74,7 @@ public class PerformanceDataSeedService {
                 passwordEncoder.encode(properties.measurementPassword()),
                 "성능측정사용자"
         );
-        measurementUser.verifyUniversityEmail("perf-main@uos.ac.kr");
+        measurementUser.verifyUniversityEmail(emailHasher.hash("perf-main@uos.ac.kr"));
         entityManager.persist(measurementUser);
         users.add(measurementUser);
 
@@ -83,7 +85,7 @@ public class PerformanceDataSeedService {
                     User.OAuthProvider.KAKAO,
                     "perf-provider-%05d".formatted(index)
             );
-            user.verifyUniversityEmail("perf-user-%05d@uos.ac.kr".formatted(index));
+            user.verifyUniversityEmail(emailHasher.hash("perf-user-%05d@uos.ac.kr".formatted(index)));
             entityManager.persist(user);
             users.add(user);
             flushChunk(index, properties.batchSize());
