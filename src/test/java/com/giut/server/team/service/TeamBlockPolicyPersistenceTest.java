@@ -147,6 +147,56 @@ class TeamBlockPolicyPersistenceTest {
                 team.getId(), other.getId(), TeamMember.Status.ACTIVE)).isTrue();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void blockCancelsOnlyPendingRequestsBetweenThePair(boolean leaderBlocks) {
+        User bystander = createUser("다른 사람");
+        Team closedTeam = createTeam(leader);
+        closedTeam.closeRecruitment();
+        teams.save(closedTeam);
+        Team otherLeadsTeam = createTeam(other);
+        Team bystanderTeam = createTeam(bystander);
+
+        TeamApplication applied = pendingApplication(team, other);
+        TeamApplication invitedToClosedTeam = pendingInvitation(closedTeam, other);
+        TeamApplication leaderAppliedToOther = pendingApplication(otherLeadsTeam, leader);
+        TeamApplication bystanderApplied = pendingApplication(team, bystander);
+        TeamApplication appliedToBystander = pendingApplication(bystanderTeam, other);
+        TeamApplication approved = pendingApplication(team, other);
+        approved.approve(ROLE_CODE);
+        applications.saveAndFlush(approved);
+        TeamApplication rejected = pendingInvitation(team, other);
+        rejected.reject(null);
+        applications.saveAndFlush(rejected);
+
+        block(leaderBlocks);
+
+        assertThat(List.of(statusOf(applied), statusOf(invitedToClosedTeam), statusOf(leaderAppliedToOther)))
+                .containsOnly(TeamApplication.Status.CANCELED);
+        assertThat(List.of(statusOf(bystanderApplied), statusOf(appliedToBystander)))
+                .containsOnly(TeamApplication.Status.PENDING);
+        assertThat(statusOf(approved)).isEqualTo(TeamApplication.Status.APPROVED);
+        assertThat(statusOf(rejected)).isEqualTo(TeamApplication.Status.REJECTED);
+    }
+
+    @Test
+    void unblockDoesNotRestoreCanceledRequestAndAllowsNewOnes() {
+        TeamApplication canceled = pendingApplication(team, other);
+        blockService.block(leader.getId(), other.getId());
+        blockService.unblock(leader.getId(), other.getId());
+        assertThat(statusOf(canceled)).isEqualTo(TeamApplication.Status.CANCELED);
+
+        Long reappliedId = teamService.applyTeam(other.getId(), team.getId(), APPLY_REQUEST).applicationId();
+        assertThat(applications.findById(reappliedId).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        teamService.cancelApplication(other.getId(), team.getId(), reappliedId);
+
+        Long invitationId = invite().applicationId();
+        assertThat(applications.findById(invitationId).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        assertThat(statusOf(canceled)).isEqualTo(TeamApplication.Status.CANCELED);
+    }
+
     private void expectBlocked(User actor, String suffix, String body) throws Exception {
         String path = "/api/teams/" + team.getId() + suffix;
         mvc.perform(post(path).servletPath(path)

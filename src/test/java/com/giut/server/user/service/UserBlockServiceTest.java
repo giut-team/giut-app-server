@@ -1,6 +1,8 @@
 package com.giut.server.user.service;
 
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.team.repository.TeamApplicationRepository;
+import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.entity.UserBlock;
 import com.giut.server.user.repository.UserBlockRepository;
@@ -22,6 +24,8 @@ import static org.mockito.Mockito.*;
 class UserBlockServiceTest {
     @Mock private UserBlockRepository blocks;
     @Mock private UserRepository users;
+    @Mock private TeamRepository teams;
+    @Mock private TeamApplicationRepository teamApplications;
     @InjectMocks private UserBlockService service;
 
     @Test

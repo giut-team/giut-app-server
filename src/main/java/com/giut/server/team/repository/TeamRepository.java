@@ -72,4 +72,15 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select team from Team team where team.id = :teamId")
     Optional<Team> findByIdForUpdate(@Param("teamId") Long teamId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select team from Team team
+            where team.leader.id = :leaderUserId and team.status <> :excludedStatus
+            order by team.id
+            """)
+    List<Team> findAllByLeaderIdForUpdate(
+            @Param("leaderUserId") Long leaderUserId,
+            @Param("excludedStatus") Team.Status excludedStatus
+    );
 }

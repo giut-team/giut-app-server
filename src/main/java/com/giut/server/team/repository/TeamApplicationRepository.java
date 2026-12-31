@@ -2,7 +2,9 @@ package com.giut.server.team.repository;
 
 import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.user.entity.User;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +20,18 @@ public interface TeamApplicationRepository extends JpaRepository<TeamApplication
     boolean existsByTeamIdAndUserIdAndStatus(Long teamId, Long userId, TeamApplication.Status status);
 
     List<TeamApplication> findAllByTeamIdAndStatus(Long teamId, TeamApplication.Status status);
+
+    /** 팀 잠금을 기다리는 동안 저장된 요청까지 읽도록 잠금 조회를 쓴다. 일반 조회는 기다리기 전의 상태를 읽을 수 있다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select application from TeamApplication application
+            where application.teamId in :teamIds and application.userId = :userId and application.status = :status
+            """)
+    List<TeamApplication> findAllForUpdate(
+            @Param("teamIds") Collection<Long> teamIds,
+            @Param("userId") Long userId,
+            @Param("status") TeamApplication.Status status
+    );
 
     List<TeamApplication> findAllByUserIdOrderByAppliedAtDesc(Long userId);
 
