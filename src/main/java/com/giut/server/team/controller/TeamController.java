@@ -16,6 +16,7 @@ import java.time.Instant;
 import com.giut.server.team.dto.response.MyTeamListResponse;
 import com.giut.server.team.dto.response.TeamPageResponse;
 import com.giut.server.team.service.TeamService;
+import com.giut.server.team.service.TeamJoinService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -47,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TeamController {
 
     private final TeamService teamService;
+    private final TeamJoinService teamJoinService;
 
     @GetMapping
     @Operation(summary = "공모전별 모집 중인 팀 목록 조회", description = "공모전 ID로 모집 중인 팀을 최신순으로 조회합니다. 삭제된 공모전의 팀은 제외하며 현재 사용자의 북마크 여부를 포함합니다.")
@@ -491,7 +493,7 @@ public class TeamController {
             @Valid @RequestBody ApproveTeamApplicationRequest request
     ) {
         Long userId = Long.valueOf(authentication.getName());
-        return ResponseEntity.ok(teamService.approveApplication(userId, teamId, applicationId, request.roleCode()));
+        return ResponseEntity.ok(teamJoinService.approveApplication(userId, teamId, applicationId, request.roleCode()));
     }
 
     @PostMapping("/{teamId}/applications/{applicationId}/reject")
@@ -564,6 +566,7 @@ public class TeamController {
     @PostMapping("/{teamId}/invitations/{invitationId}/accept")
     @Operation(summary = "팀 합류 제안 수락", description = "제안을 받은 회원이 수락합니다. 팀과 모집 분야 정원을 다시 확인합니다.")
     @ApiResponse(responseCode = "200", description = "합류 제안 수락 성공")
+    @ApiResponse(responseCode = "409", description = "정원 마감 또는 다른 요청과 잠금 충돌")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "404", description = "팀 또는 대기 중인 합류 제안을 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<ApproveTeamApplicationResponse> acceptInvitation(
@@ -574,7 +577,7 @@ public class TeamController {
         Long userId = Long.valueOf(authentication.getName());
 
         return ResponseEntity.ok(
-                teamService.acceptInvitation(
+                teamJoinService.acceptInvitation(
                         userId, teamId, invitationId
                 )
         );

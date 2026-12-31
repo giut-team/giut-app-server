@@ -257,6 +257,24 @@ class UserWithdrawalPersistenceTest {
     }
 
     @Test
+    void withdrawingConfirmedTeamMemberLeavesTheTeamAndKeepsConfirmation() throws Exception {
+        Team team = team(viewer);
+        team.confirmParticipation(Instant.parse("2026-01-01T00:00:00Z"));
+        teams.saveAndFlush(team);
+        teamMembers.saveAndFlush(TeamMember.createLeader(team.getId(), viewer.getId()));
+        TeamMember member = teamMembers.saveAndFlush(
+                TeamMember.createMember(team.getId(), target.getId(), "BACKEND"));
+
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+
+        assertThat(teamMembers.findById(member.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamMember.Status.LEFT);
+        assertThat(teamMembers.countByTeamIdAndStatus(team.getId(), TeamMember.Status.ACTIVE)).isEqualTo(1);
+        assertThat(teams.findById(team.getId()).orElseThrow().getParticipationConfirmedAt())
+                .isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    @Test
     void withdrawalCancelsOwnPendingApplicationsAndInvitationsButKeepsDecidedHistory() throws Exception {
         Team team = team(viewer);
         TeamApplication pending = applications.saveAndFlush(TeamApplication.create(team.getId(), target.getId(), "BACKEND", null));

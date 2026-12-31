@@ -8,6 +8,17 @@ import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.team.service.TeamJoinService;
+import com.giut.server.team.repository.TeamApplicationRepository;
+import com.giut.server.team.repository.TeamRecruitmentRepository;
+import com.giut.server.team.entity.TeamRecruitment;
+import com.giut.server.team.entity.TeamApplication;
+import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.global.exception.ForbiddenException;
+import com.giut.server.global.exception.ConflictException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,8 +53,103 @@ class UserWithdrawalDeadlockMySqlTest {
     @Autowired jakarta.persistence.EntityManager entityManager;
     @MockitoSpyBean UserRepository users;
     @Autowired CompetitionRepository competitions;
-    @Autowired TeamRepository teams;
+    @MockitoSpyBean TeamRepository teams;
     @Autowired TeamMemberRepository members;
+
+    @Autowired TeamJoinService joins;
+    @Autowired TeamApplicationRepository applications;
+    @Autowired TeamRecruitmentRepository recruitments;
+
+    @Test
+    void approvalAndTwoWithdrawalsResolveMysqlDeadlock() throws Exception {
+        User applicant = users.saveAndFlush(User.createOAuthUser(
+                "applicant@example.com", "Applicant", User.OAuthProvider.KAKAO, "applicant"));
+        User leader = users.saveAndFlush(User.createOAuthUser(
+                "leader@example.com", "Leader", User.OAuthProvider.KAKAO, "leader"));
+        Competition competition = competitions.saveAndFlush(Competition.create(
+                "공모전", Competition.Category.WEB_MOBILE_IT, "주최", "대학생", "소개",
+                Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2099-01-01T00:00:00Z"),
+                Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.MANUALLY_VERIFIED, leader));
+        Team recruiting = teams.saveAndFlush(Team.create(competition, leader, "모집팀", null,
+                Team.ActivityMode.ONLINE, (short) 4, (short) 1, Team.MeetingPlace.ANYWHERE));
+        Team other = Team.create(competition, applicant, "기존팀", null,
+                Team.ActivityMode.ONLINE, (short) 4, (short) 1, Team.MeetingPlace.ANYWHERE);
+        other.closeRecruitment();
+        teams.saveAndFlush(other);
+        members.saveAllAndFlush(List.of(
+                TeamMember.createLeader(recruiting.getId(), leader.getId()),
+                TeamMember.createLeader(other.getId(), applicant.getId()),
+                TeamMember.createMember(other.getId(), leader.getId(), "BACKEND")));
+        recruitments.saveAndFlush(TeamRecruitment.create(
+                recruiting.getId(), "BACKEND", (short) 2));
+        var application = applications.saveAndFlush(TeamApplication.create(
+                recruiting.getId(), applicant.getId(), "BACKEND", "지원"));
+
+        var barrier = new CyclicBarrier(3);
+        var firstCall = ThreadLocal.withInitial(() -> true);
+        var approval = ThreadLocal.withInitial(() -> false);
+        var deadlocks = new AtomicInteger();
+        doAnswer(invocation -> {
+            boolean initial = firstCall.get();
+            firstCall.set(false);
+            if (initial && approval.get()) {
+                // Approval already holds the recruiting team row.
+                barrier.await(10, TimeUnit.SECONDS);
+            }
+            try {
+                var user = entityManager.find(User.class, invocation.getArgument(0),
+                        jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+                if (initial && !approval.get()) {
+                    // Each withdrawal holds its own user row before acquiring team or successor locks.
+                    barrier.await(10, TimeUnit.SECONDS);
+                }
+                return Optional.ofNullable(user);
+            } catch (jakarta.persistence.PessimisticLockException exception) {
+                deadlocks.incrementAndGet();
+                throw exception;
+            }
+        }).when(users).findByIdForUpdate(anyLong());
+
+        doAnswer(invocation -> {
+            try {
+                return Optional.ofNullable(entityManager.find(Team.class, invocation.getArgument(0),
+                        jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
+            } catch (PessimisticLockingFailureException
+                     | jakarta.persistence.PessimisticLockException exception) {
+                deadlocks.incrementAndGet();
+                throw exception;
+            }
+        }).when(teams).findByIdForUpdate(anyLong());
+
+        var executor = Executors.newFixedThreadPool(3);
+        try {
+            var withdrawApplicant = executor.submit(() -> service.withdraw(applicant.getId()));
+            var withdrawLeader = executor.submit(() -> service.withdraw(leader.getId()));
+            var approve = executor.submit(() -> {
+                approval.set(true);
+                try {
+                    joins.approveApplication(leader.getId(), recruiting.getId(), application.getId(), "BACKEND");
+                } catch (ResourceNotFoundException
+                         | ForbiddenException
+                         | ConflictException expected) {
+                    // After a withdrawal wins, the application, leader or team may no longer be eligible.
+                }
+            });
+            withdrawApplicant.get(30, TimeUnit.SECONDS);
+            withdrawLeader.get(30, TimeUnit.SECONDS);
+            approve.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(deadlocks.get()).isPositive();
+        assertThat(users.findById(applicant.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+        assertThat(users.findById(leader.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+        assertThat(members.findAllByTeamIdAndStatus(recruiting.getId(), TeamMember.Status.ACTIVE)).isEmpty();
+        assertThat(members.findAllByTeamIdAndStatus(other.getId(), TeamMember.Status.ACTIVE)).isEmpty();
+        assertThat(applications.findById(application.getId()).orElseThrow().getStatus())
+                .isNotEqualTo(TeamApplication.Status.PENDING);
+    }
 
     @Test
     void crossTeamLeadersWithdrawConcurrentlyAfterDeadlockRetry() throws Exception {
@@ -57,8 +163,8 @@ class UserWithdrawalDeadlockMySqlTest {
                 (short) 4, (short) 1, Team.MeetingPlace.ANYWHERE));
         Team second = teams.saveAndFlush(Team.create(competition, b, "B팀", null, Team.ActivityMode.ONLINE,
                 (short) 4, (short) 1, Team.MeetingPlace.ANYWHERE));
-        first.closeRecruitment(); second.closeRecruitment(); teams.saveAllAndFlush(java.util.List.of(first, second));
-        members.saveAllAndFlush(java.util.List.of(
+        first.closeRecruitment(); second.closeRecruitment(); teams.saveAllAndFlush(List.of(first, second));
+        members.saveAllAndFlush(List.of(
                 TeamMember.createLeader(first.getId(), a.getId()), TeamMember.createMember(first.getId(), b.getId(), "BACKEND"),
                 TeamMember.createLeader(second.getId(), b.getId()), TeamMember.createMember(second.getId(), a.getId(), "BACKEND")));
 
@@ -68,7 +174,7 @@ class UserWithdrawalDeadlockMySqlTest {
         doAnswer(invocation -> {
             Object result;
             try {
-                result = java.util.Optional.ofNullable(entityManager.find(
+                result = Optional.ofNullable(entityManager.find(
                         User.class, invocation.getArgument(0), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
             } catch (jakarta.persistence.PessimisticLockException exception) {
                 deadlocks.incrementAndGet();
