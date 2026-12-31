@@ -47,6 +47,9 @@ public record TeamDetailResponse(
         @Schema(description = "생성일시", example = "2026-09-08T10:30:00Z")
         Instant createdAt,
 
+        @Schema(description = "팀장이 참가를 확정한 시각. 미확정이면 null입니다.", nullable = true)
+        Instant participationConfirmedAt,
+
         @Schema(description = "팀 지원서 질문 목록")
         List<TeamApplicationQuestionResponse> applicationQuestions,
 

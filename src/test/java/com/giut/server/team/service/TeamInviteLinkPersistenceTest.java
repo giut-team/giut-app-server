@@ -7,6 +7,7 @@ import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.team.dto.response.TeamInviteLinkResponse;
 import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.entity.TeamInviteLink;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.entity.TeamRecruitment;
@@ -14,6 +15,7 @@ import com.giut.server.team.repository.TeamInviteLinkRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
+import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -74,6 +77,7 @@ class TeamInviteLinkPersistenceTest {
     @Autowired UserRepository userRepository;
     @Autowired CompetitionRepository competitionRepository;
     @Autowired TeamRepository teamRepository;
+    @Autowired TeamApplicationRepository teamApplicationRepository;
     @Autowired TeamMemberRepository teamMemberRepository;
     @Autowired TeamRecruitmentRepository teamRecruitmentRepository;
     @Autowired TeamInviteLinkRepository inviteLinkRepository;
@@ -114,6 +118,52 @@ class TeamInviteLinkPersistenceTest {
         ));
         teamMemberRepository.save(TeamMember.createLeader(team.getId(), leader.getId()));
         teamRecruitmentRepository.save(TeamRecruitment.create(team.getId(), ROLE_CODE, (short) 1));
+    }
+
+    @Test
+    void leaderCanConfirmBeforeTeamIsFullAndCloseAllNewJoinPaths() throws Exception {
+        String path = "/api/teams/" + team.getId();
+        User invitee = createStudent(true);
+        TeamInviteLinkResponse link = issueLink();
+        String confirm = path + "/confirm-participation";
+        TeamApplication application = teamApplicationRepository.save(
+                TeamApplication.create(team.getId(), createStudent(true).getId(), ROLE_CODE, null));
+        TeamApplication invitation = teamApplicationRepository.save(
+                TeamApplication.createInvitation(team.getId(), invitee.getId(), ROLE_CODE, null));
+
+        mvc.perform(as(invitee, post(confirm))).andExpect(status().isForbidden());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getParticipationConfirmedAt()).isNull();
+        mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentMemberCount").value(1))
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
+        mvc.perform(as(leader, get("/api/teams/me"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams[0].participationConfirmedAt").value(NOW.toString()));
+        mvc.perform(as(leader, delete(path))).andExpect(status().isConflict());
+        mvc.perform(as(leader, post(path + "/applications/" + application.getId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"roleCode":"BACKEND_DEVELOPER"}
+                                """)))
+                .andExpect(status().isConflict());
+        mvc.perform(as(invitee, post(path + "/invitations/" + invitation.getId() + "/accept")))
+                .andExpect(status().isConflict());
+        mvc.perform(as(leader, post(path + "/invitations").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteeUserId":%d,"roleCode":"BACKEND_DEVELOPER"}
+                                """.formatted(createStudent(true).getId()))))
+                .andExpect(status().isConflict());
+        mvc.perform(as(invitee, post(path + "/applications").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleCode":"BACKEND_DEVELOPER","answers":[]}
+                                """)))
+                .andExpect(status().isConflict());
+        mvc.perform(as(invitee, jsonRequest("/accept", "{\"token\":\"" + tokenFrom(link) + "\"}")))
+                .andExpect(status().isConflict());
+        assertThat(inviteLinkRepository.findById(link.inviteLinkId()).orElseThrow().getUsedAt()).isNull();
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.CLOSED);
     }
 
     @Test

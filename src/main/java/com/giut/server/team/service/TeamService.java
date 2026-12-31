@@ -356,9 +356,21 @@ public class TeamService {
         Team team = findTeamForUpdate(teamId);
         validateTeamLeader(team, leaderUserId);
 
+        if (team.getParticipationConfirmedAt() != null) {
+            throw new ConflictException("참가가 확정된 팀은 삭제할 수 없습니다.");
+        }
         team.archive();
         teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
                 .forEach(TeamApplication::cancel);
+    }
+
+    @Transactional
+    public TeamDetailResponse confirmParticipation(Long leaderUserId, Long teamId) {
+        Team team = findTeamForUpdate(teamId);
+        validateTeamLeader(team, leaderUserId);
+        requireCompetitionAvailableForRecruitment(team);
+        team.confirmParticipation(clock.instant());
+        return getTeamDetail(teamId, leaderUserId);
     }
 
     @Transactional
@@ -406,6 +418,7 @@ public class TeamService {
                 findRecruitmentResponses(teamId),
                 team.getStatus(),
                 team.getCreatedAt(),
+                team.getParticipationConfirmedAt(),
                 applicationQuestions,
                 teamScrapRepository.existsByUser_IdAndTeam_Id(userId, teamId),
                 leaderRoleCode,

@@ -17,6 +17,9 @@ public record MyTeamResponse(
         long currentMemberCount,
         Team.Status status,
         Instant createdAt,
+
+        @Schema(description = "팀장이 참가를 확정한 시각. 미확정이면 null입니다.", nullable = true)
+        Instant participationConfirmedAt,
         @Schema(description = "현재 사용자의 팀 내 역할", example = "LEADER")
         TeamMember.Role myRole,
         @Schema(description = "현재 사용자의 담당 분야 코드", example = "BACKEND_DEVELOPER")
@@ -42,6 +45,7 @@ public record MyTeamResponse(
                 currentMemberCount,
                 team.getStatus(),
                 team.getCreatedAt(),
+                team.getParticipationConfirmedAt(),
                 membership.getRole(),
                 membership.getRoleCode(),
                 team.getCompetition().getTitle(),
