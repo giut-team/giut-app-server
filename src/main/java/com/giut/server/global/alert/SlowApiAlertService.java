@@ -2,10 +2,8 @@ package com.giut.server.global.alert;
 
 import java.net.URI;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -13,9 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -26,8 +22,7 @@ import reactor.core.scheduler.Schedulers;
 @Service
 public class SlowApiAlertService {
     private static final Logger logger = LoggerFactory.getLogger(SlowApiAlertService.class);
-    private static final Duration SEND_TIMEOUT = Duration.ofSeconds(3);
-    private final WebClient webClient;
+    private final DiscordWebhookSender sender;
     private final URI webhook;
     private final String environment;
     private final boolean enabled;
@@ -43,25 +38,25 @@ public class SlowApiAlertService {
 
     @Autowired
     public SlowApiAlertService(
-            WebClient webClient,
+            DiscordWebhookSender sender,
             @Value("${DISCORD_SLOW_API_WEBHOOK_URL:${DISCORD_ALERT_WEBHOOK_URL:}}") String webhookUrl,
             @Value("${APP_ENVIRONMENT:unknown}") String environment,
             @Value("${DISCORD_SLOW_API_ENABLED:true}") boolean enabled,
             @Value("${DISCORD_SLOW_API_THRESHOLD_MS:2000}") long thresholdMillis,
             @Value("${DISCORD_SLOW_API_COOLDOWN_SECONDS:300}") long cooldownSeconds) {
-        this(webClient, webhookUrl, environment, enabled, thresholdMillis, cooldownSeconds,
+        this(sender, webhookUrl, environment, enabled, thresholdMillis, cooldownSeconds,
                 System::nanoTime, Clock.systemUTC());
     }
 
-    SlowApiAlertService(WebClient webClient, String webhookUrl, String environment,
+    SlowApiAlertService(DiscordWebhookSender sender, String webhookUrl, String environment,
                         boolean enabled, long thresholdMillis, long cooldownSeconds,
                         LongSupplier nanoTime, Clock clock) {
         if (thresholdMillis < 1 || thresholdMillis > 3_600_000
                 || cooldownSeconds < 1 || cooldownSeconds > 86_400) {
             throw new IllegalArgumentException("Slow API threshold must be 1..3600000ms; cooldown 1..86400s");
         }
-        this.webClient = webClient;
-        this.webhook = parseWebhook(webhookUrl);
+        this.sender = sender;
+        this.webhook = DiscordWebhookSender.parseWebhook(webhookUrl);
         this.environment = environment != null && environment.matches("[A-Za-z0-9_.-]{1,32}")
                 ? environment : "unknown";
         this.enabled = enabled;
@@ -101,15 +96,7 @@ public class SlowApiAlertService {
                     + " (기준: " + thresholdMillis + "ms)"
                     + (omitted > 0 ? "\n전송 제한·실패로 생략된 추가 느린 요청: " + omitted + "건" : "")
                     + "\nSQL·외부 API·커넥션 대기 등 원인은 별도 확인이 필요합니다.";
-            Map<String, Object> payload = Map.of("content", content,
-                    "allowed_mentions", Map.of("parse", List.of()));
-            webClient.post().uri(webhook).contentType(MediaType.APPLICATION_JSON).bodyValue(payload)
-                    .exchangeToMono(response -> {
-                        boolean success = response.statusCode().is2xxSuccessful();
-                        return response.releaseBody().then(success ? Mono.just(true)
-                                : Mono.error(new IllegalStateException("Notification delivery rejected")));
-                    })
-                    .timeout(SEND_TIMEOUT)
+            sender.send(webhook, content)
                     .subscribeOn(Schedulers.boundedElastic())
                     .doOnError(error -> deliveryFailed(omitted))
                     .onErrorResume(error -> Mono.empty())
@@ -155,19 +142,5 @@ public class SlowApiAlertService {
             return "(매핑 없음)";
         }
         return route;
-    }
-
-    private static URI parseWebhook(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(value);
-            return "https".equals(uri.getScheme()) && "discord.com".equals(uri.getRawAuthority())
-                    && uri.getRawQuery() == null && uri.getRawFragment() == null
-                    && uri.getPath().matches("/api/webhooks/[0-9]+/[A-Za-z0-9_.-]+") ? uri : null;
-        } catch (IllegalArgumentException error) {
-            return null;
-        }
     }
 }

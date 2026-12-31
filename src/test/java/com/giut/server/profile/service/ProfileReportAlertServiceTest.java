@@ -1,5 +1,6 @@
 package com.giut.server.profile.service;
 
+import com.giut.server.global.alert.DiscordWebhookSender;
 import com.giut.server.profile.entity.ProfileReport;
 import com.giut.server.profile.event.ProfileReportCreatedEvent;
 import org.junit.jupiter.api.Test;
@@ -53,19 +54,19 @@ class ProfileReportAlertServiceTest {
                 "https://evil.invalid/api/webhooks/123/token", WEBHOOK + "?secret=private",
                 WEBHOOK + "#fragment", "https://discord.com@evil.invalid/api/webhooks/123/token",
                 "https://discord.com/api/webhooks/not-a-number/token")) {
-            var service = new ProfileReportAlertService(client(Mono::never), url, "dev", true);
+            var service = new ProfileReportAlertService(new DiscordWebhookSender(client(Mono::never)), url, "dev", true);
             service.onReportCreated(event(ProfileReport.Reason.OTHER));
             awaitFinished(service);
         }
-        new ProfileReportAlertService(client(Mono::never), WEBHOOK, "dev", false)
+        new ProfileReportAlertService(new DiscordWebhookSender(client(Mono::never)), WEBHOOK, "dev", false)
                 .onReportCreated(event(ProfileReport.Reason.OTHER));
         assertThat(payloads).isEmpty();
     }
 
     @Test
     void sanitizesEnvironmentAndDoesNotUseUserSuppliedText() throws Exception {
-        var service = new ProfileReportAlertService(client(() -> Mono.just(
-                ClientResponse.create(HttpStatus.NO_CONTENT).build())), WEBHOOK, "@everyone\nSECRET", true);
+        var service = new ProfileReportAlertService(new DiscordWebhookSender(client(() -> Mono.just(
+                ClientResponse.create(HttpStatus.NO_CONTENT).build()))), WEBHOOK, "@everyone\nSECRET", true);
         service.onReportCreated(event(ProfileReport.Reason.OTHER));
         awaitFinished(service);
         assertThat(payloads.getFirst()).contains("환경: unknown").doesNotContain("@everyone", "SECRET");
@@ -94,7 +95,7 @@ class ProfileReportAlertServiceTest {
     void synchronousTransportSetupFailureIsContained(CapturedOutput output) throws Exception {
         WebClient brokenClient = org.mockito.Mockito.mock(WebClient.class);
         org.mockito.Mockito.when(brokenClient.post()).thenThrow(new IllegalStateException("SECRET_URL"));
-        var service = new ProfileReportAlertService(brokenClient, WEBHOOK, "dev", true);
+        var service = new ProfileReportAlertService(new DiscordWebhookSender(brokenClient), WEBHOOK, "dev", true);
         assertThatCode(() -> service.onReportCreated(event(ProfileReport.Reason.OTHER))).doesNotThrowAnyException();
         awaitFinished(service);
         assertThat(output.getAll()).doesNotContain("SECRET_URL", "FAKE_TOKEN");
@@ -143,7 +144,7 @@ class ProfileReportAlertServiceTest {
     }
 
     private ProfileReportAlertService service(Supplier<Mono<ClientResponse>> response) {
-        return new ProfileReportAlertService(client(response), WEBHOOK, "dev", true);
+        return new ProfileReportAlertService(new DiscordWebhookSender(client(response)), WEBHOOK, "dev", true);
     }
 
     private WebClient client(Supplier<Mono<ClientResponse>> response) {

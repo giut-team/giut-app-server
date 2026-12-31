@@ -1,15 +1,14 @@
 package com.giut.server.competition.service;
 
 import com.giut.server.competition.event.CompetitionExtractionFailedEvent;
+import com.giut.server.global.alert.DiscordWebhookSender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -17,8 +16,6 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Semaphore;
 
 /**
@@ -35,11 +32,10 @@ public class CompetitionExtractionFailureAlertService {
     public static final String FAILURE_LOG_PREFIX = "COMPETITION_EXTRACTION_FAILURE";
     static final Duration COOLDOWN = Duration.ofMinutes(1);
     private static final Logger logger = LoggerFactory.getLogger(CompetitionExtractionFailureAlertService.class);
-    private static final Duration SEND_TIMEOUT = Duration.ofSeconds(3);
     private static final int MAX_LOG_VALUE_LENGTH = 300;
     private static final int DELIVERY_SLOTS = 4;
 
-    private final WebClient webClient;
+    private final DiscordWebhookSender sender;
     private final URI webhook;
     private final String environment;
     private final boolean enabled;
@@ -51,17 +47,17 @@ public class CompetitionExtractionFailureAlertService {
 
     @Autowired
     public CompetitionExtractionFailureAlertService(
-            WebClient webClient,
+            DiscordWebhookSender sender,
             @Value("${DISCORD_EXTRACTION_FAILURE_WEBHOOK_URL:${DISCORD_ALERT_WEBHOOK_URL:}}") String webhookUrl,
             @Value("${APP_ENVIRONMENT:unknown}") String environment,
             @Value("${DISCORD_EXTRACTION_FAILURE_ENABLED:true}") boolean enabled) {
-        this(webClient, webhookUrl, environment, enabled, Clock.systemUTC());
+        this(sender, webhookUrl, environment, enabled, Clock.systemUTC());
     }
 
-    CompetitionExtractionFailureAlertService(WebClient webClient, String webhookUrl, String environment,
+    CompetitionExtractionFailureAlertService(DiscordWebhookSender sender, String webhookUrl, String environment,
                                              boolean enabled, Clock clock) {
-        this.webClient = webClient;
-        this.webhook = parseWebhook(webhookUrl);
+        this.sender = sender;
+        this.webhook = DiscordWebhookSender.parseWebhook(webhookUrl);
         this.environment = environment != null && environment.matches("[A-Za-z0-9_.-]{1,32}") ? environment : "unknown";
         this.enabled = enabled;
         this.clock = clock;
@@ -103,15 +99,7 @@ public class CompetitionExtractionFailureAlertService {
             return;
         }
         try {
-            Map<String, Object> payload = Map.of("content", message(event, omitted),
-                    "allowed_mentions", Map.of("parse", List.of()));
-            Mono.defer(() -> webClient.post().uri(webhook).contentType(MediaType.APPLICATION_JSON)
-                            .bodyValue(payload).exchangeToMono(response -> {
-                                boolean success = response.statusCode().is2xxSuccessful();
-                                return response.releaseBody().then(success ? Mono.just(true)
-                                        : Mono.error(new IllegalStateException("Notification delivery rejected")));
-                            }))
-                    .timeout(SEND_TIMEOUT)
+            sender.send(webhook, message(event, omitted))
                     .subscribeOn(Schedulers.boundedElastic())
                     .doOnError(error -> deliveryFailed(event.jobId()))
                     .onErrorResume(error -> Mono.empty())
@@ -173,20 +161,5 @@ public class CompetitionExtractionFailureAlertService {
         if (value == null) return null;
         String singleLine = value.replaceAll("[\\r\\n\\t]+", " ");
         return singleLine.length() <= MAX_LOG_VALUE_LENGTH ? singleLine : singleLine.substring(0, MAX_LOG_VALUE_LENGTH) + "...";
-    }
-
-    private static URI parseWebhook(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(value);
-            // 실제 discord.com webhook 경로만 허용한다. 변조된 설정값으로 다른 호스트에 요청하는 것을 막는다(SSRF 방지).
-            return "https".equals(uri.getScheme()) && "discord.com".equals(uri.getRawAuthority())
-                    && uri.getRawQuery() == null && uri.getRawFragment() == null
-                    && uri.getPath().matches("/api/webhooks/[0-9]+/[A-Za-z0-9_.-]+") ? uri : null;
-        } catch (IllegalArgumentException error) {
-            return null;
-        }
     }
 }

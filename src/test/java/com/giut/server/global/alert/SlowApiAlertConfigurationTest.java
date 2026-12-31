@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SlowApiAlertConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Config.class)
-            .withBean(WebClient.class, WebClient::create);
+            .withBean(DiscordWebhookSender.class, () -> new DiscordWebhookSender(WebClient.create()));
 
     @Test
     void defaultsReuseExistingWebhookAndCanBeDisabledWithoutChangingErrorAlerts() {

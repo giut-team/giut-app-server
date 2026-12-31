@@ -1,22 +1,18 @@
 package com.giut.server.profile.service;
 
+import com.giut.server.global.alert.DiscordWebhookSender;
 import com.giut.server.profile.entity.ProfileReport;
 import com.giut.server.profile.event.ProfileReportCreatedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.net.URI;
-import java.time.Duration;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Semaphore;
 
 /**
@@ -26,9 +22,8 @@ import java.util.concurrent.Semaphore;
 @Service
 public class ProfileReportAlertService {
     private static final Logger logger = LoggerFactory.getLogger(ProfileReportAlertService.class);
-    private static final Duration SEND_TIMEOUT = Duration.ofSeconds(3);
 
-    private final WebClient webClient;
+    private final DiscordWebhookSender sender;
     private final URI webhook;
     private final String environment;
     private final boolean enabled;
@@ -36,12 +31,12 @@ public class ProfileReportAlertService {
     private final Semaphore deliverySlots = new Semaphore(8);
 
     public ProfileReportAlertService(
-            WebClient webClient,
+            DiscordWebhookSender sender,
             @Value("${DISCORD_PROFILE_REPORT_WEBHOOK_URL:${DISCORD_ALERT_WEBHOOK_URL:}}") String webhookUrl,
             @Value("${APP_ENVIRONMENT:unknown}") String environment,
             @Value("${DISCORD_PROFILE_REPORT_ENABLED:true}") boolean enabled) {
-        this.webClient = webClient;
-        this.webhook = parseWebhook(webhookUrl);
+        this.sender = sender;
+        this.webhook = DiscordWebhookSender.parseWebhook(webhookUrl);
         this.environment = environment != null && environment.matches("[A-Za-z0-9_.-]{1,32}")
                 ? environment : "unknown";
         this.enabled = enabled;
@@ -70,16 +65,7 @@ public class ProfileReportAlertService {
                     + "\n상태: PENDING"
                     + "\n관리자 상세 조회: GET /api/admin/profile-reports/" + event.reportId()
                     + "\n신고 내용과 사용자 정보는 관리자 화면에서 확인하세요.";
-            Map<String, Object> payload = Map.of("content", content,
-                    "allowed_mentions", Map.of("parse", List.of()));
-
-            Mono.defer(() -> webClient.post().uri(webhook).contentType(MediaType.APPLICATION_JSON)
-                            .bodyValue(payload).exchangeToMono(response -> {
-                                boolean success = response.statusCode().is2xxSuccessful();
-                                return response.releaseBody().then(success ? Mono.just(true)
-                                        : Mono.error(new IllegalStateException("Notification delivery rejected")));
-                            }))
-                    .timeout(SEND_TIMEOUT)
+            sender.send(webhook, content)
                     .subscribeOn(Schedulers.boundedElastic())
                     .doOnError(error -> deliveryFailed(event.reportId()))
                     .onErrorResume(error -> Mono.empty())
@@ -103,21 +89,5 @@ public class ProfileReportAlertService {
             case INAPPROPRIATE_BEHAVIOR -> "부적절한 행동";
             case OTHER -> "기타";
         };
-    }
-
-    private static URI parseWebhook(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(value);
-            // 설정값이 실제 discord.com webhook 경로인지 엄격히 검사한다 — 잘못되거나 변조된 URL로
-            // 다른 호스트에 요청을 보내는 걸 막기 위함(SSRF 방지).
-            return "https".equals(uri.getScheme()) && "discord.com".equals(uri.getRawAuthority())
-                    && uri.getRawQuery() == null && uri.getRawFragment() == null
-                    && uri.getPath().matches("/api/webhooks/[0-9]+/[A-Za-z0-9_.-]+") ? uri : null;
-        } catch (IllegalArgumentException error) {
-            return null;
-        }
     }
 }
