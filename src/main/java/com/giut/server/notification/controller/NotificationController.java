@@ -33,7 +33,9 @@ public class NotificationController {
 
     @GetMapping
     @Operation(summary = "내 알림 목록", description = "최신순 커서 페이지입니다. 다음 페이지는 응답의 nextCursor를 cursor로 보냅니다. "
-            + "size 기본 20, 최대 50. 푸시를 받지 못했거나 지운 알림도 여기서 확인할 수 있습니다.")
+            + "size 기본 20, 최대 50. 푸시를 받지 못했거나 지운 알림도 여기서 확인할 수 있습니다. "
+            + "TEAM_INVITED와 TEAM_APPLICATION_RECEIVED의 payload.status는 그 제안·지원의 조회 시점 상태입니다"
+            + "(PENDING, APPROVED, REJECTED, CANCELED). 푸시의 payload에는 없습니다.")
     public ResponseEntity<NotificationListResponse> list(@RequestParam(required = false) Long cursor,
                                                          @RequestParam(required = false) Integer size,
                                                          Authentication authentication) {
