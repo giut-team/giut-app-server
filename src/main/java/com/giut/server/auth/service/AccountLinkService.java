@@ -3,6 +3,7 @@ package com.giut.server.auth.service;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.notification.entity.Notification;
 import com.giut.server.notification.service.NotificationCommand;
@@ -31,6 +32,7 @@ public class AccountLinkService {
     private final UserRepository userRepository;
     private final AccountLinkPolicy accountLinkPolicy;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
+    private final BugReportRepository bugReportRepository;
     private final NotificationService notificationService;
     private final JwtProvider jwtProvider;
     private final LoginSessionService loginSessionService;
@@ -53,6 +55,7 @@ public class AccountLinkService {
         }
 
         appleRefreshTokenRepository.moveAll(newAccount, existing);
+        bugReportRepository.moveAll(newAccount, existing);
         deleteAndFlush(newAccount);
         existing.takeSocialIdsOf(newAccount);
         notifyLinked(newAccount, existing);

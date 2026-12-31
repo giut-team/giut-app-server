@@ -1,7 +1,17 @@
 package com.giut.server.global.config;
 
+import com.giut.server.GiutServerApplication;
+import com.giut.server.bugreport.entity.BugReport;
+import com.giut.server.user.entity.User;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -10,8 +20,10 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -311,6 +323,40 @@ class SchemaMigrationMySqlTest {
         });
     }
 
+    /** 개발 서버는 Flyway가 V50을 적용한 뒤 ddl-auto=update가 엔티티와 테이블을 비교한다. */
+    @Test
+    void v50StoresBugReportsAndLeavesNothingForHibernateToAdd() throws SQLException {
+        withDisposableSchema(connection -> {
+            String schema = connection.getCatalog();
+            startWithSchemaUpdate(schema, entityManagerFactory -> { });
+            execute(connection, "DROP TABLE bug_reports"); // 이 배포 전의 서버 DB
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V50__create_bug_reports.sql"));
+            String migrated = readTableDefinition(connection, "bug_reports");
+
+            startWithSchemaUpdate(schema, entityManagerFactory -> {
+                Long reportId = entityManagerFactory.callInTransaction(em -> {
+                    User reporter = User.createOAuthUser("a@example.invalid", "민재", User.OAuthProvider.KAKAO, "kakao-1");
+                    em.persist(reporter);
+                    BugReport report = BugReport.create(reporter, "가".repeat(BugReport.MAX_CONTENT_LENGTH), "1.2.0",
+                            null, "채팅방", Instant.parse("2026-12-31T00:00:00.123456Z"));
+                    em.persist(report);
+                    return report.getId();
+                });
+                entityManagerFactory.runInTransaction(em -> assertThat(em.find(BugReport.class, reportId)).satisfies(report -> {
+                    assertThat(report.getReporter().getNickname()).isEqualTo("민재");
+                    assertThat(report.getContent()).isEqualTo("가".repeat(BugReport.MAX_CONTENT_LENGTH));
+                    assertThat(report.getAppVersion()).isEqualTo("1.2.0");
+                    assertThat(report.getDevice()).isNull();
+                    assertThat(report.getScreen()).isEqualTo("채팅방");
+                    assertThat(report.getStatus()).isEqualTo(BugReport.Status.RECEIVED);
+                    assertThat(report.getCreatedAt()).isEqualTo(Instant.parse("2026-12-31T00:00:00.123456Z"));
+                }));
+            });
+
+            assertThat(readTableDefinition(connection, "bug_reports")).isEqualTo(migrated);
+        });
+    }
+
     private void createTagLinkTable(Connection connection, String table, String ownerColumn) throws SQLException {
         execute(connection, """
                 CREATE TABLE %1$s (
@@ -380,6 +426,39 @@ class SchemaMigrationMySqlTest {
                 execute(connection, "DROP DATABASE " + schema);
             }
         }
+    }
+
+    /** 서버의 JPA 설정으로 ddl-auto=update를 실행한다. 기본값은 DDL이 실패해도 로그만 남기므로 실패하면 멈추게 한다. */
+    private void startWithSchemaUpdate(String schema, Consumer<EntityManagerFactory> work) {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withConfiguration(AutoConfigurations.of(
+                        DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class))
+                .withUserConfiguration(AllEntities.class)
+                .withPropertyValues(
+                        "spring.datasource.url=jdbc:mysql://127.0.0.1:33399/" + schema
+                                + "?useSSL=false&allowPublicKeyRetrieval=true",
+                        "spring.datasource.username=root", "spring.datasource.password=giut-local-test",
+                        "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
+                        "spring.jpa.database-platform=org.hibernate.dialect.MySQLDialect",
+                        "spring.jpa.hibernate.ddl-auto=update",
+                        "spring.jpa.properties.hibernate.hbm2ddl.halt_on_error=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    work.accept(context.getBean(EntityManagerFactory.class));
+                });
+    }
+
+    /** 컬럼, 인덱스, 외래 키가 모두 들어 있는 정의. 저장한 행 수에 따라 달라지는 AUTO_INCREMENT는 뺀다. */
+    private String readTableDefinition(Connection connection, String table) throws SQLException {
+        try (var statement = connection.createStatement(); var rows = statement.executeQuery("SHOW CREATE TABLE " + table)) {
+            assertThat(rows.next()).isTrue();
+            return rows.getString(2).replaceAll(" AUTO_INCREMENT=\\d+", "");
+        }
+    }
+
+    @EntityScan(basePackageClasses = GiutServerApplication.class)
+    static class AllEntities {
     }
 
     private void applyMigration(Connection connection, String fileName) {
