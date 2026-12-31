@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -29,12 +30,13 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 실제 보안 필터와 따로 만든 H2 DB로 목록 API를 확인한다. */
+/** 실제 보안 필터와 따로 만든 H2 DB로 목록과 완료 처리 API를 확인한다. */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:giut_bug_report_list;MODE=MySQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:giut_bug_report;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa", "spring.datasource.password=",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
@@ -44,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.ai-extraction.jobs.worker-enabled=false", "app.push.worker-enabled=false",
         "logging.level.org.hibernate.SQL=OFF"
 })
-class BugReportListPersistenceTest {
+class BugReportPersistenceTest {
 
     private static final String MY_LIST = "/api/bug-reports/me";
     private static final String ADMIN_LIST = "/api/admin/bug-reports";
@@ -147,6 +149,37 @@ class BugReportListPersistenceTest {
         mvc.perform(get(MY_LIST).servletPath(MY_LIST)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void bothListsRejectInvalidPageAndAdminListRejectsUnknownStatus() throws Exception {
+        User minjae = member("민재");
+        for (String query : new String[]{"size=0", "size=101", "page=-1", "page=2147483647&size=100"}) {
+            mvc.perform(as(minjae, get(MY_LIST + "?" + query).servletPath(MY_LIST))).andExpect(status().isBadRequest());
+            mvc.perform(as(admin, get(ADMIN_LIST + "?" + query))).andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(admin, get(ADMIN_LIST + "?status=UNKNOWN"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminResolvesReceivedReportOnlyOnce() throws Exception {
+        User minjae = member("민재");
+        long id = report(minjae, "앱이 꺼져요", FIRST);
+
+        mvc.perform(resolve(minjae, id, "RESOLVED")).andExpect(status().isForbidden());
+        mvc.perform(resolve(admin, id, "RECEIVED")).andExpect(status().isBadRequest());
+        assertThat(reports.findById(id).orElseThrow().getStatus()).isEqualTo(BugReport.Status.RECEIVED);
+
+        mvc.perform(resolve(admin, id, "RESOLVED")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.reporterNickname").value("민재"));
+        BugReport resolved = reports.findById(id).orElseThrow();
+        assertThat(resolved.getStatus()).isEqualTo(BugReport.Status.RESOLVED);
+        assertThat(resolved.getResolvedAt()).isNotNull();
+
+        mvc.perform(resolve(admin, id, "RESOLVED")).andExpect(status().isConflict());
+        assertThat(reports.findById(id).orElseThrow().getResolvedAt()).isEqualTo(resolved.getResolvedAt());
+        mvc.perform(resolve(admin, id + 1, "RESOLVED")).andExpect(status().isNotFound());
+    }
+
     private User member(String nickname) {
         return users.saveAndFlush(User.createOAuthUser(
                 nickname + "@example.invalid", nickname, User.OAuthProvider.KAKAO, "kakao-" + nickname));
@@ -154,6 +187,11 @@ class BugReportListPersistenceTest {
 
     private long report(User reporter, String content, Instant createdAt) {
         return reports.saveAndFlush(BugReport.create(reporter, content, null, null, null, createdAt)).getId();
+    }
+
+    private MockHttpServletRequestBuilder resolve(User user, long id, String status) {
+        return as(user, patch(ADMIN_LIST + "/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"" + status + "\"}"));
     }
 
     private static OffsetDateTime utc(Instant instant) {
