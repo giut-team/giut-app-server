@@ -3,6 +3,7 @@ package com.giut.server.notification.entity;
 import com.giut.server.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import java.time.Instant;
@@ -15,6 +16,8 @@ import java.time.Instant;
 @Table(name = "notifications",
         uniqueConstraints = @UniqueConstraint(name = "uk_notifications_dedup_key", columnNames = "dedup_key"),
         indexes = @Index(name = "idx_notifications_user_id", columnList = "user_id, id"))
+// 읽음 처리와 payload 교체가 겹쳐도 서로 덮어쓰지 않도록 바뀐 컬럼만 저장한다.
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Notification {
@@ -64,6 +67,10 @@ public class Notification {
         notification.dedupKey = dedupKey;
         notification.createdAt = now;
         return notification;
+    }
+
+    public void replacePayload(String payload) {
+        this.payload = payload;
     }
 
     /** 이미 읽은 알림은 처음 읽은 시각을 유지한다. */

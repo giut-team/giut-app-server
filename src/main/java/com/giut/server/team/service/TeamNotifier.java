@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,8 @@ import java.util.stream.Stream;
 @Service
 @RequiredArgsConstructor
 public class TeamNotifier {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
     private final NotificationService notifications;
     private final UserBlockService userBlockService;
     private final Clock clock;
@@ -38,10 +42,23 @@ public class TeamNotifier {
             case TEAM_APPLICATION_REJECTED -> "팀 지원이 거절됐어요";
             default -> throw new IllegalArgumentException("지원하지 않는 팀 알림 유형입니다.");
         };
-        String actionPath = "/teams/" + team.getId();
+        Map<String, Object> payload = Map.of("teamId", team.getId(), idKey, application.getId());
+        String dedupKey = switch (type) {
+            case TEAM_APPLICATION_RECEIVED, TEAM_INVITED -> dailyKey(recipientId, type, team, application);
+            default -> "team:" + application.getId() + ":" + type.name();
+        };
+        // 같은 날 다시 보낸 지원·제안은 또 알리지 않고, 이미 보낸 알림이 새 요청을 가리키게 한다.
+        if (notifications.replacePayload(dedupKey, payload)) {
+            return;
+        }
         notifications.createAll(List.of(new NotificationCommand(recipientId, type, title,
-                team.getName(), actionPath, Map.of("teamId", team.getId(), idKey, application.getId()),
-                "team:" + application.getId() + ":" + type.name())), clock.instant());
+                team.getName(), "/teams/" + team.getId(), payload, dedupKey)), clock.instant());
+    }
+
+    /** 지원과 취소를 반복해 푸시를 계속 보내지 못하게, 같은 팀과 같은 사람 사이에서는 한국 시간으로 하루에 한 번만 알린다. */
+    private String dailyKey(Long recipientId, Notification.Type type, Team team, TeamApplication application) {
+        return "team:" + team.getId() + ":" + type.name() + ":" + application.getUserId() + ":" + recipientId
+                + ":" + LocalDate.ofInstant(clock.instant(), SEOUL);
     }
 
     public void notifyMemberJoined(Team team) {

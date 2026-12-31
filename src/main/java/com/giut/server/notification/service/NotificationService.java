@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -94,6 +95,18 @@ public class NotificationService {
         }
         deliveries.saveAll(pending);
         return created.size();
+    }
+
+    /**
+     * 이미 만든 알림이 가리키는 대상만 바꾼다. 푸시는 다시 보내지 않고 읽음 상태도 그대로 둔다.
+     *
+     * @return dedupKey가 같은 알림이 있어 바꿨는지
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean replacePayload(String dedupKey, Map<String, Object> payload) {
+        Optional<Notification> notification = notifications.findByDedupKey(dedupKey);
+        notification.ifPresent(found -> found.replacePayload(writePayload(payload)));
+        return notification.isPresent();
     }
 
     @Transactional(readOnly = true)
