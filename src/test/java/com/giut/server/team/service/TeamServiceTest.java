@@ -70,6 +70,7 @@ class TeamServiceTest {
     @Mock ProfileRoleRepository profileRoleRepository;
     @Mock UserBlockService userBlockService;
     @Mock Clock clock;
+    @Mock com.giut.server.notification.service.NotificationService notifications;
 
     @InjectMocks TeamService teamService;
 
@@ -449,6 +450,7 @@ class TeamServiceTest {
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "FRONTEND", (short) 1);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));
@@ -477,6 +479,7 @@ class TeamServiceTest {
         TeamMember previousMember = TeamMember.createMember(1L, 11L, "BACKEND");
         previousMember.leave();
         TeamApplication application = TeamApplication.create(1L, 11L, "FRONTEND", null);
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "FRONTEND", (short) 1);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));
@@ -498,6 +501,7 @@ class TeamServiceTest {
         Team team = team(10L);
         ReflectionTestUtils.setField(team, "id", 1L);
         TeamApplication application = TeamApplication.create(1L, 11L, "BACKEND", "지원합니다.");
+        ReflectionTestUtils.setField(application, "id", 2L);
         TeamRecruitment recruitment = TeamRecruitment.create(1L, "BACKEND", (short) 4);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
         when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(application));

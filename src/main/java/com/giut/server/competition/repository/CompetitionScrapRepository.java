@@ -25,6 +25,9 @@ public interface CompetitionScrapRepository extends JpaRepository<CompetitionScr
     Page<Competition> findMyPublishedCompetitions(@Param("userId") Long userId,
             @Param("status") Competition.PublicationStatus status, Pageable pageable);
 
+    @Query("select scrap.user.id from CompetitionScrap scrap where scrap.competition.id = :competitionId order by scrap.user.id")
+    List<Long> findUserIdsByCompetitionId(@Param("competitionId") Long competitionId);
+
     boolean existsByUser_IdAndCompetition_Id(Long userId, Long competitionId);
 
     long countByCompetition_Id(Long competitionId);
