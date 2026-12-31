@@ -20,6 +20,8 @@ import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
@@ -87,6 +89,28 @@ class MyTeamDashboardPersistenceTest {
                 now.minusSeconds(3600), now.plusSeconds(3600),
                 Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.MANUALLY_VERIFIED, leader
         ));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void teamAndApplicationListsIncludeCompetitionDeadline(boolean hasDeadline) throws Exception {
+        Instant deadline = hasDeadline ? Instant.parse("2099-01-01T00:00:00Z") : null;
+        competition = competitions.save(Competition.create(
+                COMPETITION_TITLE, Competition.Category.WEB_MOBILE_IT, "주최사", "대학생", "공모전 소개",
+                null, deadline, Competition.PublicationStatus.PUBLISHED,
+                Competition.VerificationStatus.MANUALLY_VERIFIED, leader
+        ));
+        Team team = team("마감일 확인 팀");
+        applications.save(application(team, applicant));
+        String expected = deadline == null ? null : deadline.toString();
+
+        readAs(leader, "/me").andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams[0].competitionApplicationEndAt").hasJsonPath())
+                .andExpect(jsonPath("$.teams[0].competitionApplicationEndAt").value(expected));
+        readAs(applicant, "/applications/me").andExpect(status().isOk())
+                .andExpect(jsonPath("$.applications[0].team.competitionApplicationEndAt").hasJsonPath())
+                .andExpect(jsonPath("$.applications[0].team.competitionApplicationEndAt").value(expected));
+        assertThat(competitions.findById(competition.getId()).orElseThrow().getViewCount()).isZero();
     }
 
     @Test
