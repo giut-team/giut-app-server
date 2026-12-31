@@ -203,6 +203,22 @@ class TeamInviteLinkPersistenceTest {
     }
 
     @Test
+    void leadershipTransferRejectsInvalidTargetsAndUnconfirmedTeam() throws Exception {
+        User active = createStudent(true);
+        User departed = createStudent(true);
+        TeamMember left = teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), departed.getId(), ROLE_CODE));
+        left.leave();
+        teamMemberRepository.saveAndFlush(left);
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), active.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/leader/" + active.getId()))).andExpect(status().isConflict());
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, post(path + "/leader/" + leader.getId()))).andExpect(status().isBadRequest());
+        mvc.perform(as(leader, post(path + "/leader/" + departed.getId()))).andExpect(status().isConflict());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(leader.getId());
+    }
+
+    @Test
     void confirmedTeamLeaderCanWithdrawAfterTransferringLeadership() {
         User originalLeader = createStudent(true);
         User successor = createStudent(true);

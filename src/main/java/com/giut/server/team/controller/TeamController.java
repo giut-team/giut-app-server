@@ -403,7 +403,7 @@ public class TeamController {
     }
 
     @PostMapping("/{teamId}/leader/{newLeaderUserId}")
-    @Operation(summary = "팀장 위임", description = "팀장이 활성 팀원에게 팀장 권한을 넘깁니다.")
+    @Operation(summary = "팀장 위임", description = "참가 확정된 팀의 팀장이 활성 팀원에게 팀장 권한을 넘깁니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "팀장 위임 성공")
     @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
