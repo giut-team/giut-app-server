@@ -16,6 +16,10 @@ import com.giut.server.user.repository.UserPersonalDataRepository;
 import com.giut.server.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -29,9 +33,25 @@ public class UserWithdrawalService {
     private final UserPersonalDataRepository personalDataRepository;
     private final UserProfileRepository userProfileRepository;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
+    private final PlatformTransactionManager transactionManager;
 
-    @Transactional
     public void withdraw(Long userId) {
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                transactionTemplate.executeWithoutResult(status -> withdrawInTransaction(userId));
+                return;
+            } catch (PessimisticLockingFailureException | jakarta.persistence.PessimisticLockException
+                     | jakarta.persistence.LockTimeoutException exception) {
+                if (attempt == 3) {
+                    throw new ConflictException("회원 탈퇴가 다른 요청과 겹쳤습니다. 잠시 후 다시 시도해 주세요.");
+                }
+            }
+        }
+    }
+
+    private void withdrawInTransaction(Long userId) {
         // Team creation locks this same user before inserting a team.
         User user = userRepository.findByIdForUpdate(userId)
                 .filter(found -> found.getStatus() == User.Status.ACTIVE)
