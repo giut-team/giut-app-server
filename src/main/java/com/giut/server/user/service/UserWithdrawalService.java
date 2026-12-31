@@ -11,6 +11,7 @@ import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamRepository;
+import com.giut.server.team.service.TeamNotifier;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserPersonalDataRepository;
 import com.giut.server.user.repository.UserRepository;
@@ -22,6 +23,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class UserWithdrawalService {
@@ -30,6 +33,7 @@ public class UserWithdrawalService {
     private final TeamRepository teamRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final TeamApplicationRepository teamApplicationRepository;
+    private final TeamNotifier teamNotifier;
     private final UserPersonalDataRepository personalDataRepository;
     private final UserProfileRepository userProfileRepository;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
@@ -96,8 +100,10 @@ public class UserWithdrawalService {
                     throw new ConflictException("팀장을 위임할 수 있는 활성 팀원이 없습니다.");
                 }
                 team.archive();
-                teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
-                        .forEach(TeamApplication::cancel);
+                var pending = teamApplicationRepository.findAllByTeamIdAndStatus(
+                        teamId, TeamApplication.Status.PENDING);
+                teamNotifier.notifyDeleted(team, List.of(), pending);
+                pending.forEach(TeamApplication::cancel);
             }
         }
         teamMemberRepository.findAllByUserIdAndStatus(userId, TeamMember.Status.ACTIVE)

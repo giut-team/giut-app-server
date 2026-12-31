@@ -365,8 +365,9 @@ public class TeamService {
             throw new ConflictException("다른 팀원이 있는 참가 확정 팀은 삭제할 수 없습니다.");
         }
         team.archive();
-        teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
-                .forEach(TeamApplication::cancel);
+        List<TeamApplication> pending = findPendingRequests(teamId);
+        teamNotifier.notifyDeleted(team, findMembersExceptLeader(teamId), pending);
+        pending.forEach(TeamApplication::cancel);
     }
 
     @Transactional
@@ -374,10 +375,24 @@ public class TeamService {
         Team team = findTeamForUpdate(teamId);
         validateTeamLeader(team, leaderUserId);
         requireCompetitionAvailableForRecruitment(team);
+        boolean firstConfirmation = team.getParticipationConfirmedAt() == null;
         team.confirmParticipation(clock.instant());
-        teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING)
-                .forEach(TeamApplication::cancel);
+        List<TeamApplication> pending = findPendingRequests(teamId);
+        if (firstConfirmation) {
+            teamNotifier.notifyConfirmed(team, findMembersExceptLeader(teamId), pending);
+        }
+        pending.forEach(TeamApplication::cancel);
         return getTeamDetail(teamId, leaderUserId);
+    }
+
+    private List<TeamApplication> findPendingRequests(Long teamId) {
+        return teamApplicationRepository.findAllByTeamIdAndStatus(teamId, TeamApplication.Status.PENDING);
+    }
+
+    private List<TeamMember> findMembersExceptLeader(Long teamId) {
+        return teamMemberRepository.findAllByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE).stream()
+                .filter(member -> member.getRole() != TeamMember.Role.LEADER)
+                .toList();
     }
 
     @Transactional

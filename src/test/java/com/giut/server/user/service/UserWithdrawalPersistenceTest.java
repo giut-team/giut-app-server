@@ -294,9 +294,14 @@ class UserWithdrawalPersistenceTest {
         TeamApplication pending = applications.saveAndFlush(TeamApplication.create(team.getId(), viewer.getId(), "BACKEND", null));
         TeamApplication invitation = applications.saveAndFlush(TeamApplication.createInvitation(team.getId(), viewer.getId(), "BACKEND", null));
         mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(notificationTypesOf(viewer)).containsOnly("TEAM_RECRUITMENT_ENDED");
         assertThat(teams.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.ARCHIVED);
         assertThat(applications.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
         assertThat(applications.findById(invitation.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
+    }
+
+    private java.util.List<String> notificationTypesOf(User user) {
+        return jdbc.queryForList("select notification_type from notifications where user_id = ?", String.class, user.getId());
     }
 
     @Test

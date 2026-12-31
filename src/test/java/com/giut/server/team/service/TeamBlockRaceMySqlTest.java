@@ -4,6 +4,7 @@ import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamApplication;
@@ -78,6 +79,7 @@ class TeamBlockRaceMySqlTest {
     @Autowired TeamMemberRepository members;
     @Autowired TeamRecruitmentRepository recruitments;
     @Autowired TeamApplicationRepository applications;
+    @Autowired NotificationRepository notifications;
     @Autowired TransactionTemplate transactions;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate jdbc;
@@ -99,6 +101,7 @@ class TeamBlockRaceMySqlTest {
     void cleanUp() {
         executor.shutdownNow();
         blocks.deleteAll();
+        notifications.deleteAll();
         applications.deleteAll();
         members.deleteAll();
         recruitments.deleteAll();
@@ -179,17 +182,17 @@ class TeamBlockRaceMySqlTest {
                         assertThat(application.getStatus()).isEqualTo(TeamApplication.Status.PENDING));
     }
 
-    /** 두 사람이 모두 지원한 제3자의 팀을 확정하는 중에 차단한다. 확정이 지원 행을 하나씩 잠그는 사이에 차단이 끼어든다. */
+    /** 두 사람이 모두 지원한 제3자의 팀을 확정하는 중에 차단한다. 확정이 알림을 저장하며 회원 행을 하나씩 잠그는 사이에 차단이 끼어든다. */
     @Test
     void blockAndConfirmationOfUnrelatedTeamBothSucceed() throws Exception {
         LeadersWithUnrelatedTeam given = leadersWithUnrelatedTeam();
 
         Future<?> block = transactions.execute(status -> {
             teams.findByIdForUpdate(given.unrelatedTeamId()).orElseThrow();
-            jdbc.queryForObject("SELECT id FROM team_applications WHERE id = ? FOR UPDATE",
-                    Long.class, given.unrelatedFromBlocker());
+            jdbc.queryForObject("SELECT id FROM users WHERE id = ? FOR SHARE",
+                    Long.class, Math.min(leaderId, applicantId));
             Future<?> submitted = executor.submit(this::blockApplicant);
-            awaitLockWait("team_applications");
+            awaitLockWait("users");
             teamService.confirmParticipation(given.unrelatedLeaderId(), given.unrelatedTeamId());
             return submitted;
         });
