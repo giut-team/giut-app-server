@@ -36,6 +36,7 @@ public class BugReport extends BaseTimeEntity {
     public static final int MAX_APP_VERSION_LENGTH = 50;
     public static final int MAX_DEVICE_LENGTH = 100;
     public static final int MAX_SCREEN_LENGTH = 100;
+    public static final int MAX_REPLY_LENGTH = 1000;
 
     public enum Status {
         RECEIVED,
@@ -68,6 +69,19 @@ public class BugReport extends BaseTimeEntity {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private Status status;
+
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Column(length = MAX_REPLY_LENGTH)
+    private String reply;
+
+    @Column(name = "replied_at")
+    private Instant repliedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replied_by_user_id", foreignKey = @ForeignKey(name = "fk_bug_reports_replier"))
+    private User repliedBy;
 
     public static BugReport create(User reporter, String content, String appVersion, String device, String screen,
                                    Instant now) {

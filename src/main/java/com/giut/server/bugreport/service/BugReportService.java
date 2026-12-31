@@ -1,7 +1,9 @@
 package com.giut.server.bugreport.service;
 
 import com.giut.server.bugreport.dto.request.CreateBugReportRequest;
+import com.giut.server.bugreport.dto.response.AdminBugReportPageResponse;
 import com.giut.server.bugreport.dto.response.CreateBugReportResponse;
+import com.giut.server.bugreport.dto.response.MyBugReportPageResponse;
 import com.giut.server.bugreport.entity.BugReport;
 import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.global.exception.ForbiddenException;
@@ -9,6 +11,9 @@ import com.giut.server.global.exception.TooManyRequestsException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +46,31 @@ public class BugReportService {
                 reporter, request.content().trim(), trimToNull(request.appVersion()),
                 trimToNull(request.device()), trimToNull(request.screen()), now));
         return CreateBugReportResponse.from(report);
+    }
+
+    @Transactional(readOnly = true)
+    public MyBugReportPageResponse getMyReports(Long reporterUserId, int page, int size) {
+        return MyBugReportPageResponse.from(
+                bugReportRepository.findAllByReporter_Id(reporterUserId, latestFirst(page, size)));
+    }
+
+    @Transactional(readOnly = true)
+    public AdminBugReportPageResponse getReports(Long adminUserId, BugReport.Status status, int page, int size) {
+        if (!userRepository.existsByIdAndRoleAndStatus(adminUserId, User.Role.ADMIN, User.Status.ACTIVE)) {
+            throw new ForbiddenException("관리자 권한이 필요합니다.");
+        }
+        PageRequest pageable = latestFirst(page, size);
+        Page<BugReport> reports = status == null
+                ? bugReportRepository.findAll(pageable)
+                : bugReportRepository.findAllByStatus(status, pageable);
+        return AdminBugReportPageResponse.from(reports);
+    }
+
+    private static PageRequest latestFirst(int page, int size) {
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("요청한 페이지가 너무 큽니다.");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
     }
 
     private void requireWithinLimit(Long reporterUserId, Instant now) {
