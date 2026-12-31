@@ -7,6 +7,7 @@ import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.team.dto.response.TeamInviteLinkResponse;
 import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.entity.TeamInviteLink;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.entity.TeamRecruitment;
@@ -14,6 +15,7 @@ import com.giut.server.team.repository.TeamInviteLinkRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
+import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,9 +74,11 @@ class TeamInviteLinkPersistenceTest {
     private static final Instant NOW = Instant.parse("2026-11-20T12:00:00Z");
 
     @Autowired TeamService teamService;
+    @Autowired com.giut.server.user.service.UserWithdrawalService withdrawalService;
     @Autowired UserRepository userRepository;
     @Autowired CompetitionRepository competitionRepository;
     @Autowired TeamRepository teamRepository;
+    @Autowired TeamApplicationRepository teamApplicationRepository;
     @Autowired TeamMemberRepository teamMemberRepository;
     @Autowired TeamRecruitmentRepository teamRecruitmentRepository;
     @Autowired TeamInviteLinkRepository inviteLinkRepository;
@@ -114,6 +119,132 @@ class TeamInviteLinkPersistenceTest {
         ));
         teamMemberRepository.save(TeamMember.createLeader(team.getId(), leader.getId()));
         teamRecruitmentRepository.save(TeamRecruitment.create(team.getId(), ROLE_CODE, (short) 1));
+    }
+
+    @Test
+    void leaderCanConfirmBeforeTeamIsFullAndCloseAllNewJoinPaths() throws Exception {
+        String path = "/api/teams/" + team.getId();
+        User invitee = createStudent(true);
+        TeamInviteLinkResponse link = issueLink();
+        String confirm = path + "/confirm-participation";
+        TeamApplication application = teamApplicationRepository.save(
+                TeamApplication.create(team.getId(), createStudent(true).getId(), ROLE_CODE, null));
+        TeamApplication invitation = teamApplicationRepository.save(
+                TeamApplication.createInvitation(team.getId(), invitee.getId(), ROLE_CODE, null));
+
+        mvc.perform(as(invitee, post(confirm))).andExpect(status().isForbidden());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getParticipationConfirmedAt()).isNull();
+        assertThat(teamApplicationRepository.findById(application.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        assertThat(teamApplicationRepository.findById(invitation.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.PENDING);
+        mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentMemberCount").value(1))
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
+        assertThat(teamApplicationRepository.findById(application.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.CANCELED);
+        assertThat(teamApplicationRepository.findById(invitation.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.CANCELED);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        mvc.perform(as(leader, post(confirm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.participationConfirmedAt").value(NOW.toString()));
+        mvc.perform(as(leader, get("/api/teams/me"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.teams[0].participationConfirmedAt").value(NOW.toString()));
+        User teammate = createStudent(true);
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), teammate.getId(), ROLE_CODE));
+        mvc.perform(as(leader, delete(path))).andExpect(status().isConflict());
+        mvc.perform(as(leader, post(path + "/applications/" + application.getId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"roleCode":"BACKEND_DEVELOPER"}
+                                """)))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(invitee, post(path + "/invitations/" + invitation.getId() + "/accept")))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(leader, post(path + "/invitations").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteeUserId":%d,"roleCode":"BACKEND_DEVELOPER"}
+                                """.formatted(createStudent(true).getId()))))
+                .andExpect(status().isConflict());
+        mvc.perform(as(invitee, post(path + "/applications").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roleCode":"BACKEND_DEVELOPER","answers":[]}
+                                """)))
+                .andExpect(status().isConflict());
+        mvc.perform(as(invitee, jsonRequest("/accept", "{\"token\":\"" + tokenFrom(link) + "\"}")))
+                .andExpect(status().isConflict());
+        assertThat(inviteLinkRepository.findById(link.inviteLinkId()).orElseThrow().getUsedAt()).isNull();
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.CLOSED);
+    }
+
+    @Test
+    void confirmedSoloTeamCanBeDeleted() throws Exception {
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, delete(path))).andExpect(status().isNoContent());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.ARCHIVED);
+    }
+
+    @Test
+    void confirmedTeamLeadershipCanBeTransferredToActiveMember() throws Exception {
+        User member = createStudent(true);
+        User outsider = createStudent(true);
+        TeamMember membership = teamMemberRepository.saveAndFlush(
+                TeamMember.createMember(team.getId(), member.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, post(path + "/leader/" + outsider.getId()))).andExpect(status().isConflict());
+        mvc.perform(as(member, post(path + "/leader/" + outsider.getId()))).andExpect(status().isForbidden());
+        mvc.perform(as(leader, post(path + "/leader/" + member.getId()))).andExpect(status().isNoContent());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(member.getId());
+        assertThat(teamMemberRepository.findById(membership.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.LEADER);
+        assertThat(teamMemberRepository.findByTeamIdAndUserId(team.getId(), leader.getId()).orElseThrow().getRole())
+                .isEqualTo(TeamMember.Role.MEMBER);
+    }
+
+    @Test
+    void leadershipTransferRejectsInvalidTargetsAndUnconfirmedTeam() throws Exception {
+        User active = createStudent(true);
+        User departed = createStudent(true);
+        TeamMember left = teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), departed.getId(), ROLE_CODE));
+        left.leave();
+        teamMemberRepository.saveAndFlush(left);
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(team.getId(), active.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+        mvc.perform(as(leader, post(path + "/leader/" + active.getId()))).andExpect(status().isConflict());
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(leader, post(path + "/leader/" + leader.getId()))).andExpect(status().isBadRequest());
+        mvc.perform(as(leader, post(path + "/leader/" + departed.getId()))).andExpect(status().isConflict());
+        assertThat(teamRepository.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(leader.getId());
+    }
+
+    @Test
+    void confirmedTeamLeaderCanWithdrawAfterTransferringLeadership() {
+        User originalLeader = createStudent(true);
+        User successor = createStudent(true);
+        Team owned = teamRepository.saveAndFlush(Team.create(team.getCompetition(), originalLeader,
+                "위임 테스트", "설명", Team.ActivityMode.HYBRID, (short) 3, (short) 1, Team.MeetingPlace.CAMPUS));
+        teamMemberRepository.saveAndFlush(TeamMember.createLeader(owned.getId(), originalLeader.getId()));
+        teamMemberRepository.saveAndFlush(TeamMember.createMember(owned.getId(), successor.getId(), ROLE_CODE));
+        teamService.confirmParticipation(originalLeader.getId(), owned.getId());
+        teamService.transferLeadership(originalLeader.getId(), owned.getId(), successor.getId());
+        withdrawalService.withdraw(originalLeader.getId());
+        assertThat(userRepository.findById(originalLeader.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+        assertThat(teamRepository.findById(owned.getId()).orElseThrow().getLeader().getId()).isEqualTo(successor.getId());
+    }
+
+    @Test
+    void memberCannotLeaveAfterParticipationIsConfirmed() throws Exception {
+        User user = createStudent(true);
+        TeamMember member = teamMemberRepository.save(
+                TeamMember.createMember(team.getId(), user.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(user, post(path + "/leave"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("참가가 확정된 팀에서는 탈퇴할 수 없습니다."));
+        assertThat(teamMemberRepository.findById(member.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamMember.Status.ACTIVE);
     }
 
     @Test

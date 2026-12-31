@@ -217,6 +217,7 @@ public class TeamController {
             @ApiResponse(responseCode = "204", description = "팀 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 삭제 요청"),
+            @ApiResponse(responseCode = "409", description = "다른 팀원이 있는 참가 확정 팀은 삭제할 수 없음"),
             @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
     })
     public ResponseEntity<Void> deleteTeam(
@@ -401,15 +402,41 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{teamId}/leader/{newLeaderUserId}")
+    @Operation(summary = "팀장 위임", description = "참가 확정된 팀의 팀장이 활성 팀원에게 팀장 권한을 넘깁니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "204", description = "팀장 위임 성공")
+    @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
+    @ApiResponse(responseCode = "404", description = "팀 또는 사용자를 찾을 수 없음")
+    @ApiResponse(responseCode = "409", description = "활성 팀장이나 위임 대상 팀원이 아님")
+    public ResponseEntity<Void> transferLeadership(
+            Authentication authentication, @PathVariable Long teamId, @PathVariable Long newLeaderUserId
+    ) {
+        teamService.transferLeadership(Long.valueOf(authentication.getName()), teamId, newLeaderUserId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{teamId}/leave")
     @Operation(summary = "팀 탈퇴", description = "일반 팀원이 자신이 속한 팀에서 탈퇴합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "팀 탈퇴 성공")
     @ApiResponse(responseCode = "404", description = "팀 또는 본인의 활성 팀원 정보를 찾을 수 없음")
-    @ApiResponse(responseCode = "409", description = "팀장은 탈퇴할 수 없음")
+    @ApiResponse(responseCode = "409", description = "팀장이거나 참가가 확정된 팀에서는 탈퇴할 수 없음")
     public ResponseEntity<Void> leaveTeam(Authentication authentication, @PathVariable Long teamId) {
         teamService.leaveTeam(Long.valueOf(authentication.getName()), teamId);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{teamId}/confirm-participation")
+    @Operation(summary = "공모전 참가 확정", description = "팀장이 현재 인원으로 참가를 확정하고 팀 모집을 마감합니다. 대기 중인 참가 신청과 합류 제안을 취소하며, 재요청해도 최초 확정 시각을 유지합니다.")
+    @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "200", description = "참가 확정 성공")
+    @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
+    @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없거나 삭제된 공모전의 팀")
+    public ResponseEntity<TeamDetailResponse> confirmParticipation(
+            Authentication authentication, @PathVariable Long teamId
+    ) {
+        return ResponseEntity.ok(teamService.confirmParticipation(Long.valueOf(authentication.getName()), teamId));
     }
 
     @PatchMapping("/{teamId}/close")

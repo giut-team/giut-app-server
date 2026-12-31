@@ -8,6 +8,7 @@ import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -59,6 +60,9 @@ public class Team extends BaseTimeEntity {
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20)
     private Status status;
 
+    @Column(name = "participation_confirmed_at")
+    private Instant participationConfirmedAt;
+
     public enum ActivityMode { ONLINE, OFFLINE, HYBRID }
     public enum CollaborationTool { DISCORD, ZOOM, GOOGLE_MEET, NOTION, SLACK }
     public enum MeetingPlace { CAMPUS, SEOUL, METROPOLITAN_AREA, ANYWHERE }
@@ -66,6 +70,17 @@ public class Team extends BaseTimeEntity {
 
     public void closeRecruitment() {
         this.status = Status.CLOSED;
+    }
+
+    public void transferLeadership(User newLeader) {
+        this.leader = newLeader;
+    }
+
+    public void confirmParticipation(Instant confirmedAt) {
+        if (participationConfirmedAt == null) {
+            participationConfirmedAt = confirmedAt;
+        }
+        closeRecruitment();
     }
 
     public void updateInfo(

@@ -72,6 +72,29 @@ class FlywayMigrationMySqlTest {
     }
 
     @Test
+    void participationMigrationKeepsExistingTeamsUnconfirmedAndSupportsManualRollout() throws Exception {
+        Path migration = Path.of("src/main/resources/db/migration/V49__add_team_participation_confirmed_at.sql");
+        Path release = release();
+        Files.copy(migration, release.resolve(migration.getFileName()));
+
+        for (boolean manuallyApplied : new boolean[]{false, true}) {
+            withExistingDatabase((connection, schema) -> {
+                execute(connection, "CREATE TABLE teams (id BIGINT PRIMARY KEY)");
+                execute(connection, "INSERT INTO teams (id) VALUES (1)");
+                if (manuallyApplied) {
+                    execute(connection, "ALTER TABLE teams ADD COLUMN participation_confirmed_at DATETIME(6) NULL");
+                }
+
+                start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
+
+                assertThat(read(connection, "SELECT COUNT(*) FROM teams WHERE participation_confirmed_at IS NULL"))
+                        .isEqualTo("1");
+                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,49:SQL:1");
+            });
+        }
+    }
+
+    @Test
     void recordsBaselineAndRunsLaterFilesOnce() throws Exception {
         Path release = release(addColumn, createTable);
         withExistingDatabase((connection, schema) -> {
