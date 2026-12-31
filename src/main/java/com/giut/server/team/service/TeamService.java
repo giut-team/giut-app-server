@@ -382,6 +382,9 @@ public class TeamService {
         if (member.getRole() == TeamMember.Role.LEADER) {
             throw new ConflictException("팀장은 탈퇴할 수 없습니다.");
         }
+        if (team.getParticipationConfirmedAt() != null) {
+            throw new ConflictException("참가가 확정된 팀에서는 탈퇴할 수 없습니다.");
+        }
         member.leave();
     }
 

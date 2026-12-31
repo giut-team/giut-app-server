@@ -407,7 +407,7 @@ public class TeamController {
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "팀 탈퇴 성공")
     @ApiResponse(responseCode = "404", description = "팀 또는 본인의 활성 팀원 정보를 찾을 수 없음")
-    @ApiResponse(responseCode = "409", description = "팀장은 탈퇴할 수 없음")
+    @ApiResponse(responseCode = "409", description = "팀장이거나 참가가 확정된 팀에서는 탈퇴할 수 없음")
     public ResponseEntity<Void> leaveTeam(Authentication authentication, @PathVariable Long teamId) {
         teamService.leaveTeam(Long.valueOf(authentication.getName()), teamId);
         return ResponseEntity.noContent().build();

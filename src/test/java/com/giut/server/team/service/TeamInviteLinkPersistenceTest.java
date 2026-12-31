@@ -167,6 +167,20 @@ class TeamInviteLinkPersistenceTest {
     }
 
     @Test
+    void memberCannotLeaveAfterParticipationIsConfirmed() throws Exception {
+        User user = createStudent(true);
+        TeamMember member = teamMemberRepository.save(
+                TeamMember.createMember(team.getId(), user.getId(), ROLE_CODE));
+        String path = "/api/teams/" + team.getId();
+
+        mvc.perform(as(leader, post(path + "/confirm-participation"))).andExpect(status().isOk());
+        mvc.perform(as(user, post(path + "/leave"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("참가가 확정된 팀에서는 탈퇴할 수 없습니다."));
+        assertThat(teamMemberRepository.findById(member.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamMember.Status.ACTIVE);
+    }
+
+    @Test
     void issueRequiresLoginSchoolVerificationAndTeamLeader() throws Exception {
         String body = "{\"roleCode\":\"" + ROLE_CODE + "\"}";
         mvc.perform(jsonRequest("", body)).andExpect(status().isUnauthorized());
