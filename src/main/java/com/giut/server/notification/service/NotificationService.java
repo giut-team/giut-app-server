@@ -77,7 +77,8 @@ public class NotificationService {
                 continue;
             }
             created.add(Notification.create(user, command.type(), truncate(command.title(), Notification.MAX_TITLE_LENGTH),
-                    command.body(), command.actionPath(), writePayload(command.payload()), command.dedupKey(), now));
+                    command.body(), command.actionPath(), writePayload(command.payload()), command.dedupKey(),
+                    command.pushOnly(), now));
         }
         if (created.isEmpty()) {
             return 0;
@@ -130,7 +131,7 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long unreadCount(Long userId) {
-        return notifications.countByUser_IdAndReadAtIsNull(userId);
+        return unreadCounts(List.of(userId)).getOrDefault(userId, 0L);
     }
 
     /** 다른 회원의 알림이나 없는 알림은 존재를 드러내지 않도록 같은 404로 응답한다. */
@@ -146,7 +147,7 @@ public class NotificationService {
         return notifications.markAllRead(userId, now);
     }
 
-    /** 회원 id → 안 읽은 알림 수. 푸시 배지 숫자에 쓴다. */
+    /** 회원 id → 안 읽은 알림 수. 안 읽은 알림이 없는 회원은 들어 있지 않다. */
     @Transactional(readOnly = true)
     public Map<Long, Long> unreadCounts(Collection<Long> userIds) {
         if (userIds.isEmpty()) {

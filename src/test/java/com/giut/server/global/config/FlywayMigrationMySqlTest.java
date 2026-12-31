@@ -95,6 +95,31 @@ class FlywayMigrationMySqlTest {
     }
 
     @Test
+    void pushOnlyMigrationKeepsNotificationsInInboxAndSupportsManualRolloutAndPreviousRelease() throws Exception {
+        Path migration = Path.of("src/main/resources/db/migration/V51__add_notification_push_only.sql");
+        Path release = release();
+        Files.copy(migration, release.resolve(migration.getFileName()));
+
+        for (boolean manuallyApplied : new boolean[]{false, true}) {
+            withExistingDatabase((connection, schema) -> {
+                execute(connection, "CREATE TABLE notifications (id BIGINT PRIMARY KEY)");
+                execute(connection, "INSERT INTO notifications (id) VALUES (1)");
+                if (manuallyApplied) {
+                    execute(connection, "ALTER TABLE notifications ADD COLUMN push_only BIT(1) NOT NULL DEFAULT b'0'");
+                }
+
+                start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
+                // 이전 버전 서버는 push_only를 모른 채 저장한다.
+                execute(connection, "INSERT INTO notifications (id) VALUES (2)");
+
+                assertThat(read(connection, "SELECT GROUP_CONCAT(id, ':', push_only + 0 ORDER BY id) FROM notifications"))
+                        .isEqualTo("1:0,2:0");
+                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,51:SQL:1");
+            });
+        }
+    }
+
+    @Test
     void recordsBaselineAndRunsLaterFilesOnce() throws Exception {
         Path release = release(addColumn, createTable);
         withExistingDatabase((connection, schema) -> {

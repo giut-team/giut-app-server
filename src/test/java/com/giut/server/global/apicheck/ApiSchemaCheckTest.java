@@ -127,7 +127,7 @@ class ApiSchemaCheckTest {
         em.persist(TeamScrap.create(me, teamOf(other)));
         em.persist(UserBlock.create(me, blocked));
         em.persist(Notification.create(me, Notification.Type.SYSTEM, "알림", "내용", "/teams/1", null,
-                "api-check", Instant.now()));
+                "api-check", false, Instant.now()));
         Long chatRoomId = chatMembers.findAllByUserIdAndLeftAtIsNull(me.getId()).getFirst().getChatRoomId();
         return """
                 [generation]

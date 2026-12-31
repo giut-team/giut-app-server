@@ -87,7 +87,7 @@ public class PersonalDataFixture {
             em.persist(ProfileShareLink.create(profile, "hash-" + userId, now.plusSeconds(3600)));
 
             Notification notification = Notification.create(
-                    user, Notification.Type.SYSTEM, "제목", "본문", null, null, null, now);
+                    user, Notification.Type.SYSTEM, "제목", "본문", null, null, null, false, now);
             em.persist(notification);
             PushDevice device = PushDevice.register(
                     user, "install-" + userId, "token-" + userId, PushDevice.Platform.IOS, null, now);
