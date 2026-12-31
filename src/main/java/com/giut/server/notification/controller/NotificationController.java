@@ -3,6 +3,9 @@ package com.giut.server.notification.controller;
 import com.giut.server.notification.dto.NotificationListResponse;
 import com.giut.server.notification.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +43,9 @@ public class NotificationController {
 
     @GetMapping("/unread-count")
     @Operation(summary = "안 읽은 알림 수", description = "알림 아이콘 배지에 표시할 숫자입니다.")
+    @ApiResponse(responseCode = "200", description = "안 읽은 알림 수",
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = "{\"count\":3}")))
     public ResponseEntity<Map<String, Long>> unreadCount(Authentication authentication) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(Map.of("count", notifications.unreadCount(userId(authentication))));
