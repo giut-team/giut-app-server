@@ -47,7 +47,6 @@ public class JwtProvider {
 
         return Jwts.builder()
                 .subject(String.valueOf(user.getId()))
-                .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("type", "access")
                 .claim("tokenVersion", user.getTokenVersion())
@@ -73,7 +72,6 @@ public class JwtProvider {
     private JwtBuilder refreshToken(User user, Date expiration) {
         return Jwts.builder()
                 .subject(String.valueOf(user.getId()))
-                .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("type", "refresh")
                 .claim("tokenVersion", user.getTokenVersion())
