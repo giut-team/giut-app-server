@@ -27,6 +27,9 @@ class ChatMessageEventListenerTest {
     @Mock
     private ObjectProvider<RedisChatMessageRelay> redisRelay;
 
+    @Mock
+    private ChatFirstMessagePusher firstMessagePusher;
+
     @InjectMocks
     private ChatMessageEventListener listener;
 
@@ -67,6 +70,15 @@ class ChatMessageEventListenerTest {
         assertThatCode(() -> listener.onMessageCommitted(event)).doesNotThrowAnyException();
 
         verify(relay).publish(event);
+    }
+
+    @Test
+    void pushFailureDoesNotFailTheRequest() {
+        doThrow(new IllegalStateException()).when(firstMessagePusher).push(event.message());
+
+        assertThatCode(() -> listener.onMessageCommitted(event)).doesNotThrowAnyException();
+
+        verify(broadcaster).broadcast(event);
     }
 
     private RedisChatMessageRelay enableRedis() {

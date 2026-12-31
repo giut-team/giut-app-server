@@ -14,6 +14,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             String clientMessageId
     );
 
+    /** 삭제된 메시지도 센다. */
+    boolean existsByChatRoomIdAndIdLessThan(Long chatRoomId, Long messageId);
+
     Slice<ChatMessage> findByChatRoomIdAndStatusOrderByIdDesc(
             Long chatRoomId,
             ChatMessage.Status status,

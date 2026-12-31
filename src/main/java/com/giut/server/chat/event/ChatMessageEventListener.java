@@ -14,6 +14,7 @@ public class ChatMessageEventListener {
 
     private final ChatMessageBroadcaster broadcaster;
     private final ObjectProvider<RedisChatMessageRelay> redisRelay;
+    private final ChatFirstMessagePusher firstMessagePusher;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMessageCommitted(ChatMessageEvent event) {
@@ -28,6 +29,13 @@ public class ChatMessageEventListener {
             redisRelay.ifAvailable(relay -> relay.publish(event));
         } catch (RuntimeException exception) {
             log.warn("채팅 Redis 발행 예약 실패. messageId={}, cause={}",
+                    event.message().messageId(), exception.getClass().getSimpleName());
+        }
+
+        try {
+            firstMessagePusher.push(event.message());
+        } catch (RuntimeException exception) {
+            log.warn("채팅 푸시 저장 예약 실패. messageId={}, cause={}",
                     event.message().messageId(), exception.getClass().getSimpleName());
         }
     }

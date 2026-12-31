@@ -4,6 +4,7 @@ import com.giut.server.chat.dto.request.SendChatMessageRequest;
 import com.giut.server.chat.dto.response.ChatMessageResponse;
 import com.giut.server.chat.entity.ChatRoom;
 import com.giut.server.chat.entity.ChatRoomMember;
+import com.giut.server.chat.event.ChatFirstMessagePusher;
 import com.giut.server.chat.event.ChatMessageEvent;
 import com.giut.server.chat.repository.ChatMessageRepository;
 import com.giut.server.chat.repository.ChatRoomMemberRepository;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.event.EventListener;
 import org.springframework.context.annotation.Import;
 
@@ -65,6 +67,9 @@ class ChatMessageIdempotencyPersistenceTest {
 
     @Autowired
     private ChatMessageEventCounter eventCounter;
+
+    @MockitoBean
+    private ChatFirstMessagePusher firstMessagePusher;
 
     private User firstUser;
     private User secondUser;

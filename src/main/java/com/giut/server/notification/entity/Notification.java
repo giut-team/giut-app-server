@@ -76,6 +76,11 @@ public class Notification {
         return notification;
     }
 
+    /** 채팅 푸시의 dedupKey 앞부분. 보낸 회원이 탈퇴하면 이 값으로 찾아 지운다. */
+    public static String chatMessageKeyPrefix(Long senderId) {
+        return "chat-message:" + senderId + ":";
+    }
+
     public void replacePayload(String payload) {
         this.payload = payload;
     }
@@ -102,6 +107,8 @@ public class Notification {
         /** 내일 공모전 접수가 마감되는데 아직 참가를 확정하지 않았다. */
         TEAM_DEADLINE_SOON,
         COMPETITION_DEADLINE_SOON, SYSTEM,
+        /** 채팅방에 첫 메시지가 왔다. 푸시만 보낸다. */
+        CHAT_MESSAGE,
         /** 추출 정보가 완성돼 검토 대기로 자동 제출됐다(공개는 관리자 승인 후). */
         COMPETITION_EXTRACTION_SUBMITTED,
         /** 추출은 끝났지만 일부 정보를 회원이 보완해 제출해야 한다. */
