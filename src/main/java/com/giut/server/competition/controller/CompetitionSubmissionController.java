@@ -10,6 +10,7 @@ import com.giut.server.competition.service.CompetitionExtractionJobStore.Extract
 import com.giut.server.competition.service.CompetitionSubmissionService;
 import com.giut.server.global.dto.ResultDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -48,6 +49,8 @@ public class CompetitionSubmissionController {
             description = "기존 링크면 200과 status=EXISTS(AI 호출 없음)를 반환합니다. 신규 링크는 작업을 저장·commit한 뒤 "
                     + "202와 jobId·Location을 반환합니다. 같은 링크의 진행 중 작업이 있으면 그 작업을 202로, "
                     + "보관 중인 성공 작업이 있으면 200으로 다시 돌려줍니다. 추출 정보가 완성되면 별도 제출 요청 없이 검토 대기로 자동 제출합니다.")
+    @ApiResponse(responseCode = "200", description = "기존 공모전 또는 완료된 추출 작업")
+    @ApiResponse(responseCode = "202", description = "신규 또는 진행 중인 추출 작업 접수")
     public ResponseEntity<CompetitionExtractionJobResponse> requestExtraction(
             @Valid @RequestBody CompetitionExtractionRequest request, Authentication authentication) {
         CompetitionExtractionJobService.Accepted accepted =
@@ -74,6 +77,8 @@ public class CompetitionSubmissionController {
 
     @PostMapping("/submissions")
     @Operation(summary = "회원 공모전 제출", description = "확인한 등록 정보를 검토 대기 DRAFT로 저장합니다.")
+    @ApiResponse(responseCode = "201", description = "공모전 제출 완료")
+    @ApiResponse(responseCode = "200", description = "이미 등록된 공모전")
     public ResponseEntity<CompetitionSubmissionResponse> submit(@Valid @RequestBody CompetitionSubmissionRequest request,
                                                                  Authentication authentication) {
         CompetitionSubmissionResponse result = submissions.submit(Long.valueOf(authentication.getName()), request);

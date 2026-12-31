@@ -66,9 +66,10 @@ public class ChatController {
     )
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "기존 개인 채팅방 조회 성공"),
             @ApiResponse(
                     responseCode = "201",
-                    description = "개인 채팅방 생성 또는 기존 채팅방 조회 성공",
+                    description = "개인 채팅방 생성 성공",
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = ChatRoomResponse.class),
