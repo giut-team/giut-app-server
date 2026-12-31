@@ -27,6 +27,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -102,6 +105,33 @@ class TeamAndDeadlineNotificationPersistenceTest {
         assertThat(systemNotifications.send(List.of(recipient.getId()), "공지", "내용", "/notices", "notice-1")).isZero();
         assertThat(notifications.findPage(recipient.getId(), null, Limit.of(10)))
                 .filteredOn(n -> n.getNotificationType() == Notification.Type.SYSTEM).hasSize(1);
+    }
+
+    @Test
+    void concurrentSystemNoticesCreateEachRecipientNotificationOnce() throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));
+        Long firstId = user().getId();
+        Long secondId = user().getId();
+        var start = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return systemNotifications.send(List.of(firstId, secondId), "공지", "내용", null, "concurrent");
+            });
+            var second = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return systemNotifications.send(List.of(secondId, firstId), "공지", "내용", null, "concurrent");
+            });
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(2, 0);
+        } finally {
+            executor.shutdownNow();
+        }
+        for (Long recipient : List.of(firstId, secondId)) {
+            assertThat(notifications.findPage(recipient, null, Limit.of(10)))
+                    .filteredOn(n -> n.getNotificationType() == Notification.Type.SYSTEM).hasSize(1);
+        }
     }
 
     @Test

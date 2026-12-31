@@ -37,6 +37,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") Long userId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id in :ids order by u.id")
+    List<User> findAllByIdsForUpdate(@Param("ids") List<Long> ids);
+
+
     Optional<User> findByUniversityEmailHash(String universityEmailHash);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
