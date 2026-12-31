@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -66,12 +68,13 @@ class DiscordAlertServiceTest {
         assertThat(service.sendTestAlert()).isEqualTo(DiscordAlertService.TestAlertResult.NOT_CONFIGURED);
     }
 
-    @Test
-    void reportsWebhookFailureWithoutExposingRemoteErrorBody() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {302, 500})
+    void reportsWebhookFailureWithoutExposingRemoteErrorBody(int status) throws Exception {
         HttpServer mockDiscord = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mockDiscord.createContext("/webhook/test", exchange -> {
             byte[] body = "private remote response".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(500, body.length);
+            exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
