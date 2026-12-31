@@ -235,24 +235,97 @@ class UserWithdrawalPersistenceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"RECRUITING", "CLOSED", "ARCHIVED"})
-    void leaderMustArchiveEveryTeamBeforeWithdrawal(String status) throws Exception {
+    void soloLeaderWithdrawalArchivesTeam(String status) throws Exception {
         Team team = team(target);
-        ReflectionTestUtils.setField(team, "status", Team.Status.valueOf(status)); teams.saveAndFlush(team);
-        personalData.save(target.getId(), viewer.getId());
-        var data = personalData.ownedRows(target.getId());
-        var rows = personalData.memberRows(target.getId());
-        if (status.equals("ARCHIVED")) {
-            mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
-        } else {
-            mvc.perform(as(target, delete(PATH))).andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.code").value(409)).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
-            assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
-            assertThat(personalData.ownedRows(target.getId())).as("거절되면 아무것도 지우지 않는다").isEqualTo(data);
-            assertThat(personalData.memberRows(target.getId())).isEqualTo(rows);
-            team.archive(); teams.saveAndFlush(team);
-            mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
-        }
-        assertThat(teams.count()).isEqualTo(1);
+        ReflectionTestUtils.setField(team, "status", Team.Status.valueOf(status));
+        teams.saveAndFlush(team);
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(teams.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.ARCHIVED);
+        assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+    }
+
+    @Test
+    void withdrawalTransfersLeadershipAndRemovesMemberFromActiveCount() throws Exception {
+        Team team = team(target);
+        TeamMember leader = teamMembers.saveAndFlush(TeamMember.createLeader(team.getId(), target.getId()));
+        TeamMember successor = teamMembers.saveAndFlush(TeamMember.createMember(team.getId(), viewer.getId(), "BACKEND"));
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(teams.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(viewer.getId());
+        assertThat(teamMembers.findById(leader.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.LEFT);
+        assertThat(teamMembers.findById(successor.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.LEADER);
+        assertThat(teamMembers.countByTeamIdAndStatus(team.getId(), TeamMember.Status.ACTIVE)).isEqualTo(1);
+    }
+
+    @Test
+    void withdrawingConfirmedTeamMemberLeavesTheTeamAndKeepsConfirmation() throws Exception {
+        Team team = team(viewer);
+        team.confirmParticipation(Instant.parse("2026-01-01T00:00:00Z"));
+        teams.saveAndFlush(team);
+        teamMembers.saveAndFlush(TeamMember.createLeader(team.getId(), viewer.getId()));
+        TeamMember member = teamMembers.saveAndFlush(
+                TeamMember.createMember(team.getId(), target.getId(), "BACKEND"));
+
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+
+        assertThat(teamMembers.findById(member.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamMember.Status.LEFT);
+        assertThat(teamMembers.countByTeamIdAndStatus(team.getId(), TeamMember.Status.ACTIVE)).isEqualTo(1);
+        assertThat(teams.findById(team.getId()).orElseThrow().getParticipationConfirmedAt())
+                .isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void withdrawalCancelsOwnPendingApplicationsAndInvitationsButKeepsDecidedHistory() throws Exception {
+        Team team = team(viewer);
+        TeamApplication pending = applications.saveAndFlush(TeamApplication.create(team.getId(), target.getId(), "BACKEND", null));
+        TeamApplication invitation = applications.saveAndFlush(TeamApplication.createInvitation(team.getId(), target.getId(), "BACKEND", null));
+        TeamApplication decided = TeamApplication.create(team.getId(), target.getId(), "BACKEND", null);
+        decided.reject("완료");
+        decided = applications.saveAndFlush(decided);
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(applications.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
+        assertThat(applications.findById(invitation.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
+        assertThat(applications.findById(decided.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.REJECTED);
+    }
+
+    @Test
+    void archivesSoloTeamAndCancelsItsPendingApplications() throws Exception {
+        Team team = team(target);
+        TeamApplication pending = applications.saveAndFlush(TeamApplication.create(team.getId(), viewer.getId(), "BACKEND", null));
+        TeamApplication invitation = applications.saveAndFlush(TeamApplication.createInvitation(team.getId(), viewer.getId(), "BACKEND", null));
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(teams.findById(team.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.ARCHIVED);
+        assertThat(applications.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
+        assertThat(applications.findById(invitation.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
+    }
+
+    @Test
+    void skipsCandidateLeadingAnotherRecruitingTeam() throws Exception {
+        Competition competition = competition();
+        Team team = teams.saveAndFlush(newTeam(competition, target));
+        teams.saveAndFlush(newTeam(competition, viewer));
+        User next = student("next-leader");
+        teamMembers.saveAndFlush(TeamMember.createMember(team.getId(), viewer.getId(), "BACKEND"));
+        teamMembers.saveAndFlush(TeamMember.createMember(team.getId(), next.getId(), "BACKEND"));
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+        assertThat(teams.findById(team.getId()).orElseThrow().getLeader().getId()).isEqualTo(next.getId());
+    }
+
+    @Test
+    void conflictOnLaterTeamRollsBackEarlierTransfersAndPendingRecords() throws Exception {
+        Competition firstCompetition = competition();
+        Competition secondCompetition = competition();
+        Team first = teams.saveAndFlush(newTeam(firstCompetition, target));
+        Team second = teams.saveAndFlush(newTeam(secondCompetition, target));
+        teams.saveAndFlush(newTeam(secondCompetition, viewer));
+        TeamMember firstMember = teamMembers.saveAndFlush(TeamMember.createMember(first.getId(), viewer.getId(), "BACKEND"));
+        teamMembers.saveAndFlush(TeamMember.createMember(second.getId(), viewer.getId(), "BACKEND"));
+        TeamApplication pending = applications.saveAndFlush(TeamApplication.create(first.getId(), target.getId(), "BACKEND", null));
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isConflict());
+        assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
+        assertThat(teams.findById(first.getId()).orElseThrow().getLeader().getId()).isEqualTo(target.getId());
+        assertThat(teamMembers.findById(firstMember.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.MEMBER);
+        assertThat(applications.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(TeamApplication.Status.PENDING);
     }
 
     @Test
@@ -292,7 +365,7 @@ class UserWithdrawalPersistenceTest {
         broadcaster.broadcast(new ChatMessageEvent(response));
         verify(messaging).convertAndSendToUser(viewer.getId().toString(), "/queue/chat-rooms/" + room.getId(), response);
         verify(messaging, never()).convertAndSendToUser(target.getId().toString(), "/queue/chat-rooms/" + room.getId(), response);
-        assertThat(teamMembers.findById(membership.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.ACTIVE);
+        assertThat(teamMembers.findById(membership.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.LEFT);
         assertThat(roomMembers.findByChatRoomIdAndUserId(room.getId(), target.getId()).orElseThrow().getLeftAt()).isNull();
         assertThat(messages.findById(message.getId()).orElseThrow().getContent()).isEqualTo("보존할 메시지");
     }
@@ -340,9 +413,9 @@ class UserWithdrawalPersistenceTest {
             var withdrawal = executor.submit(() -> service.withdraw(target.getId()));
             assertThatThrownBy(() -> withdrawal.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             release.countDown(); creation.get(5, TimeUnit.SECONDS);
-            assertThatThrownBy(() -> withdrawal.get(5, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
-                    .hasCauseInstanceOf(ConflictException.class);
-            assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.ACTIVE);
+            withdrawal.get(5, TimeUnit.SECONDS);
+            assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+            assertThat(teams.findAllByLeader_Id(target.getId()).getFirst().getStatus()).isEqualTo(Team.Status.ARCHIVED);
         } finally { release.countDown(); executor.shutdownNow(); executor.awaitTermination(5, TimeUnit.SECONDS); }
     }
 

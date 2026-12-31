@@ -930,6 +930,9 @@ public class TeamService {
     }
 
     private TeamMember addMember(Team team, Long userId, String roleCode, long activeMemberCount) {
+        userRepository.findByIdForUpdate(userId)
+                .filter(user -> user.getStatus() == User.Status.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("활성 사용자를 찾을 수 없습니다."));
         TeamMember member = teamMemberRepository.findByTeamIdAndUserId(team.getId(), userId)
                 .map(existing -> {
                     if (existing.getStatus() != TeamMember.Status.LEFT) {
