@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -36,8 +36,11 @@ public class UserWithdrawalService {
     private final PlatformTransactionManager transactionManager;
 
     public void withdraw(Long userId) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            withdrawInTransaction(userId);
+            return;
+        }
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         for (int attempt = 1; attempt <= 3; attempt++) {
             try {
                 transactionTemplate.executeWithoutResult(status -> withdrawInTransaction(userId));
