@@ -49,20 +49,36 @@ public class DiscordAlertService {
     }
 
     public void notifyServerError(HttpServletRequest request, Exception exception) {
+        ErrorSummary summary = ErrorSummary.of(exception);
+        notifyLimited(summary.key(), "요청: " + request.getMethod() + " " + bestMatchingRoute(request)
+                + "\n" + summary.toText());
+    }
+
+    /** 사용자 요청 없이 도는 작업에서 난 오류를 알린다. */
+    public void notifyJobError(String jobName, Exception exception) {
+        ErrorSummary summary = ErrorSummary.of(exception);
+        notifyLimited(summary.key(), "작업: " + jobName + "\n" + summary.toText());
+    }
+
+    /** 예외 없이 알게 된 작업의 문제를 알린다. 문구가 같아야 같은 문제로 묶이므로 건수처럼 매번 바뀌는 값은 넣지 않는다. */
+    public void notifyJobProblem(String jobName, String problem) {
+        String detail = "작업: " + jobName + "\n문제: " + problem;
+        notifyLimited(detail, detail);
+    }
+
+    private void notifyLimited(String errorKey, String detail) {
         if (webhookUrl == null || webhookUrl.isBlank()) {
             return;
         }
 
-        ErrorSummary summary = ErrorSummary.of(exception);
-        Optional<ErrorAlertLimiter.Permit> permit = errorAlertLimiter.tryAcquire(summary.key());
+        Optional<ErrorAlertLimiter.Permit> permit = errorAlertLimiter.tryAcquire(errorKey);
         if (permit.isEmpty()) {
             return;
         }
 
         int omittedCount = permit.get().omittedCount();
         sendAlert("서버 오류 알림", "🚨 **기웃 서버 오류 알림**", "시각(UTC): " + Instant.now()
-                + "\n요청: " + request.getMethod() + " " + bestMatchingRoute(request)
-                + "\n" + summary.toText()
+                + "\n" + detail
                 + (omittedCount > 0 ? "\n알리지 않은 같은 오류가 " + omittedCount + "번 더 있었습니다." : "")
                 + (permit.get().last() ? "\n⚠️ 오류가 많아 잠시 새 알림을 보내지 않습니다. 서버 로그를 확인하세요." : ""));
     }

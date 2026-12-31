@@ -1,5 +1,6 @@
 package com.giut.server.notification;
 
+import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.notification.config.PushProperties;
 import com.giut.server.notification.entity.Notification;
 import com.giut.server.notification.entity.PushDelivery;
@@ -42,8 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -74,6 +78,7 @@ class PushDispatchPersistenceTest {
     @Autowired private PushProperties properties;
     @Autowired private TransactionTemplate transactions;
     @MockitoBean private PushGateway gateway;
+    @MockitoBean private DiscordAlertService discord;
 
     private User member;
     private User other;
@@ -208,7 +213,8 @@ class PushDispatchPersistenceTest {
             assertThat(store.claim(10, due.minusSeconds(1))).isEmpty();
             List<PushDeliveryStore.ClaimedPush> claimed = store.claim(10, due);
             assertThat(claimed).hasSize(1);
-            store.recordRequestFailure(claimed, new PushGatewayException("HTTP_503", "Expo 503", true), due);
+            assertThat(store.recordRequestFailure(claimed, new PushGatewayException("HTTP_503", "Expo 503", true), due))
+                    .isEqualTo(attempt == 3 ? 1 : 0);
         }
         PushDelivery exhausted = deliveries.findAll().getFirst();
         assertThat(exhausted.getStatus()).isEqualTo(Status.FAILED);
@@ -229,6 +235,7 @@ class PushDispatchPersistenceTest {
         assertThat(waiting.getStatus()).isEqualTo(Status.PENDING);
         assertThat(waiting.getNextAttemptAt()).isAfter(before.plus(properties.retryBaseDelay()).minusSeconds(1));
         assertThat(waiting.getLeaseToken()).isNull();
+        verifyNoInteractions(discord);
     }
 
     @Test
@@ -386,6 +393,23 @@ class PushDispatchPersistenceTest {
         PushDelivery failed = deliveries.findAll().getFirst();
         assertThat(failed.getStatus()).isEqualTo(Status.FAILED);
         assertThat(failed.getAttemptCount()).isEqualTo(1);
+        verify(discord).notifyJobProblem(eq("푸시 발송"), contains("HTTP_401"));
+    }
+
+    @Test
+    void credentialErrorAndUnexpectedFailureAreAlerted() {
+        device(member, "install-member-1", "ExponentPushToken[member]");
+        notify(member, "first");
+        when(gateway.send(anyList())).thenReturn(List.of(
+                PushTicket.error(PushGateway.Errors.INVALID_CREDENTIALS, "invalid")));
+        worker.dispatchOnce();
+        verify(discord).notifyJobProblem(eq("푸시 발송"), contains("인증 설정 오류"));
+
+        notify(member, "second");
+        RuntimeException unexpected = new IllegalStateException("unexpected");
+        when(gateway.send(anyList())).thenThrow(unexpected);
+        worker.dispatchOnce();
+        verify(discord).notifyJobError("푸시 발송", unexpected);
     }
 
     @Test

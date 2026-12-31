@@ -117,9 +117,14 @@ public class PushDeliveryStore {
         return configurationErrors;
     }
 
-    /** 요청 전체가 실패했다. 재시도 가능한 오류면 backoff 뒤 다시 대기시키고, 아니면 실패로 끝낸다. */
+    /**
+     * 요청 전체가 실패했다. 재시도 가능한 오류면 backoff 뒤 다시 대기시키고, 아니면 실패로 끝낸다.
+     *
+     * @return 더 시도하지 않고 실패로 끝낸 수
+     */
     @Transactional
-    public void recordRequestFailure(List<ClaimedPush> claimed, PushGatewayException failure, Instant now) {
+    public int recordRequestFailure(List<ClaimedPush> claimed, PushGatewayException failure, Instant now) {
+        int givenUp = 0;
         for (ClaimedPush push : claimed) {
             PushDelivery delivery = leased(push);
             if (delivery == null) {
@@ -131,7 +136,11 @@ public class PushDeliveryStore {
             } else {
                 delivery.fail(failure.code(), failure.getMessage(), now);
             }
+            if (delivery.getStatus() == PushDelivery.Status.FAILED) {
+                givenUp++;
+            }
         }
+        return givenUp;
     }
 
     @Transactional(readOnly = true)
