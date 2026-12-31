@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -36,11 +37,12 @@ class BugReportServiceTest {
 
     @Mock private BugReportRepository reports;
     @Mock private UserRepository users;
+    @Mock private ApplicationEventPublisher events;
     private BugReportService service;
 
     @BeforeEach
     void setUp() {
-        service = new BugReportService(reports, users, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new BugReportService(reports, users, events, Clock.fixed(NOW, ZoneOffset.UTC));
         when(users.findByIdForUpdate(1L)).thenReturn(Optional.of(
                 User.createOAuthUser("a@example.com", "민재", User.OAuthProvider.KAKAO, "kakao-1")));
     }
