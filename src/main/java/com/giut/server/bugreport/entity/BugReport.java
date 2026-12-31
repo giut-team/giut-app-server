@@ -95,4 +95,9 @@ public class BugReport extends BaseTimeEntity {
         report.createdAt = now;
         return report;
     }
+
+    public void resolve(Instant now) {
+        status = Status.RESOLVED;
+        resolvedAt = now;
+    }
 }

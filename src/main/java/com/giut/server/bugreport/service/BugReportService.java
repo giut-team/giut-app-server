@@ -1,12 +1,16 @@
 package com.giut.server.bugreport.service;
 
 import com.giut.server.bugreport.dto.request.CreateBugReportRequest;
+import com.giut.server.bugreport.dto.request.ResolveBugReportRequest;
 import com.giut.server.bugreport.dto.response.AdminBugReportPageResponse;
+import com.giut.server.bugreport.dto.response.AdminBugReportResponse;
 import com.giut.server.bugreport.dto.response.CreateBugReportResponse;
 import com.giut.server.bugreport.dto.response.MyBugReportPageResponse;
 import com.giut.server.bugreport.entity.BugReport;
 import com.giut.server.bugreport.repository.BugReportRepository;
+import com.giut.server.global.exception.ConflictException;
 import com.giut.server.global.exception.ForbiddenException;
+import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.global.exception.TooManyRequestsException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
@@ -56,14 +60,33 @@ public class BugReportService {
 
     @Transactional(readOnly = true)
     public AdminBugReportPageResponse getReports(Long adminUserId, BugReport.Status status, int page, int size) {
-        if (!userRepository.existsByIdAndRoleAndStatus(adminUserId, User.Role.ADMIN, User.Status.ACTIVE)) {
-            throw new ForbiddenException("관리자 권한이 필요합니다.");
-        }
+        requireActiveAdmin(adminUserId);
         PageRequest pageable = latestFirst(page, size);
         Page<BugReport> reports = status == null
                 ? bugReportRepository.findAll(pageable)
                 : bugReportRepository.findAllByStatus(status, pageable);
         return AdminBugReportPageResponse.from(reports);
+    }
+
+    @Transactional
+    public AdminBugReportResponse resolveReport(Long adminUserId, Long reportId, ResolveBugReportRequest request) {
+        requireActiveAdmin(adminUserId);
+        if (request.status() != BugReport.Status.RESOLVED) {
+            throw new IllegalArgumentException("버그 리포트는 완료(RESOLVED)로만 바꿀 수 있습니다.");
+        }
+        BugReport report = bugReportRepository.findByIdForUpdate(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("버그 리포트를 찾을 수 없습니다."));
+        if (report.getStatus() == BugReport.Status.RESOLVED) {
+            throw new ConflictException("이미 완료한 버그 리포트입니다.");
+        }
+        report.resolve(clock.instant());
+        return AdminBugReportResponse.from(report);
+    }
+
+    private void requireActiveAdmin(Long adminUserId) {
+        if (!userRepository.existsByIdAndRoleAndStatus(adminUserId, User.Role.ADMIN, User.Status.ACTIVE)) {
+            throw new ForbiddenException("관리자 권한이 필요합니다.");
+        }
     }
 
     private static PageRequest latestFirst(int page, int size) {
