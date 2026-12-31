@@ -4,6 +4,7 @@ import com.giut.server.notification.dto.PushDeviceRequest;
 import com.giut.server.notification.dto.PushDeviceResponse;
 import com.giut.server.notification.service.PushDeviceService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -43,6 +44,7 @@ public class PushDeviceController {
     @DeleteMapping("/{installationId}")
     @Operation(summary = "푸시 기기 해제", description = "로그아웃 직전(토큰을 지우기 전)에 호출합니다. "
             + "본인 기기만 비활성화하며, 없거나 다른 회원의 기기여도 204입니다.")
+    @ApiResponse(responseCode = "204", description = "기기 해제 완료")
     public ResponseEntity<Void> unregister(@PathVariable String installationId, Authentication authentication) {
         devices.unregister(Long.valueOf(authentication.getName()), installationId, clock.instant());
         return ResponseEntity.noContent().build();

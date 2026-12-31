@@ -242,7 +242,7 @@ public class TeamController {
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = TeamDetailResponse.class),
-                            examples = @ExampleObject(value = "{\"teamId\":1,\"competitionId\":1,\"leaderUserId\":12,\"leaderRoleCode\":\"BACKEND_DEVELOPER\",\"collaborationTools\":[\"DISCORD\"],\"name\":\"기웃 백엔드팀\",\"description\":\"서울시립대 학생 공모전 팀입니다.\",\"activityMode\":\"HYBRID\",\"maxMemberCount\":4,\"currentMemberCount\":2,\"status\":\"RECRUITING\",\"applicationQuestions\":[{\"questionId\":1,\"question\":\"이 팀에 지원한 이유를 알려주세요.\",\"required\":true,\"displayOrder\":1}],\"scrapped\":true}")
+                            examples = @ExampleObject(value = "{\"teamId\":1,\"competitionId\":1,\"leaderUserId\":12,\"leaderRoleCode\":\"BACKEND_DEVELOPER\",\"collaborationTools\":[\"DISCORD\"],\"name\":\"기웃 백엔드팀\",\"description\":\"서울시립대 학생 공모전 팀입니다.\",\"activityMode\":\"HYBRID\",\"maxMemberCount\":4,\"currentMemberCount\":2,\"status\":\"RECRUITING\",\"weeklyMeetingCount\":1,\"meetingPlace\":\"CAMPUS\",\"recruitments\":[{\"recruitmentId\":1,\"roleCode\":\"BACKEND_DEVELOPER\",\"requiredCount\":1,\"filledCount\":0}],\"createdAt\":\"2026-09-08T10:30:00Z\",\"participationConfirmedAt\":null,\"applicationQuestions\":[{\"questionId\":1,\"question\":\"이 팀에 지원한 이유를 알려주세요.\",\"required\":true,\"displayOrder\":1}],\"scrapped\":true}")
                     )
             ),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
@@ -408,7 +408,7 @@ public class TeamController {
     @ApiResponse(responseCode = "204", description = "팀장 위임 성공")
     @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
     @ApiResponse(responseCode = "404", description = "팀 또는 사용자를 찾을 수 없음")
-    @ApiResponse(responseCode = "409", description = "활성 팀장이나 위임 대상 팀원이 아님")
+    @ApiResponse(responseCode = "409", description = "참가 미확정 팀이거나 활성 팀장 또는 위임 대상 팀원이 아님")
     public ResponseEntity<Void> transferLeadership(
             Authentication authentication, @PathVariable Long teamId, @PathVariable Long newLeaderUserId
     ) {
@@ -417,7 +417,7 @@ public class TeamController {
     }
 
     @PostMapping("/{teamId}/leave")
-    @Operation(summary = "팀 탈퇴", description = "일반 팀원이 자신이 속한 팀에서 탈퇴합니다.")
+    @Operation(summary = "팀 탈퇴", description = "일반 팀원이 자신이 속한 팀에서 탈퇴합니다. 참가 확정된 팀에서는 탈퇴할 수 없습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "팀 탈퇴 성공")
     @ApiResponse(responseCode = "404", description = "팀 또는 본인의 활성 팀원 정보를 찾을 수 없음")
@@ -440,7 +440,7 @@ public class TeamController {
     }
 
     @PatchMapping("/{teamId}/close")
-    @Operation(summary = "팀 모집 마감", description = "팀장이 팀의 모집 상태를 CLOSED로 변경합니다.")
+    @Operation(summary = "팀 모집 마감", description = "팀장이 팀의 모집 상태를 CLOSED로 변경합니다. 모집 마감만으로 공모전 참가가 확정되지는 않습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "200", description = "모집 마감 성공")
     public ResponseEntity<TeamDetailResponse> closeRecruitment(
@@ -539,7 +539,8 @@ public class TeamController {
     }
 
     @PostMapping("/{teamId}/invitations")
-    @Operation(summary = "팀 합류 제안")
+    @Operation(summary = "팀 합류 제안", description = "팀장이 모집 중인 역할과 대상 회원을 지정하고 선택 메시지를 보냅니다. 마감된 모집 분야는 제안할 수 없습니다.")
+    @ApiResponse(responseCode = "201", description = "합류 제안 생성 성공")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "404", description = "팀 또는 제안 대상자를 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<TeamApplicationResponse> inviteUser(
@@ -561,7 +562,8 @@ public class TeamController {
     }
 
     @PostMapping("/{teamId}/invitations/{invitationId}/accept")
-    @Operation(summary = "팀 합류 제안 수락")
+    @Operation(summary = "팀 합류 제안 수락", description = "제안을 받은 회원이 수락합니다. 팀과 모집 분야 정원을 다시 확인합니다.")
+    @ApiResponse(responseCode = "200", description = "합류 제안 수락 성공")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "404", description = "팀 또는 대기 중인 합류 제안을 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<ApproveTeamApplicationResponse> acceptInvitation(

@@ -32,6 +32,7 @@ public class ProfileShareController {
     @PostMapping("/api/users/me/profile-share-links")
     @Operation(summary = "프로필 공유 링크 발급", description = "3시간 동안 유효한 새 공유 토큰을 발급합니다. 토큰을 가진 로그인 사용자는 만료 전까지 공유 프로필 카드를 볼 수 있습니다(학교 인증 불필요). 검색 노출 여부와 무관하며, 프론트엔드는 반환된 token으로 공유 URL을 구성합니다.")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "201", description = "내 프로필 공유 링크 발급 성공")
     public ResponseEntity<ProfileShareLinkResponse> createLink(Authentication authentication) {
         Long userId = Long.valueOf(authentication.getName());
         return ResponseEntity.status(201).body(profileShareLinkService.createLink(userId));
@@ -40,6 +41,7 @@ public class ProfileShareController {
     @PostMapping("/api/users/{userId}/profile-share-links")
     @Operation(summary = "다른 사용자 프로필 공유 링크 발급", description = "공개 프로필에 대해 3시간 동안 유효한 공유 토큰을 발급합니다. 비공개·휴식 중·비활성 사용자의 프로필은 공유할 수 없습니다. 반환된 token으로 공유 URL을 구성합니다.")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "201", description = "다른 사용자 프로필 공유 링크 발급 성공")
     public ResponseEntity<ProfileShareLinkResponse> createLinkForProfile(@PathVariable Long userId, Authentication authentication) {
         return ResponseEntity.status(201).body(profileShareLinkService.createLinkForPublicProfile(viewerId(authentication), userId));
     }
@@ -47,6 +49,7 @@ public class ProfileShareController {
     @DeleteMapping("/api/users/me/profile-share-links/{linkId}")
     @Operation(summary = "내 프로필 공유 링크 해제")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "204", description = "공유 링크 해제 성공")
     public ResponseEntity<Void> revokeLink(Authentication authentication, @PathVariable Long linkId) {
         Long userId = Long.valueOf(authentication.getName());
         profileShareLinkService.revokeLink(userId, linkId);
