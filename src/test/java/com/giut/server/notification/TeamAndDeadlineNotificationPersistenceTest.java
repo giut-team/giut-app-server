@@ -40,6 +40,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -266,21 +267,28 @@ class TeamAndDeadlineNotificationPersistenceTest {
     }
 
     @Test
-    void deadlineNotificationsAreDeduplicatedAndExcludeClosedCompetitions() {
-        Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        when(clock.instant()).thenReturn(now);
+    void scrapNoticeGoesOutOnceThreeKoreanDaysBeforeTheDeadline() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T03:00:00Z"));
         User user = user();
-        Competition due = competition(user, now.plusSeconds(48 * 3600));
-        Competition expired = competition(user, now.minusSeconds(60));
-        scraps.saveAllAndFlush(List.of(CompetitionScrap.create(user, due), CompetitionScrap.create(user, expired)));
+        // 한국 시간 1월 4일의 처음과 끝, 그리고 그 하루 앞뒤
+        Competition first = competition(user, Instant.parse("2026-01-03T15:00:00Z"));
+        Competition last = competition(user, Instant.parse("2026-01-04T14:59:59Z"));
+        Competition tooSoon = competition(user, Instant.parse("2026-01-03T14:59:59Z"));
+        Competition tooLate = competition(user, Instant.parse("2026-01-04T15:00:00Z"));
+        scraps.saveAllAndFlush(Stream.of(first, last, tooSoon, tooLate)
+                .map(competition -> CompetitionScrap.create(user, competition)).toList());
+
         deadlineNotifier.notifyUpcomingDeadlines();
         deadlineNotifier.notifyUpcomingDeadlines();
-        var list = notifications.findPage(user.getId(), null, Limit.of(20));
-        assertThat(list).filteredOn(n -> n.getNotificationType() == Notification.Type.COMPETITION_DEADLINE_SOON)
-                .hasSize(1).first().satisfies(n -> {
-                    assertThat(n.getPayload()).contains("\"competitionId\":" + due.getId());
-                    assertThat(n.getActionPath()).isEqualTo("/competitions/" + due.getId());
-                });
+
+        var sent = notifications.findPage(user.getId(), null, Limit.of(20));
+        assertThat(sent).extracting(Notification::getActionPath)
+                .containsExactlyInAnyOrder("/competitions/" + first.getId(), "/competitions/" + last.getId());
+        assertThat(sent).allSatisfy(n -> {
+            assertThat(n.getNotificationType()).isEqualTo(Notification.Type.COMPETITION_DEADLINE_SOON);
+            assertThat(n.getTitle()).contains("1월 4일");
+            assertThat(n.getPayload()).contains("\"competitionId\":");
+        });
     }
 
     private User user() {
