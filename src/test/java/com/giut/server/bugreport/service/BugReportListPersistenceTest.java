@@ -5,6 +5,8 @@ import com.giut.server.bugreport.entity.BugReport;
 import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BugReportListPersistenceTest {
 
     private static final String MY_LIST = "/api/bug-reports/me";
+    private static final String ADMIN_LIST = "/api/admin/bug-reports";
     private static final Instant FIRST = Instant.parse("2026-12-31T00:00:00Z");
 
     @Autowired private WebApplicationContext context;
@@ -52,6 +55,7 @@ class BugReportListPersistenceTest {
     @Autowired private UserRepository users;
     @Autowired private BugReportRepository reports;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private EntityManagerFactory entityManagerFactory;
     private MockMvc mvc;
     private User admin;
 
@@ -65,6 +69,52 @@ class BugReportListPersistenceTest {
     void cleanUp() {
         reports.deleteAll();
         users.deleteAll();
+    }
+
+    @Test
+    void adminSeesEveryReportLatestFirstAndFiltersByStatusButStudentCannot() throws Exception {
+        User minjae = member("민재");
+        long resolved = report(minjae, "첫 번째", FIRST);
+        long sameTimeEarlierId = report(member("서연"), "두 번째", FIRST.plusSeconds(1));
+        long sameTimeLaterId = report(minjae, "세 번째", FIRST.plusSeconds(1));
+        jdbc.update("update bug_reports set status = 'RESOLVED', reply = '고쳤습니다', replied_by_user_id = ? where id = ?",
+                admin.getId(), resolved);
+
+        mvc.perform(as(admin, get(ADMIN_LIST))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reports[*].id").value(
+                        contains((int) sameTimeLaterId, (int) sameTimeEarlierId, (int) resolved)))
+                .andExpect(jsonPath("$.reports[1].reporterNickname").value("서연"))
+                .andExpect(jsonPath("$.reports[1].reply").value(nullValue()))
+                .andExpect(jsonPath("$.reports[2].reporterUserId").value(minjae.getId()))
+                .andExpect(jsonPath("$.reports[2].reply").value("고쳤습니다"))
+                .andExpect(jsonPath("$.reports[2].repliedByUserId").value(admin.getId()))
+                .andExpect(jsonPath("$.totalElements").value(3));
+        mvc.perform(as(admin, get(ADMIN_LIST).param("status", "RESOLVED"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reports[*].id").value(contains((int) resolved)));
+        mvc.perform(as(minjae, get(ADMIN_LIST))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminListQueriesDoNotGrowWithTheNumberOfReports() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            long id = report(member("회원" + i), "내용", FIRST.plusSeconds(i));
+            jdbc.update("update bug_reports set replied_by_user_id = ? where id = ?", admin.getId(), id);
+        }
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            for (String query : new String[]{"", "&status=RECEIVED"}) {
+                stats.clear();
+                mvc.perform(as(admin, get(ADMIN_LIST + "?size=1" + query))).andExpect(status().isOk());
+                long one = stats.getPrepareStatementCount();
+                stats.clear();
+                mvc.perform(as(admin, get(ADMIN_LIST + "?size=10" + query))).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.reports.length()").value(10));
+                assertThat(stats.getPrepareStatementCount()).as("조건 '%s'", query).isEqualTo(one);
+            }
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
     }
 
     /** 학교 인증 필터는 servletPath로 주소를 비교하므로 요청에 함께 넣는다. */
