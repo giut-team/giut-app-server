@@ -24,6 +24,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     Optional<Notification> findByIdAndUser_Id(Long id, Long userId);
 
+    Optional<Notification> findByDedupKey(String dedupKey);
+
     long countByUser_IdAndReadAtIsNull(Long userId);
 
     /** 회원마다 [회원 id, 안 읽은 알림 수]. 푸시 배지 숫자를 한 번에 센다. */

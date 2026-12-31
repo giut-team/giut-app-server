@@ -7,6 +7,7 @@ import com.giut.server.competition.repository.CompetitionScrapRepository;
 import com.giut.server.competition.service.CompetitionDeadlineNotifier;
 import com.giut.server.notification.entity.Notification;
 import com.giut.server.notification.repository.NotificationRepository;
+import com.giut.server.notification.service.NotificationService;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamApplication;
@@ -26,11 +27,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Limit;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -62,6 +67,8 @@ class TeamAndDeadlineNotificationPersistenceTest {
     @Autowired TeamService service;
     @Autowired CompetitionDeadlineNotifier deadlineNotifier;
     @Autowired NotificationRepository notifications;
+    @Autowired NotificationService notificationService;
+    @Autowired PlatformTransactionManager transactionManager;
     @Autowired com.giut.server.notification.service.SystemNotificationService systemNotifications;
     @MockitoBean Clock clock;
 
@@ -156,6 +163,55 @@ class TeamAndDeadlineNotificationPersistenceTest {
             assertThat(n.getNotificationType()).isEqualTo(Notification.Type.TEAM_DELETED);
             assertThat(n.getActionPath()).isNull();
         });
+    }
+
+    @Test
+    void repeatedRequestsNotifyOncePerKoreanDayAndPointToTheLatestRequest() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T14:00:00Z"));
+        User leader = user();
+        User applicant = user();
+        User invitee = user();
+        Team team = team(leader, (short) 5);
+        var apply = new ApplyTeamRequest("BACKEND", null, List.of(), null, null);
+
+        var first = service.applyTeam(applicant.getId(), team.getId(), apply);
+        service.cancelApplication(applicant.getId(), team.getId(), first.applicationId());
+        var second = service.applyTeam(applicant.getId(), team.getId(), apply);
+        assertThat(notifications.findPage(leader.getId(), null, Limit.of(10))).singleElement()
+                .satisfies(n -> assertThat(n.getPayload()).contains("\"applicationId\":" + second.applicationId()));
+
+        var invitation = service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", null);
+        service.rejectInvitation(invitee.getId(), team.getId(), invitation.applicationId());
+        service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", null);
+        assertThat(typesOf(invitee)).containsExactly(Notification.Type.TEAM_INVITED);
+
+        // 한국 시간으로 자정이 지나면 다시 알린다.
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T15:00:00Z"));
+        service.cancelApplication(applicant.getId(), team.getId(), second.applicationId());
+        service.applyTeam(applicant.getId(), team.getId(), apply);
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_APPLICATION_RECEIVED,
+                Notification.Type.TEAM_INVITATION_REJECTED, Notification.Type.TEAM_APPLICATION_RECEIVED);
+    }
+
+    @Test
+    void readingANotificationWhileItsTargetChangesKeepsBoth() {
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        when(clock.instant()).thenReturn(now);
+        User recipient = user();
+        systemNotifications.send(List.of(recipient.getId()), "공지", "내용", null, "read-race");
+        String dedupKey = "system:read-race:" + recipient.getId();
+        TransactionTemplate other = new TransactionTemplate(transactionManager);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Long id = notifications.findByDedupKey(dedupKey).orElseThrow().getId();
+            other.executeWithoutResult(inner -> notificationService.markRead(recipient.getId(), id, now));
+            notificationService.replacePayload(dedupKey, Map.of("applicationId", 2));
+        });
+
+        Notification saved = notifications.findByDedupKey(dedupKey).orElseThrow();
+        assertThat(saved.getReadAt()).isEqualTo(now);
+        assertThat(saved.getPayload()).contains("\"applicationId\":2");
     }
 
     private Team team(User leader, short maxMemberCount) {
