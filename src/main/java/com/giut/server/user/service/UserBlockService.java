@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -104,6 +105,11 @@ public class UserBlockService {
     @Transactional(readOnly = true)
     public boolean isBlockedBetween(Long firstUserId, Long secondUserId) {
         return blocks.existsBetween(firstUserId, secondUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> findBlockedAmong(Long userId, Set<Long> otherIds) {
+        return otherIds.isEmpty() ? Set.of() : blocks.findBlockedAmong(userId, otherIds);
     }
 
     /**

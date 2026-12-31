@@ -8,6 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.Set;
+
 public interface UserBlockRepository extends JpaRepository<UserBlock, Long> {
     boolean existsByBlocker_IdAndBlockedUser_Id(Long blockerId, Long blockedId);
     void deleteByBlocker_IdAndBlockedUser_Id(Long blockerId, Long blockedId);
@@ -23,4 +26,12 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, Long> {
                or (b.blocker.id = :second and b.blockedUser.id = :first)
             """)
     boolean existsBetween(@Param("first") Long first, @Param("second") Long second);
+
+    /** otherIds 중에서 userId와 어느 쪽이든 차단한 회원. */
+    @Query("""
+            select case when b.blocker.id = :userId then b.blockedUser.id else b.blocker.id end from UserBlock b
+            where (b.blocker.id = :userId and b.blockedUser.id in :otherIds)
+               or (b.blockedUser.id = :userId and b.blocker.id in :otherIds)
+            """)
+    Set<Long> findBlockedAmong(@Param("userId") Long userId, @Param("otherIds") Collection<Long> otherIds);
 }

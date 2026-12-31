@@ -2,6 +2,7 @@ package com.giut.server.team.service;
 
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.team.dto.response.ApproveTeamApplicationResponse;
+import com.giut.server.team.dto.response.TeamDetailResponse;
 import com.giut.server.team.dto.response.TeamInviteJoinResponse;
 import com.giut.server.user.dto.response.UserBlockResponse;
 import com.giut.server.user.service.UserBlockService;
@@ -35,6 +36,17 @@ public class TeamJoinService {
 
     public TeamInviteJoinResponse joinViaInviteLink(Long userId, Long teamId, String token) {
         return retry(() -> teamService.joinViaInviteLink(userId, teamId, token));
+    }
+
+    public TeamDetailResponse confirmParticipation(Long leaderId, Long teamId) {
+        return retry(() -> teamService.confirmParticipation(leaderId, teamId));
+    }
+
+    public void deleteTeam(Long leaderId, Long teamId) {
+        retry(() -> {
+            teamService.deleteTeam(leaderId, teamId);
+            return null;
+        });
     }
 
     public void transferLeadership(Long leaderId, Long teamId, Long newLeaderId) {

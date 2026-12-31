@@ -219,7 +219,7 @@ public class TeamController {
             @ApiResponse(responseCode = "204", description = "팀 삭제 성공"),
             @ApiResponse(responseCode = "401", description = "인증 실패 또는 토큰 누락"),
             @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 삭제 요청"),
-            @ApiResponse(responseCode = "409", description = "다른 팀원이 있는 참가 확정 팀은 삭제할 수 없음"),
+            @ApiResponse(responseCode = "409", description = "다른 팀원이 있는 참가 확정 팀은 삭제할 수 없음 또는 다른 요청과 겹침"),
             @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없음")
     })
     public ResponseEntity<Void> deleteTeam(
@@ -227,7 +227,7 @@ public class TeamController {
             @PathVariable Long teamId
     ) {
         Long userId = Long.valueOf(authentication.getName());
-        teamService.deleteTeam(userId, teamId);
+        teamJoinService.deleteTeam(userId, teamId);
         return ResponseEntity.noContent().build();
     }
 
@@ -436,10 +436,11 @@ public class TeamController {
     @ApiResponse(responseCode = "200", description = "참가 확정 성공")
     @ApiResponse(responseCode = "403", description = "팀장 권한 필요")
     @ApiResponse(responseCode = "404", description = "팀을 찾을 수 없거나 삭제된 공모전의 팀")
+    @ApiResponse(responseCode = "409", description = "다른 요청과 겹침")
     public ResponseEntity<TeamDetailResponse> confirmParticipation(
             Authentication authentication, @PathVariable Long teamId
     ) {
-        return ResponseEntity.ok(teamService.confirmParticipation(Long.valueOf(authentication.getName()), teamId));
+        return ResponseEntity.ok(teamJoinService.confirmParticipation(Long.valueOf(authentication.getName()), teamId));
     }
 
     @PatchMapping("/{teamId}/close")

@@ -70,7 +70,7 @@ class TeamServiceTest {
     @Mock ProfileRoleRepository profileRoleRepository;
     @Mock UserBlockService userBlockService;
     @Mock Clock clock;
-    @Mock com.giut.server.notification.service.NotificationService notifications;
+    @Mock TeamNotifier teamNotifier;
 
     @InjectMocks TeamService teamService;
 

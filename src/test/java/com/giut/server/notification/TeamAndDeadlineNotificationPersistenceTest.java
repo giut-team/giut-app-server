@@ -9,13 +9,17 @@ import com.giut.server.notification.entity.Notification;
 import com.giut.server.notification.repository.NotificationRepository;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.entity.TeamMember;
 import com.giut.server.team.entity.TeamRecruitment;
+import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamMemberRepository;
 import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.team.service.TeamService;
 import com.giut.server.user.entity.User;
+import com.giut.server.user.entity.UserBlock;
+import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Limit;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -42,6 +47,7 @@ import static org.mockito.Mockito.when;
         "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false",
         "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
+        "app.team-invite.frontend-base-url=https://example.com",
         "app.ai-extraction.jobs.worker-enabled=false", "app.push.worker-enabled=false"
 })
 class TeamAndDeadlineNotificationPersistenceTest {
@@ -51,6 +57,8 @@ class TeamAndDeadlineNotificationPersistenceTest {
     @Autowired TeamRepository teams;
     @Autowired TeamMemberRepository members;
     @Autowired TeamRecruitmentRepository recruitments;
+    @Autowired TeamApplicationRepository applications;
+    @Autowired UserBlockRepository blocks;
     @Autowired TeamService service;
     @Autowired CompetitionDeadlineNotifier deadlineNotifier;
     @Autowired NotificationRepository notifications;
@@ -64,11 +72,7 @@ class TeamAndDeadlineNotificationPersistenceTest {
         User leader = user();
         User applicant = user();
         User invitee = user();
-        Competition competition = competition(leader, now.plusSeconds(86400));
-        Team team = teams.saveAndFlush(Team.create(competition, leader, "테스트", null,
-                Team.ActivityMode.ONLINE, (short) 5, (short) 1, Team.MeetingPlace.ANYWHERE));
-        members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
-        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
+        Team team = team(leader, (short) 5);
 
         var invitation = service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", "안녕하세요");
         assertNotification(invitee.getId(), Notification.Type.TEAM_INVITED, team.getId(), "invitationId");
@@ -94,6 +98,77 @@ class TeamAndDeadlineNotificationPersistenceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> service.acceptInvitation(acceptedInvitee.getId(), team.getId(), accepted.applicationId()))
                 .isInstanceOf(com.giut.server.global.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void leaderHearsAboutLinkJoinAndThenOnlyThatTheTeamIsFull() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));
+        User leader = user();
+        Team team = team(leader, (short) 3);
+        String inviteUrl = service.createInviteLink(leader.getId(), team.getId(), "BACKEND").inviteUrl();
+        User joined = user();
+        User invitee = user();
+        var invitation = service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", null);
+
+        service.joinViaInviteLink(joined.getId(), team.getId(), URI.create(inviteUrl).getFragment().substring("token=".length()));
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_MEMBER_JOINED);
+
+        service.acceptInvitation(invitee.getId(), team.getId(), invitation.applicationId());
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_FULL, Notification.Type.TEAM_MEMBER_JOINED);
+    }
+
+    @Test
+    void confirmationTransferAndDeletionReachOnlyThePeopleInvolved() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));
+        User leader = user();
+        User member = user();
+        User applicant = user();
+        Team confirmed = team(leader, (short) 5);
+        members.saveAndFlush(TeamMember.createMember(confirmed.getId(), member.getId(), "BACKEND"));
+        service.applyTeam(applicant.getId(), confirmed.getId(),
+                new ApplyTeamRequest("BACKEND", null, List.of(), null, null));
+
+        // 링크로 먼저 합류해 지원이 대기로 남은 팀원과, 차단하기 전에 낸 지원이 남은 지원자
+        User blocked = user();
+        applications.saveAllAndFlush(List.of(
+                TeamApplication.create(confirmed.getId(), member.getId(), "BACKEND", null),
+                TeamApplication.create(confirmed.getId(), blocked.getId(), "BACKEND", null)));
+        blocks.saveAndFlush(UserBlock.create(blocked, leader));
+
+        service.confirmParticipation(leader.getId(), confirmed.getId());
+        assertThat(typesOf(blocked)).isEmpty();
+        assertThat(applications.findAllByTeamIdAndStatus(confirmed.getId(), TeamApplication.Status.PENDING)).isEmpty();
+        assertThat(typesOf(member)).containsExactly(Notification.Type.TEAM_PARTICIPATION_CONFIRMED);
+        assertThat(typesOf(applicant)).containsExactly(Notification.Type.TEAM_RECRUITMENT_ENDED);
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_APPLICATION_RECEIVED);
+
+        service.transferLeadership(leader.getId(), confirmed.getId(), member.getId());
+        service.confirmParticipation(member.getId(), confirmed.getId());
+        assertThat(typesOf(member)).containsExactly(
+                Notification.Type.TEAM_LEADER_TRANSFERRED, Notification.Type.TEAM_PARTICIPATION_CONFIRMED);
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_APPLICATION_RECEIVED);
+
+        User deletedMember = user();
+        Team deleted = team(leader, (short) 5);
+        members.saveAndFlush(TeamMember.createMember(deleted.getId(), deletedMember.getId(), "BACKEND"));
+        service.deleteTeam(leader.getId(), deleted.getId());
+        assertThat(notifications.findPage(deletedMember.getId(), null, Limit.of(10))).singleElement().satisfies(n -> {
+            assertThat(n.getNotificationType()).isEqualTo(Notification.Type.TEAM_DELETED);
+            assertThat(n.getActionPath()).isNull();
+        });
+    }
+
+    private Team team(User leader, short maxMemberCount) {
+        Team team = teams.saveAndFlush(Team.create(competition(leader, null), leader, "테스트", null,
+                Team.ActivityMode.ONLINE, maxMemberCount, (short) 1, Team.MeetingPlace.ANYWHERE));
+        members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
+        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
+        return team;
+    }
+
+    private List<Notification.Type> typesOf(User user) {
+        return notifications.findPage(user.getId(), null, Limit.of(10)).stream()
+                .map(Notification::getNotificationType).toList();
     }
 
     @Test
