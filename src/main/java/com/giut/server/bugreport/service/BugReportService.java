@@ -5,12 +5,14 @@ import com.giut.server.bugreport.dto.response.AdminBugReportPageResponse;
 import com.giut.server.bugreport.dto.response.CreateBugReportResponse;
 import com.giut.server.bugreport.dto.response.MyBugReportPageResponse;
 import com.giut.server.bugreport.entity.BugReport;
+import com.giut.server.bugreport.event.BugReportCreatedEvent;
 import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.TooManyRequestsException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -31,6 +33,7 @@ public class BugReportService {
 
     private final BugReportRepository bugReportRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Transactional
@@ -45,6 +48,7 @@ public class BugReportService {
         BugReport report = bugReportRepository.save(BugReport.create(
                 reporter, request.content().trim(), trimToNull(request.appVersion()),
                 trimToNull(request.device()), trimToNull(request.screen()), now));
+        eventPublisher.publishEvent(new BugReportCreatedEvent(report.getId(), report.getCreatedAt()));
         return CreateBugReportResponse.from(report);
     }
 
