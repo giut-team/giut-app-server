@@ -3,6 +3,7 @@ package com.giut.server.notification.entity;
 import com.giut.server.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -52,11 +53,16 @@ public class Notification {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** true면 푸시만 보내고 알림함과 안 읽은 수에는 넣지 않는다. */
+    @ColumnDefault("false")
+    @Column(name = "push_only", nullable = false, updatable = false)
+    private boolean pushOnly;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     public static Notification create(User user, Type type, String title, String body, String actionPath,
-                                      String payload, String dedupKey, Instant now) {
+                                      String payload, String dedupKey, boolean pushOnly, Instant now) {
         Notification notification = new Notification();
         notification.user = user;
         notification.notificationType = type;
@@ -65,6 +71,7 @@ public class Notification {
         notification.actionPath = actionPath;
         notification.payload = payload;
         notification.dedupKey = dedupKey;
+        notification.pushOnly = pushOnly;
         notification.createdAt = now;
         return notification;
     }

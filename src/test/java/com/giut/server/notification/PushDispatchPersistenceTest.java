@@ -158,6 +158,30 @@ class PushDispatchPersistenceTest {
     }
 
     @Test
+    void pushOnlyNotificationIsSentButStaysOutOfInboxUnreadCountBadgeAndReadAll() {
+        device(member, "install-member-1", "ExponentPushToken[member]");
+        notify(member, "inbox");
+        transactions.executeWithoutResult(status -> notificationService.createAll(List.of(new NotificationCommand(
+                member.getId(), Notification.Type.SYSTEM, "푸시만", "본문", null, null, "push-only", true)), Instant.now()));
+        when(gateway.send(anyList())).thenReturn(List.of(PushTicket.ok("ticket-1"), PushTicket.ok("ticket-2")));
+
+        assertThat(worker.dispatchOnce()).isEqualTo(2);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PushMessage>> sent = ArgumentCaptor.forClass(List.class);
+        verify(gateway).send(sent.capture());
+        assertThat(sent.getValue()).extracting(PushMessage::title).containsExactlyInAnyOrder("제목", "푸시만");
+        assertThat(sent.getValue()).allSatisfy(message -> assertThat(message.badge()).isEqualTo(1));
+        assertThat(deliveries.findAll()).extracting(PushDelivery::getStatus).containsExactly(Status.SENT, Status.SENT);
+
+        assertThat(notificationService.list(member.getId(), null, null).notifications()).singleElement()
+                .satisfies(item -> assertThat(item.title()).isEqualTo("제목"));
+        assertThat(notificationService.unreadCount(member.getId())).isEqualTo(1);
+        assertThat(notificationService.markAllRead(member.getId(), Instant.now().plusSeconds(1))).isEqualTo(1);
+        assertThat(notifications.findByDedupKey("push-only").orElseThrow().getReadAt()).isNull();
+    }
+
+    @Test
     void deviceNotRegisteredDeactivatesTheDeviceSoLaterNotificationsAreNotQueuedForIt() {
         PushDevice phone = device(member, "install-member-1", "ExponentPushToken[gone]");
         notify(member, "first");

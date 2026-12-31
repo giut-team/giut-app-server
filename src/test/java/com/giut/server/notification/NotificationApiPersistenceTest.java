@@ -266,7 +266,7 @@ class NotificationApiPersistenceTest {
 
     private Notification save(User user, String title, String payload) {
         return notifications.saveAndFlush(Notification.create(user, Notification.Type.COMPETITION_EXTRACTION_SUBMITTED,
-                title, "본문", "/competitions/extractions/1", payload, null, Instant.now()));
+                title, "본문", "/competitions/extractions/1", payload, null, false, Instant.now()));
     }
 
     private JsonNode body(MvcResult result) throws Exception {

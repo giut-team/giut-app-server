@@ -17,7 +17,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     /** 최신순 커서 페이지. cursor가 null이면 첫 페이지다. (user_id, id) 인덱스로 읽는다. */
     @Query("""
             select n from Notification n
-            where n.user.id = :userId and (:cursor is null or n.id < :cursor)
+            where n.user.id = :userId and n.pushOnly = false and (:cursor is null or n.id < :cursor)
             order by n.id desc
             """)
     List<Notification> findPage(@Param("userId") Long userId, @Param("cursor") Long cursor, Limit limit);
@@ -26,12 +26,10 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     Optional<Notification> findByDedupKey(String dedupKey);
 
-    long countByUser_IdAndReadAtIsNull(Long userId);
-
-    /** 회원마다 [회원 id, 안 읽은 알림 수]. 푸시 배지 숫자를 한 번에 센다. */
+    /** 회원마다 [회원 id, 안 읽은 알림 수]. 앱의 안 읽은 수와 푸시 배지가 함께 쓴다. */
     @Query("""
             select n.user.id, count(n) from Notification n
-            where n.user.id in :userIds and n.readAt is null
+            where n.user.id in :userIds and n.readAt is null and n.pushOnly = false
             group by n.user.id
             """)
     List<Object[]> countUnreadByUserIds(@Param("userIds") Collection<Long> userIds);
@@ -43,7 +41,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update Notification n set n.readAt = :now
-            where n.user.id = :userId and n.readAt is null and n.createdAt <= :now
+            where n.user.id = :userId and n.readAt is null and n.pushOnly = false and n.createdAt <= :now
             """)
     int markAllRead(@Param("userId") Long userId, @Param("now") Instant now);
 }
