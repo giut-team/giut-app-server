@@ -51,6 +51,14 @@ public interface TeamApplicationRepository extends JpaRepository<TeamApplication
             @Param("userStatus") User.Status userStatus
     );
 
+    @Query("select application.id as id, application.status as status from TeamApplication application where application.id in :ids")
+    List<TeamApplicationStatus> findStatusesByIdIn(@Param("ids") Collection<Long> ids);
+
+    interface TeamApplicationStatus {
+        Long getId();
+        TeamApplication.Status getStatus();
+    }
+
     interface TeamApplicationCount {
         Long getTeamId();
         long getApplicationCount();

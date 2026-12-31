@@ -245,6 +245,41 @@ class TeamAndDeadlineNotificationPersistenceTest {
                 .filteredOn(n -> n.getNotificationType() == Notification.Type.SYSTEM).hasSize(1);
     }
 
+    @Autowired com.giut.server.notification.service.NotificationService inbox;
+
+    @Test
+    void requestNotificationsShowTheCurrentStatusOfTheRequest() {
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        when(clock.instant()).thenReturn(now);
+        User leader = user();
+        User member = user();
+        User canceling = user();
+        Team team = teams.saveAndFlush(Team.create(competition(leader, now.plusSeconds(86400)), leader, "상태", null,
+                Team.ActivityMode.ONLINE, (short) 5, (short) 1, Team.MeetingPlace.ANYWHERE));
+        members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
+        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
+
+        var invitation = service.inviteUser(leader.getId(), team.getId(), member.getId(), "BACKEND", null);
+        assertThat(statuses(member, Notification.Type.TEAM_INVITED)).containsExactly("PENDING");
+        service.rejectInvitation(member.getId(), team.getId(), invitation.applicationId());
+        assertThat(statuses(member, Notification.Type.TEAM_INVITED)).containsExactly("REJECTED");
+
+        ApplyTeamRequest request = new ApplyTeamRequest("BACKEND", null, List.of(), null, null);
+        var approved = service.applyTeam(member.getId(), team.getId(), request);
+        var canceled = service.applyTeam(canceling.getId(), team.getId(), request);
+        service.approveApplication(leader.getId(), team.getId(), approved.applicationId(), "BACKEND");
+        service.cancelApplication(canceling.getId(), team.getId(), canceled.applicationId());
+        assertThat(statuses(leader, Notification.Type.TEAM_APPLICATION_RECEIVED)).containsExactly("CANCELED", "APPROVED");
+        // 버튼이 없는 결과 알림에는 넣지 않는다.
+        assertThat(statuses(leader, Notification.Type.TEAM_INVITATION_REJECTED)).containsExactly("null");
+    }
+
+    private List<String> statuses(User user, Notification.Type type) {
+        return inbox.list(user.getId(), null, null).notifications().stream()
+                .filter(notification -> notification.type() == type)
+                .map(notification -> String.valueOf(notification.payload().get("status"))).toList();
+    }
+
     @Test
     void concurrentSystemNoticesCreateEachRecipientNotificationOnce() throws Exception {
         when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));

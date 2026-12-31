@@ -51,6 +51,7 @@ public class NotificationService {
     private final PushDeliveryRepository deliveries;
     private final UserRepository users;
     private final ObjectMapper objectMapper;
+    private final NotificationPayloadSource payloadSource;
 
     /**
      * 활성 회원에게만 알림을 만들고, 그 회원의 활성 기기마다 발송 대기를 만든다. 이미 있는 dedupKey는 건너뛴다.
@@ -123,8 +124,11 @@ public class NotificationService {
         List<Notification> rows = notifications.findPage(userId, cursor, Limit.of(pageSize + 1));
         boolean hasNext = rows.size() > pageSize;
         List<Notification> page = hasNext ? rows.subList(0, pageSize) : rows;
-        List<NotificationResponse> items = page.stream()
+        List<NotificationResponse> stored = page.stream()
                 .map(n -> NotificationResponse.of(n, readPayload(n.getPayload()))).toList();
+        Map<Long, Map<String, Object>> current = payloadSource.currentValues(stored);
+        List<NotificationResponse> items = stored.stream()
+                .map(item -> item.withAddedPayload(current.getOrDefault(item.id(), Map.of()))).toList();
         Long nextCursor = hasNext ? page.get(page.size() - 1).getId() : null;
         return new NotificationListResponse(items, nextCursor, hasNext);
     }
