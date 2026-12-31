@@ -17,6 +17,10 @@ import com.giut.server.competition.entity.CompetitionScrap;
 import com.giut.server.competition.repository.CompetitionRepository;
 import com.giut.server.competition.repository.CompetitionScrapRepository;
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.notification.entity.Notification;
+import com.giut.server.notification.entity.PushDevice;
+import com.giut.server.notification.service.NotificationCommand;
+import com.giut.server.notification.service.NotificationService;
 import com.giut.server.profile.entity.ProfileRecommendation;
 import com.giut.server.profile.entity.UserProfile;
 import com.giut.server.profile.repository.ProfileRecommendationRepository;
@@ -57,6 +61,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
 
@@ -79,6 +84,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "DISCORD_PROFILE_REPORT_WEBHOOK_URL=", "DISCORD_SLOW_API_ENABLED=false",
         "DISCORD_PROFILE_REPORT_ENABLED=false", "app.oauth.cookie-secure=true",
         "apple.token-encryption-key=dGVzdC1vbmx5LWFwcGxlLXRva2VuLWtleS0zMi1ieXQ=",
+        "app.push.worker-enabled=false",
         "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.orm.jdbc.bind=OFF"
 })
 class UserWithdrawalPersistenceTest {
@@ -105,6 +111,7 @@ class UserWithdrawalPersistenceTest {
     @Autowired private TeamApplicationRepository applications;
     @Autowired private ProfileRecommendationRepository recommendations;
     @Autowired private CompetitionScrapRepository scraps;
+    @Autowired private NotificationService notifications;
     @Autowired private EntityManager em;
     @MockitoBean private AppleJwtValidator appleValidator;
     @MockitoBean private AppleTokenClient appleTokens;
@@ -196,6 +203,40 @@ class UserWithdrawalPersistenceTest {
         assertThat(applications.findById(application.getId()).orElseThrow().getMessage()).isEqualTo("지원합니다");
         assertThat(recommendations.existsById(recommendation.getId())).isTrue();
         assertThat(scraps.existsById(scrap.getId())).isTrue();
+    }
+
+    @Test
+    void erasesOnlyTheChatPushesSentByTheWithdrawnMember() throws Exception {
+        String sentByTarget = Notification.chatMessageKeyPrefix(target.getId()) + "1:" + viewer.getId();
+        // 1번 회원이 탈퇴할 때 12번 회원처럼 번호의 앞자리만 같은 회원이 보낸 푸시는 남아야 한다.
+        String sentByOther = Notification.chatMessageKeyPrefix(Long.valueOf(target.getId() + "2")) + "2:" + viewer.getId();
+        String otherKind = "team-invited:" + target.getId() + ":" + viewer.getId();
+        Instant now = Instant.now();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            em.persist(PushDevice.register(em.find(User.class, viewer.getId()), "install-viewer", "token-viewer",
+                    PushDevice.Platform.IOS, null, now));
+            notifications.createAll(List.of(
+                    notificationToViewer(Notification.Type.CHAT_MESSAGE, sentByTarget, true),
+                    notificationToViewer(Notification.Type.CHAT_MESSAGE, sentByOther, true),
+                    notificationToViewer(Notification.Type.TEAM_INVITED, otherKind, false)), now);
+        });
+        assertThat(pushedDedupKeys()).containsExactlyInAnyOrder(sentByTarget, sentByOther, otherKind);
+
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForList("select dedup_key from notifications", String.class))
+                .containsExactlyInAnyOrder(sentByOther, otherKind);
+        assertThat(pushedDedupKeys()).containsExactlyInAnyOrder(sentByOther, otherKind);
+    }
+
+    private NotificationCommand notificationToViewer(Notification.Type type, String dedupKey, boolean pushOnly) {
+        return new NotificationCommand(viewer.getId(), type, "제목", "본문", null, null, dedupKey, pushOnly);
+    }
+
+    /** 발송 기록마다 그 알림의 dedupKey. */
+    private List<String> pushedDedupKeys() {
+        return jdbc.queryForList("select n.dedup_key from push_deliveries d left join notifications n on n.id = d.notification_id",
+                String.class);
     }
 
     @Test
