@@ -1,5 +1,6 @@
 package com.giut.server.user.controller;
 
+import com.giut.server.team.service.TeamJoinService;
 import com.giut.server.user.dto.response.BlockedUserListResponse;
 import com.giut.server.user.dto.response.UserBlockResponse;
 import com.giut.server.user.service.UserBlockService;
@@ -23,11 +24,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/users")
 public class UserBlockController {
     private final UserBlockService service;
+    private final TeamJoinService teamJoinService;
 
     @PostMapping("/{userId}/block")
     @Operation(summary = "사용자 차단", description = "서로의 공개 프로필·추천 접근과 팀장과의 팀 지원·초대를 제한합니다. 둘 중 한 명이 팀장인 팀에서 서로에게 보낸 대기 중인 지원·초대는 취소되며, 차단을 해제해도 돌아오지 않습니다. 본인 차단은 불가하며 중복 요청은 안전합니다. 기존 추천·메시지와 이미 합류한 팀은 그대로입니다. 공유 카드도 로그인한 사용자 기준으로 차단을 적용해 404를 반환합니다.")
     public ResponseEntity<UserBlockResponse> block(Authentication authentication, @PathVariable @Positive Long userId) {
-        return response(service.block(currentUserId(authentication), userId));
+        return response(teamJoinService.block(currentUserId(authentication), userId));
     }
 
     @DeleteMapping("/{userId}/block")
