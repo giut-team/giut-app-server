@@ -4,6 +4,8 @@ import com.giut.server.global.exception.ConflictException;
 import com.giut.server.team.dto.response.ApproveTeamApplicationResponse;
 import com.giut.server.team.dto.response.TeamDetailResponse;
 import com.giut.server.team.dto.response.TeamInviteJoinResponse;
+import com.giut.server.user.dto.response.UserBlockResponse;
+import com.giut.server.user.service.UserBlockService;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.PessimisticLockException;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,11 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class TeamJoinService {
     private final TeamService teamService;
+    private final UserBlockService userBlockService;
+
+    public UserBlockResponse block(Long currentUserId, Long targetUserId) {
+        return retry(() -> userBlockService.block(currentUserId, targetUserId));
+    }
 
     public ApproveTeamApplicationResponse approveApplication(
             Long leaderId, Long teamId, Long applicationId, String roleCode) {
@@ -42,8 +49,15 @@ public class TeamJoinService {
         });
     }
 
+    public void transferLeadership(Long leaderId, Long teamId, Long newLeaderId) {
+        retry(() -> {
+            teamService.transferLeadership(leaderId, teamId, newLeaderId);
+            return null;
+        });
+    }
+
     private <T> T retry(Supplier<T> operation) {
-        // Each call goes through TeamService's transactional proxy and rolls back before retrying.
+        // Each call goes through a transactional proxy and rolls back before retrying.
         for (int attempt = 1; ; attempt++) {
             try {
                 return operation.get();
