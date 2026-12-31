@@ -79,6 +79,8 @@ public class UserWithdrawalService {
         }
         teamMemberRepository.findAllByUserIdAndStatus(userId, TeamMember.Status.ACTIVE)
                 .forEach(TeamMember::leave);
+        teamApplicationRepository.findAllByUserIdAndStatus(userId, TeamApplication.Status.PENDING)
+                .forEach(TeamApplication::cancel);
         user.withdraw();
         erasePersonalData(user);
     }

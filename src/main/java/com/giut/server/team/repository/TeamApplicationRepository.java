@@ -21,6 +21,8 @@ public interface TeamApplicationRepository extends JpaRepository<TeamApplication
 
     List<TeamApplication> findAllByUserIdOrderByAppliedAtDesc(Long userId);
 
+    List<TeamApplication> findAllByUserIdAndStatus(Long userId, TeamApplication.Status status);
+
     @Query("""
             select application.teamId as teamId, count(application.id) as applicationCount
             from TeamApplication application
