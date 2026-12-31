@@ -31,6 +31,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,6 +79,50 @@ class NotificationApiPersistenceTest {
         devices.deleteAll();
         notifications.deleteAll();
         users.deleteAll();
+    }
+
+    @Test
+    void onlyAdministratorsCanSendSystemNotices() throws Exception {
+        User admin = users.saveAndFlush(User.createAdmin("notice-admin@example.com", "hash", "관리자"));
+
+        mvc.perform(systemNotice("[" + member.getId() + "]", "notice-1", "/notices"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(as(systemNotice("[" + member.getId() + "]", "notice-1", "/notices"), member))
+                .andExpect(status().isForbidden());
+        assertThat(notifications.count()).isZero();
+
+        mvc.perform(as(systemNotice("[" + member.getId() + "]", "notice-1", "/notices"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdCount").value(1));
+        mvc.perform(as(get(NOTIFICATIONS), member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications[0].type").value("SYSTEM"));
+    }
+
+    @Test
+    void rejectsInvalidSystemNoticeRequests() throws Exception {
+        User admin = users.saveAndFlush(User.createAdmin("notice-admin@example.com", "hash", "관리자"));
+        String recipientIds = "[" + member.getId() + "]";
+        String tooManyRecipients = objectMapper.writeValueAsString(
+                java.util.Collections.nCopies(501, member.getId()));
+
+        for (var request : List.of(
+                systemNotice(tooManyRecipients, "notice-1", "/notices"),
+                systemNotice("[null]", "notice-1", "/notices"),
+                systemNotice("[0]", "notice-1", "/notices"),
+                systemNotice(recipientIds, "notice!", "/notices"),
+                systemNotice(recipientIds, "notice-1", "//notices"))) {
+            mvc.perform(as(request, admin)).andExpect(status().isBadRequest());
+        }
+        assertThat(notifications.count()).isZero();
+    }
+
+    private MockHttpServletRequestBuilder systemNotice(String userIds, String requestId, String actionPath) {
+        String path = "/api/admin/notifications";
+        return post(path).servletPath(path).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"userIds":%s,"title":"공지","body":"내용","requestId":"%s","actionPath":"%s"}
+                        """.formatted(userIds, requestId, actionPath));
     }
 
     @Test
