@@ -23,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Limit;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
         "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false",
         "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "DISCORD_ALERT_WEBHOOK_URL=", "DISCORD_SLOW_API_WEBHOOK_URL=",
+        "app.team-invite.frontend-base-url=https://example.com",
         "app.ai-extraction.jobs.worker-enabled=false", "app.push.worker-enabled=false"
 })
 class TeamAndDeadlineNotificationPersistenceTest {
@@ -64,11 +66,7 @@ class TeamAndDeadlineNotificationPersistenceTest {
         User leader = user();
         User applicant = user();
         User invitee = user();
-        Competition competition = competition(leader, now.plusSeconds(86400));
-        Team team = teams.saveAndFlush(Team.create(competition, leader, "테스트", null,
-                Team.ActivityMode.ONLINE, (short) 5, (short) 1, Team.MeetingPlace.ANYWHERE));
-        members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
-        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
+        Team team = team(leader, (short) 5);
 
         var invitation = service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", "안녕하세요");
         assertNotification(invitee.getId(), Notification.Type.TEAM_INVITED, team.getId(), "invitationId");
@@ -94,6 +92,36 @@ class TeamAndDeadlineNotificationPersistenceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> service.acceptInvitation(acceptedInvitee.getId(), team.getId(), accepted.applicationId()))
                 .isInstanceOf(com.giut.server.global.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void leaderHearsAboutLinkJoinAndThenOnlyThatTheTeamIsFull() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));
+        User leader = user();
+        Team team = team(leader, (short) 3);
+        String inviteUrl = service.createInviteLink(leader.getId(), team.getId(), "BACKEND").inviteUrl();
+        User joined = user();
+        User invitee = user();
+        var invitation = service.inviteUser(leader.getId(), team.getId(), invitee.getId(), "BACKEND", null);
+
+        service.joinViaInviteLink(joined.getId(), team.getId(), URI.create(inviteUrl).getFragment().substring("token=".length()));
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_MEMBER_JOINED);
+
+        service.acceptInvitation(invitee.getId(), team.getId(), invitation.applicationId());
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_FULL, Notification.Type.TEAM_MEMBER_JOINED);
+    }
+
+    private Team team(User leader, short maxMemberCount) {
+        Team team = teams.saveAndFlush(Team.create(competition(leader, null), leader, "테스트", null,
+                Team.ActivityMode.ONLINE, maxMemberCount, (short) 1, Team.MeetingPlace.ANYWHERE));
+        members.saveAndFlush(TeamMember.createLeader(team.getId(), leader.getId()));
+        recruitments.saveAndFlush(TeamRecruitment.create(team.getId(), "BACKEND", (short) 3));
+        return team;
+    }
+
+    private List<Notification.Type> typesOf(User user) {
+        return notifications.findPage(user.getId(), null, Limit.of(10)).stream()
+                .map(Notification::getNotificationType).toList();
     }
 
     @Test

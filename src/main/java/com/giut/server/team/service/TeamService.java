@@ -2,8 +2,6 @@ package com.giut.server.team.service;
 
 import com.giut.server.profile.entity.ProfileRole;
 import com.giut.server.notification.entity.Notification;
-import com.giut.server.notification.service.NotificationCommand;
-import com.giut.server.notification.service.NotificationService;
 import com.giut.server.team.dto.request.CreateTeamRequest;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.dto.request.CreateTeamQuestionRequest;
@@ -105,7 +103,7 @@ public class TeamService {
     private final ProfileRoleRepository profileRoleRepository;
     private final UserBlockService userBlockService;
     private final Clock clock;
-    private final NotificationService notifications;
+    private final TeamNotifier teamNotifier;
 
     @Transactional(readOnly = true)
     public TeamPageResponse getRecruitingTeams(Long userId, Long competitionId, int page, int size) {
@@ -542,7 +540,7 @@ public class TeamService {
         List<TeamApplicationQuestion> questions = findActiveQuestions(team.getId());
         List<TeamApplicationAnswer> answers = saveApplicationAnswers(application.getId(), questions, request.answers());
 
-        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_APPLICATION_RECEIVED, team, application);
+        teamNotifier.notifyRequest(team.getLeader().getId(), Notification.Type.TEAM_APPLICATION_RECEIVED, team, application);
         return TeamApplicationResponse.of(application, toAnswerResponses(questions, answers));
     }
 
@@ -564,7 +562,7 @@ public class TeamService {
         }
 
         ApproveTeamApplicationResponse result = registerTeamMember(team, application, roleCode);
-        notifyTeam(application.getUserId(), Notification.Type.TEAM_APPLICATION_ACCEPTED, team, application);
+        teamNotifier.notifyRequest(application.getUserId(), Notification.Type.TEAM_APPLICATION_ACCEPTED, team, application);
         return result;
     }
 
@@ -577,7 +575,7 @@ public class TeamService {
 
         TeamApplication application = findPendingApplication(teamId, applicationId);
         application.reject(reason);
-        notifyTeam(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
+        teamNotifier.notifyRequest(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
         return TeamApplicationResponse.of(application, findAnswerResponses(application));
     }
 
@@ -747,7 +745,7 @@ public class TeamService {
         );
 
         teamApplicationRepository.save(invitation);
-        notifyTeam(inviteeUserId, Notification.Type.TEAM_INVITED, team, invitation);
+        teamNotifier.notifyRequest(inviteeUserId, Notification.Type.TEAM_INVITED, team, invitation);
         return TeamApplicationResponse.of(invitation, List.of());
     }
 
@@ -822,6 +820,11 @@ public class TeamService {
         long activeMemberCount = validateJoinCapacity(team, recruitment);
         TeamMember member = addMember(team, userId, link.getRoleCode(), activeMemberCount);
         link.use(now);
+        if (team.getStatus() == Team.Status.CLOSED) {
+            teamNotifier.notifyFull(team);
+        } else {
+            teamNotifier.notifyMemberJoined(team);
+        }
         return new TeamInviteJoinResponse(teamId, member.getId(), link.getRoleCode());
     }
 
@@ -987,7 +990,12 @@ public class TeamService {
         }
 
         ApproveTeamApplicationResponse result = registerTeamMember(team, invitation, invitation.getRoleCode());
-        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_INVITATION_ACCEPTED, team, invitation);
+        if (team.getStatus() == Team.Status.CLOSED) {
+            teamNotifier.notifyFull(team);
+        } else {
+            teamNotifier.notifyRequest(
+                    team.getLeader().getId(), Notification.Type.TEAM_INVITATION_ACCEPTED, team, invitation);
+        }
         return result;
     }
 
@@ -1011,26 +1019,8 @@ public class TeamService {
         }
 
         invitation.reject(null);
-        notifyTeam(team.getLeader().getId(), Notification.Type.TEAM_INVITATION_REJECTED, team, invitation);
+        teamNotifier.notifyRequest(team.getLeader().getId(), Notification.Type.TEAM_INVITATION_REJECTED, team, invitation);
         return TeamApplicationResponse.of(invitation, List.of());
-    }
-
-    private void notifyTeam(Long recipientId, Notification.Type type, Team team, TeamApplication application) {
-        boolean invitation = application.getType() == TeamApplication.Type.INVITATION;
-        String idKey = invitation ? "invitationId" : "applicationId";
-        String title = switch (type) {
-            case TEAM_INVITED -> "팀 합류 제안이 도착했어요";
-            case TEAM_INVITATION_ACCEPTED -> "팀 합류 제안을 수락했어요";
-            case TEAM_INVITATION_REJECTED -> "팀 합류 제안을 거절했어요";
-            case TEAM_APPLICATION_RECEIVED -> "새로운 팀 지원이 도착했어요";
-            case TEAM_APPLICATION_ACCEPTED -> "팀 지원이 승인됐어요";
-            case TEAM_APPLICATION_REJECTED -> "팀 지원이 거절됐어요";
-            default -> throw new IllegalArgumentException("지원하지 않는 팀 알림 유형입니다.");
-        };
-        String actionPath = "/teams/" + team.getId();
-        notifications.createAll(List.of(new NotificationCommand(recipientId, type, title,
-                team.getName(), actionPath, Map.of("teamId", team.getId(), idKey, application.getId()),
-                "team:" + application.getId() + ":" + type.name())), clock.instant());
     }
 
     @Transactional(readOnly = true)
