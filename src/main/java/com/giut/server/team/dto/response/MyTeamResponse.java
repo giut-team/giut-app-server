@@ -23,6 +23,8 @@ public record MyTeamResponse(
         String myRoleCode,
         @Schema(description = "공모전 이름")
         String competitionTitle,
+        @Schema(description = "공모전 접수 마감 시각. 마감일이 없으면 null입니다.", nullable = true)
+        Instant competitionApplicationEndAt,
         @Schema(description = "활성 사용자가 제출한 미처리 참가 신청 수. 팀장이 아닌 경우 0입니다.", example = "2")
         long pendingApplicationCount
 ) {
@@ -45,6 +47,7 @@ public record MyTeamResponse(
                 membership.getRole(),
                 membership.getRoleCode(),
                 team.getCompetition().getTitle(),
+                team.getCompetition().getApplicationEndAt(),
                 pendingApplicationCount
         );
     }
