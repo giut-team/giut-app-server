@@ -92,6 +92,7 @@ public class UserWithdrawalService {
                 }
                 candidate.transferRole(TeamMember.Role.LEADER);
                 team.transferLeadership(successor);
+                teamNotifier.notifyNewLeader(team);
                 transferred = true;
                 break;
             }

@@ -52,6 +52,10 @@ public class TeamNotifier {
         sendToLeader(team, Notification.Type.TEAM_FULL, "팀원이 다 모였어요. 참가를 확정해 주세요");
     }
 
+    public void notifyNewLeader(Team team) {
+        sendToLeader(team, Notification.Type.TEAM_LEADER_TRANSFERRED, "팀장이 됐어요");
+    }
+
     /** 대기 중인 요청을 취소하기 전에 부른다. 이유는 {@link #sendRecruitmentEnded}에 있다. */
     public void notifyConfirmed(Team team, List<TeamMember> members, List<TeamApplication> pending) {
         sendRecruitmentEnded(team, members, pending,

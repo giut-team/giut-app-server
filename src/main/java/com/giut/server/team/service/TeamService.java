@@ -419,6 +419,7 @@ public class TeamService {
         current.transferRole(TeamMember.Role.MEMBER);
         successor.transferRole(TeamMember.Role.LEADER);
         team.transferLeadership(newLeader);
+        teamNotifier.notifyNewLeader(team);
     }
 
     @Transactional

@@ -254,6 +254,7 @@ class UserWithdrawalPersistenceTest {
         assertThat(teamMembers.findById(leader.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.LEFT);
         assertThat(teamMembers.findById(successor.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.LEADER);
         assertThat(teamMembers.countByTeamIdAndStatus(team.getId(), TeamMember.Status.ACTIVE)).isEqualTo(1);
+        assertThat(notificationTypesOf(viewer)).containsExactly("TEAM_LEADER_TRANSFERRED");
     }
 
     @Test

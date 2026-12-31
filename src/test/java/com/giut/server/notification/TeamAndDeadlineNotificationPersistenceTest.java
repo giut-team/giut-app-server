@@ -118,7 +118,7 @@ class TeamAndDeadlineNotificationPersistenceTest {
     }
 
     @Test
-    void confirmationAndDeletionReachOnlyThePeopleInvolved() {
+    void confirmationTransferAndDeletionReachOnlyThePeopleInvolved() {
         when(clock.instant()).thenReturn(Instant.parse("2026-01-01T00:00:00Z"));
         User leader = user();
         User member = user();
@@ -140,6 +140,12 @@ class TeamAndDeadlineNotificationPersistenceTest {
         assertThat(applications.findAllByTeamIdAndStatus(confirmed.getId(), TeamApplication.Status.PENDING)).isEmpty();
         assertThat(typesOf(member)).containsExactly(Notification.Type.TEAM_PARTICIPATION_CONFIRMED);
         assertThat(typesOf(applicant)).containsExactly(Notification.Type.TEAM_RECRUITMENT_ENDED);
+        assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_APPLICATION_RECEIVED);
+
+        service.transferLeadership(leader.getId(), confirmed.getId(), member.getId());
+        service.confirmParticipation(member.getId(), confirmed.getId());
+        assertThat(typesOf(member)).containsExactly(
+                Notification.Type.TEAM_LEADER_TRANSFERRED, Notification.Type.TEAM_PARTICIPATION_CONFIRMED);
         assertThat(typesOf(leader)).containsExactly(Notification.Type.TEAM_APPLICATION_RECEIVED);
 
         User deletedMember = user();
