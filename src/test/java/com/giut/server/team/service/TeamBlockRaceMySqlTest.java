@@ -52,9 +52,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @EnabledIfEnvironmentVariable(named = "GIUT_TEAM_BLOCK_MYSQL_TEST", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:33496/giut_team_block_test?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33399/giut_team_block_test?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true",
         "spring.datasource.username=root",
-        "spring.datasource.password=",
+        "spring.datasource.password=giut-local-test",
         "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
         "spring.jpa.database-platform=org.hibernate.dialect.MySQLDialect",
         "spring.jpa.hibernate.ddl-auto=create-drop",
