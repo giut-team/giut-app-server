@@ -28,6 +28,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -67,6 +68,7 @@ class TeamServiceTest {
     @Mock CompetitionRepository competitionRepository;
     @Mock UserRepository userRepository;
     @Mock ProfileRoleRepository profileRoleRepository;
+    @Mock UserBlockService userBlockService;
     @Mock Clock clock;
 
     @InjectMocks TeamService teamService;

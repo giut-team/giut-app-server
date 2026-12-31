@@ -53,6 +53,7 @@ import com.giut.server.team.repository.TeamRecruitmentRepository;
 import com.giut.server.team.repository.TeamScrapRepository;
 import com.giut.server.profile.repository.ProfileRoleRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -99,6 +100,7 @@ public class TeamService {
     private final CompetitionRepository competitionRepository;
     private final UserRepository userRepository;
     private final ProfileRoleRepository profileRoleRepository;
+    private final UserBlockService userBlockService;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -501,8 +503,9 @@ public class TeamService {
 
     @Transactional
     public TeamApplicationResponse applyTeam(Long userId, Long teamId, ApplyTeamRequest request) {
-        User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
+        // 잠금을 기다리는 동안 저장된 차단도 보이도록 다른 조회보다 먼저 팀을 잠근다.
         Team team = findTeamForUpdate(teamId);
+        User user = findActiveUser(userId, "신청자를 찾을 수 없습니다.");
 
         requireCompetitionAvailableForRecruitment(team);
         if (team.getStatus() != Team.Status.RECRUITING) {
@@ -512,6 +515,7 @@ public class TeamService {
         if (team.getLeader().getId().equals(user.getId())) {
             throw new IllegalArgumentException("팀장은 자신의 팀에 참가 신청할 수 없습니다.");
         }
+        userBlockService.requireCanInteract(team.getLeader().getId(), userId);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(teamId, user.getId(), TeamMember.Status.ACTIVE)) {
             throw new ConflictException("이미 참여 중인 팀입니다.");
@@ -714,6 +718,7 @@ public class TeamService {
         if(leaderUserId.equals(user.getId())) {
             throw new IllegalArgumentException("자기 자신에게 제안할 수 없습니다.");
         }
+        userBlockService.requireCanInteract(leaderUserId, inviteeUserId);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(teamId, inviteeUserId, TeamMember.Status.ACTIVE)) {
             throw new ConflictException("이미 팀원인 사용자입니다.");
@@ -785,6 +790,7 @@ public class TeamService {
         TeamInviteLink link = findUsableInviteLink(teamId, token, clock.instant());
         boolean joinable = team.getStatus() == Team.Status.RECRUITING
                 && !hasBlockingInviteMembership(teamId, userId)
+                && !userBlockService.isBlockedBetween(team.getLeader().getId(), userId)
                 && !isTeamFull(team, teamMemberRepository.countByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE))
                 && teamRecruitmentRepository.findByTeamIdAndRoleCode(teamId, link.getRoleCode())
                         .filter(recruitment -> !isRecruitmentFull(recruitment))
@@ -805,6 +811,7 @@ public class TeamService {
         if (hasBlockingInviteMembership(teamId, userId)) {
             throw new ConflictException("이미 이 팀에 참여한 이력이 있습니다.");
         }
+        userBlockService.requireCanInteract(team.getLeader().getId(), userId);
         long activeMemberCount = validateJoinCapacity(team, recruitment);
         TeamMember member = addMember(team, userId, link.getRoleCode(), activeMemberCount);
         link.use(now);
@@ -855,6 +862,8 @@ public class TeamService {
         Long teamId = team.getId();
 
         requireRecruiting(team);
+        // 차단하면 대기 중인 요청을 취소하지만, 이 기능이 생기기 전에 차단한 사이의 요청은 남아 있을 수 있다.
+        userBlockService.requireCanInteract(team.getLeader().getId(), application.getUserId());
         TeamRecruitment recruitment = findRecruitment(teamId, roleCode);
 
         if (teamMemberRepository.existsByTeamIdAndUserIdAndStatus(

@@ -1,5 +1,6 @@
 package com.giut.server.user.service;
 
+import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.user.dto.response.BlockedUserListResponse;
 import com.giut.server.user.dto.response.UserBlockResponse;
@@ -73,6 +74,19 @@ public class UserBlockService {
         if (viewerId != null && !viewerId.equals(targetUserId) && blocks.existsBetween(viewerId, targetUserId)) {
             throw new ResourceNotFoundException("공개 프로필을 찾을 수 없습니다.");
         }
+    }
+
+    /** 어느 쪽이 차단했든 같은 응답을 준다. */
+    @Transactional(readOnly = true)
+    public void requireCanInteract(Long firstUserId, Long secondUserId) {
+        if (isBlockedBetween(firstUserId, secondUserId)) {
+            throw new ForbiddenException("해당 사용자와 상호작용할 수 없습니다.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isBlockedBetween(Long firstUserId, Long secondUserId) {
+        return blocks.existsBetween(firstUserId, secondUserId);
     }
 
     private void validateDistinct(Long first, Long second) {
