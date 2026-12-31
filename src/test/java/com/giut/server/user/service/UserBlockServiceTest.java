@@ -1,6 +1,8 @@
 package com.giut.server.user.service;
 
 import com.giut.server.global.exception.ResourceNotFoundException;
+import com.giut.server.team.entity.Team;
+import com.giut.server.team.entity.TeamApplication;
 import com.giut.server.team.repository.TeamApplicationRepository;
 import com.giut.server.team.repository.TeamRepository;
 import com.giut.server.user.entity.User;
@@ -15,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -29,14 +32,16 @@ class UserBlockServiceTest {
     @InjectMocks private UserBlockService service;
 
     @Test
-    void locksInAscendingOrderButStoresTheAuthenticatedDirection() {
+    void locksTeamsThenUsersInAscendingOrderButStoresTheAuthenticatedDirection() {
         User actor = user(9L), target = user(3L);
         when(users.findByIdForUpdate(9L)).thenReturn(Optional.of(actor));
         when(users.findByIdForUpdate(3L)).thenReturn(Optional.of(target));
 
         assertThat(service.block(9L, 3L).blocked()).isTrue();
 
-        var order = inOrder(users, blocks);
+        var order = inOrder(teams, users, blocks);
+        order.verify(teams).findAllByLeaderIdForUpdate(3L, Team.Status.ARCHIVED);
+        order.verify(teams).findAllByLeaderIdForUpdate(9L, Team.Status.ARCHIVED);
         order.verify(users).findByIdForUpdate(3L);
         order.verify(users).findByIdForUpdate(9L);
         order.verify(blocks).existsByBlocker_IdAndBlockedUser_Id(9L, 3L);
@@ -44,6 +49,23 @@ class UserBlockServiceTest {
         verify(blocks).saveAndFlush(captured.capture());
         assertThat(captured.getValue().getBlocker()).isSameAs(actor);
         assertThat(captured.getValue().getBlockedUser()).isSameAs(target);
+    }
+
+    @Test
+    void cancelsRequestToTeamTheTargetStartedLeadingWhileWaitingForUserLock() {
+        when(users.findByIdForUpdate(3L)).thenReturn(Optional.of(user(3L)));
+        when(users.findByIdForUpdate(9L)).thenReturn(Optional.of(user(9L)));
+        Team newTeam = mock(Team.class);
+        when(newTeam.getId()).thenReturn(5L);
+        when(teams.findAllByLeaderIdForUpdate(9L, Team.Status.ARCHIVED)).thenReturn(List.of());
+        when(teams.findAllByLeaderIdForUpdate(3L, Team.Status.ARCHIVED)).thenReturn(List.of(), List.of(newTeam));
+        TeamApplication pending = TeamApplication.create(5L, 9L, "BACKEND_DEVELOPER", null);
+        when(teamApplications.findAllForUpdate(List.of(5L), 9L, TeamApplication.Status.PENDING))
+                .thenReturn(List.of(pending));
+
+        service.block(9L, 3L);
+
+        assertThat(pending.getStatus()).isEqualTo(TeamApplication.Status.CANCELED);
     }
 
     @Test
