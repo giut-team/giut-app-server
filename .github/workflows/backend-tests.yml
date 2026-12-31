@@ -72,6 +72,7 @@ jobs:
       GIUT_AUTH_MYSQL_TEST: "true"
       GIUT_MIGRATION_MYSQL_TEST: "true"
       GIUT_EXTRACTION_MYSQL_TEST: "true"
+      GIUT_TEAM_BLOCK_MYSQL_TEST: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -102,7 +103,8 @@ jobs:
             --tests '*.FlywayMigrationMySqlTest' \
             --tests '*.CompetitionExtractionJobMySqlTest' \
             --tests '*.NotificationMySqlTest' \
-            --tests '*.MyScrapListMySqlTest'
+            --tests '*.MyScrapListMySqlTest' \
+            --tests '*.TeamBlockRaceMySqlTest'
 
       - name: Verify that MySQL tests actually ran
         run: |
@@ -127,6 +129,7 @@ jobs:
               "com.giut.server.competition.service.CompetitionExtractionJobMySqlTest",
               "com.giut.server.notification.NotificationMySqlTest",
               "com.giut.server.scrap.MyScrapListMySqlTest",
+              "com.giut.server.team.service.TeamBlockRaceMySqlTest",
           ]
           for name in suites:
               report = results / f"TEST-{name}.xml"

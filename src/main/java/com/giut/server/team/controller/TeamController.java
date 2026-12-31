@@ -325,6 +325,7 @@ public class TeamController {
                     )
             ),
             @ApiResponse(responseCode = "400", description = "잘못된 지원 분야, 답변 또는 시간 정보"),
+            @ApiResponse(responseCode = "403", description = "팀장과 차단한 사이"),
             @ApiResponse(
                     responseCode = "409",
                     description = "모집 중이 아니거나 이미 참여/신청 중인 팀",
@@ -474,7 +475,7 @@ public class TeamController {
                     description = "정원 마감 또는 이미 참여 중인 사용자",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"팀 정원이 마감되었습니다.\",\"code\":409}"))
             ),
-            @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 승인 요청"),
+            @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 승인 요청 또는 신청자와 차단한 사이"),
             @ApiResponse(
                     responseCode = "401",
                     description = "인증 실패 또는 토큰 누락",
@@ -544,6 +545,7 @@ public class TeamController {
     @Operation(summary = "팀 합류 제안", description = "팀장이 모집 중인 역할과 대상 회원을 지정하고 선택 메시지를 보냅니다. 마감된 모집 분야는 제안할 수 없습니다.")
     @ApiResponse(responseCode = "201", description = "합류 제안 생성 성공")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "403", description = "팀장이 아닌 사용자의 요청 또는 대상자와 차단한 사이")
     @ApiResponse(responseCode = "404", description = "팀 또는 제안 대상자를 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<TeamApplicationResponse> inviteUser(
             Authentication authentication,
@@ -568,6 +570,7 @@ public class TeamController {
     @ApiResponse(responseCode = "200", description = "합류 제안 수락 성공")
     @ApiResponse(responseCode = "409", description = "정원 마감 또는 다른 요청과 잠금 충돌")
     @SecurityRequirement(name = "JWT")
+    @ApiResponse(responseCode = "403", description = "본인에게 온 제안이 아니거나 팀장과 차단한 사이")
     @ApiResponse(responseCode = "404", description = "팀 또는 대기 중인 합류 제안을 찾을 수 없거나 삭제된 공모전의 팀")
     public ResponseEntity<ApproveTeamApplicationResponse> acceptInvitation(
             Authentication authentication,

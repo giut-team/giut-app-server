@@ -90,7 +90,7 @@ public class TeamInviteLinkController {
     @ApiResponse(responseCode = "201", description = "팀 합류 성공")
     @ApiResponse(responseCode = "400", description = "잘못된 토큰 형식 또는 현재 모집하지 않는 분야")
     @ApiResponse(responseCode = "401", description = "인증 필요")
-    @ApiResponse(responseCode = "403", description = "학교 인증 필요")
+    @ApiResponse(responseCode = "403", description = "학교 인증 필요 또는 팀장과 차단한 사이")
     @ApiResponse(responseCode = "404", description = "팀 또는 링크를 찾을 수 없거나 삭제된 공모전의 팀")
     @ApiResponse(responseCode = "409", description = "링크 사용 불가, 정원 마감, 기존 팀 참여 이력 또는 다른 요청과 잠금 충돌")
     public ResponseEntity<TeamInviteJoinResponse> accept(
