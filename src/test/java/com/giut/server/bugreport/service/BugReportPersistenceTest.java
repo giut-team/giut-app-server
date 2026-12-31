@@ -150,6 +150,16 @@ class BugReportPersistenceTest {
     }
 
     @Test
+    void bothListsRejectInvalidPageAndAdminListRejectsUnknownStatus() throws Exception {
+        User minjae = member("민재");
+        for (String query : new String[]{"size=0", "size=101", "page=-1", "page=2147483647&size=100"}) {
+            mvc.perform(as(minjae, get(MY_LIST + "?" + query).servletPath(MY_LIST))).andExpect(status().isBadRequest());
+            mvc.perform(as(admin, get(ADMIN_LIST + "?" + query))).andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(admin, get(ADMIN_LIST + "?status=UNKNOWN"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void adminResolvesReceivedReportOnlyOnce() throws Exception {
         User minjae = member("민재");
         long id = report(minjae, "앱이 꺼져요", FIRST);
