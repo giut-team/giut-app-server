@@ -2,6 +2,7 @@ package com.giut.server.auth.controller;
 
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +73,7 @@ class KakaoWebLoginTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserEmailEncryptor emailEncryptor;
     @MockitoBean private ExchangeFunction exchange;
 
     private MockMvc mvc;
@@ -201,7 +203,7 @@ class KakaoWebLoginTest {
         assertThat(users.findById(existingId)).get().usingRecursiveComparison().isEqualTo(existing);
         assertThat(users.findByKakaoId(KAKAO_USER_ID)).get().satisfies(created -> {
             assertThat(created.getId()).isNotEqualTo(existingId);
-            assertThat(created.getEmail()).isEqualTo(EMAIL);
+            assertThat(emailEncryptor.decrypt(created.getEmail())).isEqualTo(EMAIL);
             assertThat(created.getAppleId()).isNull();
         });
     }

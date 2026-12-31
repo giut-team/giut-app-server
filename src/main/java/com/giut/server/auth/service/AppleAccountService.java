@@ -7,6 +7,7 @@ import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.giut.server.user.service.UserWithdrawalService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ class AppleAccountService {
     private final AppleTokenEncryptor appleTokenEncryptor;
     private final UserWithdrawalService userWithdrawalService;
     private final LoginSessionService loginSessionService;
+    private final UserEmailEncryptor userEmailEncryptor;
 
     /** @param refreshToken Apple이 주지 않았으면 null. 이미 저장한 토큰은 그대로 둔다. */
     @Transactional
@@ -41,7 +43,7 @@ class AppleAccountService {
 
         return new LoginResponse(
                 user.getId(),
-                user.getEmail(),
+                userEmailEncryptor.decrypt(user.getEmail()),
                 user.getNickname(),
                 user.getRole(),
                 jwtProvider.generateAccessToken(user),
@@ -79,7 +81,7 @@ class AppleAccountService {
                 : "기웃 사용자";
 
         return userRepository.save(User.createOAuthUser(
-                email,
+                userEmailEncryptor.encrypt(email),
                 nickname,
                 User.OAuthProvider.APPLE,
                 appleUserId

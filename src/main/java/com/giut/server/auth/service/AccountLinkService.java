@@ -13,6 +13,7 @@ import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.AccountLinkPolicy;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore.LinkableAccount;
+import com.giut.server.user.service.UserEmailEncryptor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -36,6 +37,7 @@ public class AccountLinkService {
     private final NotificationService notificationService;
     private final JwtProvider jwtProvider;
     private final LoginSessionService loginSessionService;
+    private final UserEmailEncryptor userEmailEncryptor;
 
     /** @return 기존 계정으로 로그인한 결과. 새 계정은 삭제된다. */
     @Transactional
@@ -64,7 +66,7 @@ public class AccountLinkService {
 
         return new LoginResponse(
                 existing.getId(),
-                existing.getEmail(),
+                userEmailEncryptor.decrypt(existing.getEmail()),
                 existing.getNickname(),
                 existing.getRole(),
                 jwtProvider.generateAccessToken(existing),

@@ -120,6 +120,31 @@ class FlywayMigrationMySqlTest {
     }
 
     @Test
+    void widenUsersEmailKeepsNotNullAndExistingValuesAndSupportsManualRollout() throws Exception {
+        Path migration = Path.of("src/main/resources/db/migration/V52__widen_users_email.sql");
+        Path release = release();
+        Files.copy(migration, release.resolve(migration.getFileName()));
+
+        for (boolean manuallyApplied : new boolean[]{false, true}) {
+            withExistingDatabase((connection, schema) -> {
+                execute(connection, "CREATE INDEX idx_users_email ON users (email)");
+                if (manuallyApplied) {
+                    execute(connection, Files.readString(migration));
+                }
+
+                start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
+
+                assertThat(read(connection, """
+                        SELECT CONCAT(column_type, ':', is_nullable) FROM information_schema.columns
+                        WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'email'
+                        """)).isEqualTo("varchar(512):NO");
+                assertThat(readUsers(connection)).isEqualTo(USERS);
+                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,52:SQL:1");
+            });
+        }
+    }
+
+    @Test
     void recordsBaselineAndRunsLaterFilesOnce() throws Exception {
         Path release = release(addColumn, createTable);
         withExistingDatabase((connection, schema) -> {

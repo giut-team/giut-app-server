@@ -5,6 +5,7 @@ import com.giut.server.auth.security.AppleJwkSourceConfig;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -111,6 +112,7 @@ class AppleWebLoginTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserEmailEncryptor emailEncryptor;
     @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private DataSource dataSource;
     @MockitoBean private ExchangeFunction exchange;
@@ -177,7 +179,7 @@ class AppleWebLoginTest {
 
         assertThat(users.findByAppleId(APPLE_USER_ID))
                 .get().satisfies(user -> {
-                    assertThat(user.getEmail()).isEqualTo(EMAIL);
+                    assertThat(emailEncryptor.decrypt(user.getEmail())).isEqualTo(EMAIL);
                     assertThat(user.getNickname()).isEqualTo("홍길동");
                     assertThat(user.getAppleId()).isEqualTo(APPLE_USER_ID);
                     assertThat(user.getKakaoId()).isNull();
@@ -269,7 +271,7 @@ class AppleWebLoginTest {
         assertThat(users.findById(existingId)).get().usingRecursiveComparison().isEqualTo(existing);
         assertThat(users.findByAppleId(APPLE_USER_ID)).get().satisfies(created -> {
             assertThat(created.getId()).isNotEqualTo(existingId);
-            assertThat(created.getEmail()).isEqualTo(EMAIL);
+            assertThat(emailEncryptor.decrypt(created.getEmail())).isEqualTo(EMAIL);
             assertThat(created.getKakaoId()).isNull();
         });
     }
