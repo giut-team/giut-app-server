@@ -1,10 +1,9 @@
 package com.giut.server.global.alert;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -12,9 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.servlet.HandlerMapping;
 
 import reactor.core.publisher.Mono;
@@ -24,9 +21,10 @@ public class DiscordAlertService {
 
     private static final Logger logger = LoggerFactory.getLogger(DiscordAlertService.class);
     private static final long TEST_ALERT_COOLDOWN_MILLIS = Duration.ofSeconds(30).toMillis();
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
+    // 전송 제한 시간(3초)보다 길게 기다려, 시간 초과도 전송 실패로 받는다.
+    private static final Duration TEST_ALERT_WAIT = Duration.ofSeconds(4);
 
-    private final WebClient webClient;
+    private final DiscordWebhookSender sender;
     private final String webhookUrl;
     private final String environment;
     private final ErrorAlertLimiter errorAlertLimiter = new ErrorAlertLimiter(Clock.systemUTC());
@@ -40,10 +38,10 @@ public class DiscordAlertService {
     }
 
     public DiscordAlertService(
-            WebClient webClient,
+            DiscordWebhookSender sender,
             @Value("${DISCORD_ALERT_WEBHOOK_URL:}") String webhookUrl,
             @Value("${APP_ENVIRONMENT:unknown}") String environment) {
-        this.webClient = webClient;
+        this.sender = sender;
         this.webhookUrl = webhookUrl;
         this.environment = environment;
     }
@@ -89,18 +87,8 @@ public class DiscordAlertService {
             return;
         }
 
-        Map<String, Object> payload = Map.of(
-                "content", title + "\n환경: " + environment + "\n" + body,
-                "allowed_mentions", Map.of("parse", List.of()));
-
         try {
-            webClient.post()
-                    .uri(webhookUrl)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .bodyValue(payload)
-                    .retrieve()
-                    .toBodilessEntity()
-                    .timeout(REQUEST_TIMEOUT)
+            sender.send(URI.create(webhookUrl), title + "\n환경: " + environment + "\n" + body)
                     .doOnError(error -> logger.warn("Discord {} 전송 실패 ({})", alertName,
                             error.getClass().getSimpleName()))
                     .onErrorResume(error -> Mono.empty())
@@ -124,20 +112,11 @@ public class DiscordAlertService {
             return TestAlertResult.RATE_LIMITED;
         }
 
-        Map<String, Object> payload = Map.of(
-                "content", "🧪 **기웃 Discord 연결 테스트**\n환경: " + environment
-                        + "\n이 메시지가 보이면 개발 서버에서 Discord webhook까지 연결된 것입니다.",
-                "allowed_mentions", Map.of("parse", List.of()));
+        String content = "🧪 **기웃 Discord 연결 테스트**\n환경: " + environment
+                + "\n이 메시지가 보이면 개발 서버에서 Discord webhook까지 연결된 것입니다.";
 
         try {
-            webClient.post()
-                    .uri(webhookUrl)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .bodyValue(payload)
-                    .retrieve()
-                    .toBodilessEntity()
-                    .timeout(REQUEST_TIMEOUT)
-                    .block(REQUEST_TIMEOUT.plusSeconds(1));
+            sender.send(URI.create(webhookUrl), content).block(TEST_ALERT_WAIT);
             return TestAlertResult.SENT;
         } catch (RuntimeException error) {
             logger.warn("Discord 연결 테스트 전송 실패 ({})", error.getClass().getSimpleName());

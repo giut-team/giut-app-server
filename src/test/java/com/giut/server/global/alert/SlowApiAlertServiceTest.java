@@ -170,7 +170,7 @@ class SlowApiAlertServiceTest {
         WebClient webClient = client(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
         var slow = new SlowApiAlertService(new DiscordWebhookSender(webClient), WEBHOOK, "dev", true,
                 2000, 300, nanos::get, CLOCK);
-        var errors = new DiscordAlertService(webClient, WEBHOOK, "dev");
+        var errors = new DiscordAlertService(new DiscordWebhookSender(webClient), WEBHOOK, "dev");
         var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/profile/5");
         request.setAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
                 "/api/profile/{userId}");
