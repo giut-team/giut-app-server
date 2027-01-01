@@ -23,6 +23,7 @@ class AuthServiceLogoutTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtProvider jwtProvider;
+    @Mock LoginSessionService loginSessionService;
     @InjectMocks AuthService authService;
 
     @Test
@@ -30,7 +31,7 @@ class AuthServiceLogoutTest {
         User user = User.createOAuthUser("student@example.com", "student", User.OAuthProvider.KAKAO, "kakao-42");
         when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(user));
 
-        authService.logout(42L, null, null);
+        authService.logout(42L);
 
         assertThat(user.getTokenVersion()).isEqualTo(1L);
     }
@@ -39,6 +40,6 @@ class AuthServiceLogoutTest {
     void logoutOfMissingUserFails() {
         when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> authService.logout(42L, null, null)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> authService.logout(42L)).isInstanceOf(ResourceNotFoundException.class);
     }
 }

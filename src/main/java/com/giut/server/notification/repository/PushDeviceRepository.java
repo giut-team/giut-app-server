@@ -19,6 +19,13 @@ public interface PushDeviceRepository extends JpaRepository<PushDevice, Long> {
     @Modifying
     @Query("""
             update PushDevice d set d.active = false, d.deactivationReason = 'LOGGED_OUT', d.updatedAt = :now
+            where d.active = true and d.user.id = :userId
+            """)
+    void deactivateForUser(@Param("userId") Long userId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+            update PushDevice d set d.active = false, d.deactivationReason = 'LOGGED_OUT', d.updatedAt = :now
             where d.active = true and d.loginSessionId = :sessionId
             """)
     void deactivateForSession(@Param("sessionId") Long sessionId, @Param("now") Instant now);

@@ -1,7 +1,5 @@
 package com.giut.server.auth.service;
 
-import java.time.Instant;
-import com.giut.server.notification.service.PushDeviceService;
 import com.giut.server.auth.dto.request.LoginRequest;
 import com.giut.server.auth.dto.request.SignUpRequest;
 import com.giut.server.auth.dto.response.LoginResponse;
@@ -31,7 +29,6 @@ public class AuthService {
     private final JwtProvider jwtProvider;
     private final AdminLoginRateLimiter adminLoginRateLimiter;
     private final LoginSessionService loginSessionService;
-    private final PushDeviceService pushDevices;
 
     @Transactional
     public SignUpResponse signUp(Long adminUserId, SignUpRequest request) {
@@ -118,17 +115,12 @@ public class AuthService {
     }
 
     @Transactional
-    public void logout(Long userId, String installationId, Long sessionId) {
+    public void logout(Long userId) {
         // tokenVersion을 올려서, 이미 발급된 access/refresh 토큰을 전부 즉시 무효화한다.
         // 동시 로그아웃 요청이 겹쳐 증가분이 유실되지 않도록 비관적 락으로 조회한다.
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
-        if (sessionId != null) {
-            loginSessionService.revoke(userId, sessionId);
-        }
-        if (installationId != null) {
-            pushDevices.unregister(userId, installationId, Instant.now());
-        }
+        loginSessionService.revokeAll(userId);
         user.bumpTokenVersion();
     }
 

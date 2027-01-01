@@ -39,7 +39,7 @@ public class PushDeviceController {
                                                        @Valid @RequestBody PushDeviceRequest request,
                                                        Authentication authentication) {
         return ResponseEntity.ok(devices.register(Long.valueOf(authentication.getName()), installationId, request,
-                clock.instant(), JwtProvider.accessSessionId(authentication)));
+                clock.instant(), JwtProvider.accessSession(authentication)));
     }
 
     @DeleteMapping("/{installationId}")

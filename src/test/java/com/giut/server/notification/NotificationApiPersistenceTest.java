@@ -11,6 +11,9 @@ import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.giut.server.auth.entity.LoginSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -33,6 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -262,19 +266,46 @@ class NotificationApiPersistenceTest {
 
     @Autowired private com.giut.server.auth.repository.LoginSessionRepository sessions;
 
-    @Test
-    void logoutUnregistersTheNamedDeviceWithoutASeparateDelete() throws Exception {
-        String payload = "{\"pushToken\":\"ExpoPushToken[one]\",\"platform\":\"IOS\"}";
-        mvc.perform(json(put(DEVICES + "/install-logout"), member, payload)).andExpect(status().isOk());
-        mvc.perform(json(put(DEVICES + "/install-other"), member,
-                payload.replace("[one]", "[two]"))).andExpect(status().isOk());
+    @ParameterizedTest
+    @ValueSource(strings = {"", "{\"installationId\":\"bad\"}"})
+    void logoutAlwaysRevokesAllOwnedDevicesAndSessions(String body) throws Exception {
+        Instant now = Instant.now();
+        var firstSession = sessions.saveAndFlush(LoginSession.start(member, now, now.plusSeconds(3600)));
+        var secondSession = sessions.saveAndFlush(LoginSession.start(member, now, now.plusSeconds(3600)));
+        String firstAccess = jwt.generateAccessToken(member, firstSession.getId());
+        String secondAccess = jwt.generateAccessToken(member, secondSession.getId());
+        String secondRefresh = jwt.generateRefreshToken(member, secondSession);
+        registerForLogout("install-logout", firstAccess);
+        registerForLogout("install-second", secondAccess);
+        registerForLogout("install-transferred", secondAccess);
+        registerForLogout("install-legacy", jwt.generateAccessToken(member));
+        registerForLogout("install-transferred", jwt.generateAccessToken(other));
 
-        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/logout")
-                .servletPath("/api/auth/logout"), member, "{\"installationId\":\"install-logout\"}"))
-                .andExpect(status().isNoContent());
+        String path = "/api/auth/logout";
+        var logout = post(path).servletPath(path).header("Authorization", "Bearer " + firstAccess);
+        if (!body.isEmpty()) {
+            logout.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        mvc.perform(logout).andExpect(status().isNoContent()).andExpect(header().exists("Set-Cookie"));
 
         assertThat(device("install-logout").isActive()).isFalse();
-        assertThat(device("install-other").isActive()).isTrue();
+        assertThat(device("install-second").isActive()).isFalse();
+        assertThat(device("install-legacy").isActive()).isFalse();
+        assertThat(device("install-transferred").isActive()).isTrue();
+        assertThat(device("install-transferred").getUser().getId()).isEqualTo(other.getId());
+        assertThat(sessions.findAllById(List.of(firstSession.getId(), secondSession.getId()))).isEmpty();
+        mvc.perform(refresh(secondRefresh)).andExpect(status().isUnauthorized());
+        mvc.perform(get(NOTIFICATIONS).servletPath(NOTIFICATIONS).header("Authorization", "Bearer " + secondAccess))
+                .andExpect(status().isForbidden());
+    }
+
+    private void registerForLogout(String installation, String access) throws Exception {
+        String path = DEVICES + "/" + installation;
+        mvc.perform(put(path).servletPath(path).header("Authorization", "Bearer " + access)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"pushToken":"ExpoPushToken[%s]","platform":"IOS"}
+                        """.formatted(installation))).andExpect(status().isOk());
     }
 
     @Test

@@ -73,13 +73,9 @@ class LoginSessionService {
     }
 
     @Transactional
-    void revoke(Long userId, Long sessionId) {
-        loginSessionRepository.findByIdForUpdate(sessionId)
-                .filter(session -> session.getUser().getId().equals(userId))
-                .ifPresent(session -> {
-                    pushDevices.deactivateForSession(sessionId, clock.instant());
-                    loginSessionRepository.delete(session);
-                });
+    void revokeAll(Long userId) {
+        loginSessionRepository.deleteAllForUser(userId);
+        pushDevices.deactivateForUser(userId, clock.instant());
     }
 
     /** 만료된 기록에 묶인 토큰은 함께 만료돼 더 쓸 수 없으므로 지운다. */

@@ -118,12 +118,15 @@ public class JwtProvider {
                 "",
                 userDetails.getAuthorities()
         );
-        authentication.setDetails(claims.get("sessionId", Long.class));
+        authentication.setDetails(new AccessSession(claims.get("sessionId", Long.class), getTokenVersion(claims)));
         return authentication;
     }
 
-    public static Long accessSessionId(Authentication authentication) {
-        return authentication.getDetails() instanceof Long id ? id : null;
+    public static AccessSession accessSession(Authentication authentication) {
+        return (AccessSession) authentication.getDetails();
+    }
+
+    public record AccessSession(Long id, long tokenVersion) {
     }
 
     public boolean validateToken(String token) {

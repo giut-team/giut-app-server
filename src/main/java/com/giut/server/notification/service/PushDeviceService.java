@@ -2,6 +2,7 @@ package com.giut.server.notification.service;
 
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.auth.repository.LoginSessionRepository;
+import com.giut.server.auth.security.JwtProvider.AccessSession;
 import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.notification.dto.PushDeviceRequest;
@@ -36,13 +37,18 @@ public class PushDeviceService {
      * 같은 토큰을 가진 다른 설치 행은 비활성화한다(재설치·계정 전환 뒤 남은 행으로 중복 발송하지 않는다).
      */
     @Transactional
-    public PushDeviceResponse register(Long userId, String installationId, PushDeviceRequest request, Instant now, Long sessionId) {
+    public PushDeviceResponse register(Long userId, String installationId, PushDeviceRequest request, Instant now, AccessSession accessSession) {
         requireInstallationId(installationId);
         User user = users.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
         if (user.getStatus() != User.Status.ACTIVE) {
             throw new ForbiddenException("비활성 계정입니다.");
         }
+        // Authentication may have happened just before a concurrent logout took the user lock.
+        if (user.getTokenVersion() != accessSession.tokenVersion()) {
+            throw new InvalidTokenException("만료되거나 종료된 로그인입니다.");
+        }
+        Long sessionId = accessSession.id();
         if (sessionId != null) {
             sessions.findByIdForUpdate(sessionId)
                     .filter(session -> session.getUser().getId().equals(userId) && now.isBefore(session.getExpiresAt()))
