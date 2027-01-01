@@ -2,7 +2,6 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
-import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserWithdrawalService;
@@ -17,7 +16,6 @@ class KakaoAccountService {
 
     private final UserRepository userRepository;
     private final UserWithdrawalService userWithdrawalService;
-    private final JwtProvider jwtProvider;
     private final LoginSessionService loginSessionService;
 
     @Transactional
@@ -31,15 +29,7 @@ class KakaoAccountService {
             throw new AuthenticationFailedException("로그인할 수 없는 사용자 상태입니다.");
         }
 
-        return new LoginResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getNickname(),
-                user.getRole(),
-                jwtProvider.generateAccessToken(user),
-                loginSessionService.start(user),
-                "Bearer"
-        );
+        return loginSessionService.start(user);
     }
 
     /** @param withdrawn 같은 카카오 계정을 쓰다가 탈퇴한 회원. 없으면 null */

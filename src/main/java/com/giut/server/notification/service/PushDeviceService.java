@@ -1,5 +1,8 @@
 package com.giut.server.notification.service;
 
+import com.giut.server.global.exception.ForbiddenException;
+import com.giut.server.auth.repository.LoginSessionRepository;
+import com.giut.server.auth.exception.InvalidTokenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.notification.dto.PushDeviceRequest;
 import com.giut.server.notification.dto.PushDeviceResponse;
@@ -26,16 +29,25 @@ public class PushDeviceService {
 
     private final PushDeviceRepository devices;
     private final UserRepository users;
+    private final LoginSessionRepository sessions;
 
     /**
      * 같은 회원의 동시 등록(로그인과 토큰 변경 이벤트가 겹치는 경우)은 회원 행 잠금으로 직렬화해 설치 id UNIQUE 충돌을 피한다.
      * 같은 토큰을 가진 다른 설치 행은 비활성화한다(재설치·계정 전환 뒤 남은 행으로 중복 발송하지 않는다).
      */
     @Transactional
-    public PushDeviceResponse register(Long userId, String installationId, PushDeviceRequest request, Instant now) {
+    public PushDeviceResponse register(Long userId, String installationId, PushDeviceRequest request, Instant now, Long sessionId) {
         requireInstallationId(installationId);
         User user = users.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
+        if (user.getStatus() != User.Status.ACTIVE) {
+            throw new ForbiddenException("비활성 계정입니다.");
+        }
+        if (sessionId != null) {
+            sessions.findByIdForUpdate(sessionId)
+                    .filter(session -> session.getUser().getId().equals(userId) && now.isBefore(session.getExpiresAt()))
+                    .orElseThrow(() -> new InvalidTokenException("만료되거나 종료된 로그인입니다."));
+        }
         PushDevice device = devices.findByInstallationIdForUpdate(installationId)
                 .map(found -> {
                     found.refresh(user, request.pushToken(), request.platform(), request.appVersion(), now);
@@ -43,6 +55,7 @@ public class PushDeviceService {
                 })
                 .orElseGet(() -> devices.save(PushDevice.register(user, installationId, request.pushToken(),
                         request.platform(), request.appVersion(), now)));
+        device.bindLoginSession(sessionId);
         devices.findActiveByTokenExcept(request.pushToken(), installationId)
                 .forEach(other -> other.deactivate(PushDevice.Reasons.TOKEN_REASSIGNED, now));
         return PushDeviceResponse.of(device);

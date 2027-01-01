@@ -260,6 +260,75 @@ class NotificationApiPersistenceTest {
                 .andExpect(status().isOk());
     }
 
+    @Autowired private com.giut.server.auth.repository.LoginSessionRepository sessions;
+
+    @Test
+    void logoutUnregistersTheNamedDeviceWithoutASeparateDelete() throws Exception {
+        String payload = "{\"pushToken\":\"ExpoPushToken[one]\",\"platform\":\"IOS\"}";
+        mvc.perform(json(put(DEVICES + "/install-logout"), member, payload)).andExpect(status().isOk());
+        mvc.perform(json(put(DEVICES + "/install-other"), member,
+                payload.replace("[one]", "[two]"))).andExpect(status().isOk());
+
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/logout")
+                .servletPath("/api/auth/logout"), member, "{\"installationId\":\"install-logout\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(device("install-logout").isActive()).isFalse();
+        assertThat(device("install-other").isActive()).isTrue();
+    }
+
+    @Test
+    void reusedRefreshTokenDisablesOnlyDevicesStillBoundToThatSession() throws Exception {
+        Instant now = Instant.now();
+        var session = sessions.saveAndFlush(com.giut.server.auth.entity.LoginSession.start(
+                member, now, now.plusSeconds(3600)));
+        String firstRefresh = jwt.generateRefreshToken(member, session);
+        String access = jwt.generateAccessToken(member, session.getId());
+        String payload = "{\"pushToken\":\"ExpoPushToken[one]\",\"platform\":\"IOS\"}";
+        for (String installation : List.of("install-revoked", "install-transferred")) {
+            mvc.perform(put(DEVICES + "/" + installation).servletPath(DEVICES + "/" + installation)
+                    .header("Authorization", "Bearer " + access).contentType(MediaType.APPLICATION_JSON)
+                    .content(payload.replace("[one]", "[" + installation + "]"))).andExpect(status().isOk());
+            assertThat(device(installation).getLoginSessionId()).isEqualTo(session.getId());
+        }
+        mvc.perform(json(put(DEVICES + "/install-transferred"), other,
+                payload.replace("[one]", "[install-transferred]"))).andExpect(status().isOk());
+
+        String second = body(mvc.perform(refresh(firstRefresh)).andExpect(status().isOk()).andReturn())
+                .get("refreshToken").asString();
+        mvc.perform(refresh(second)).andExpect(status().isOk());
+        mvc.perform(refresh(firstRefresh)).andExpect(status().isUnauthorized());
+
+        assertThat(device("install-revoked").isActive()).isFalse();
+        assertThat(device("install-transferred").isActive()).isTrue();
+        assertThat(device("install-transferred").getUser().getId()).isEqualTo(other.getId());
+    }
+
+    @Test
+    void withdrawalRemovesOnlyTheWithdrawnAccountsDevices() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(json(put(DEVICES + "/install-withdraw-" + i), member,
+                    "{\"pushToken\":\"ExpoPushToken[withdraw-" + i + "]\",\"platform\":\"IOS\"}"))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(json(put(DEVICES + "/install-remaining"), other,
+                "{\"pushToken\":\"ExpoPushToken[remaining]\",\"platform\":\"IOS\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(as(delete("/api/users/me"), member)).andExpect(status().isNoContent());
+
+        assertThat(devices.findAll()).singleElement().satisfies(device -> {
+            assertThat(device.getUser().getId()).isEqualTo(other.getId());
+            assertThat(device.isActive()).isTrue();
+        });
+    }
+
+    private MockHttpServletRequestBuilder refresh(String token) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/refresh")
+                .servletPath("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + token + "\"}");
+    }
+
     private PushDevice device(String installationId) {
         return devices.findAll().stream().filter(d -> d.getInstallationId().equals(installationId)).findFirst().orElseThrow();
     }
