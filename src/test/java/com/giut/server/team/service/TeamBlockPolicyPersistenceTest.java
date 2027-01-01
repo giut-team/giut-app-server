@@ -30,13 +30,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -75,6 +79,7 @@ class TeamBlockPolicyPersistenceTest {
     @Autowired TeamInviteLinkRepository inviteLinks;
     @Autowired WebApplicationContext context;
     @Autowired JwtProvider jwt;
+    @MockitoSpyBean Clock clock;
 
     private MockMvc mvc;
     private User leader;
@@ -195,6 +200,44 @@ class TeamBlockPolicyPersistenceTest {
         assertThat(applications.findById(invitationId).orElseThrow().getStatus())
                 .isEqualTo(TeamApplication.Status.PENDING);
         assertThat(statusOf(canceled)).isEqualTo(TeamApplication.Status.CANCELED);
+    }
+
+    @Test
+    void rejectedApplicationBlocksOnlySameTeamUntilExactly24Hours() throws Exception {
+        Instant rejectedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        doReturn(rejectedAt).when(clock).instant();
+        TeamApplication application = pendingApplication(team, other);
+        teamService.rejectApplication(leader.getId(), team.getId(), application.getId(), null);
+        assertThat(applications.findById(application.getId()).orElseThrow().getDecidedAt()).isEqualTo(rejectedAt);
+
+        Team differentTeam = createTeam(leader);
+        submitApplication(differentTeam).andExpect(status().isCreated());
+
+        doReturn(rejectedAt.plus(Duration.ofHours(24)).minusMillis(1)).when(clock).instant();
+        submitApplication(team).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("지원이 거절된 시각부터 24시간이 지나야 같은 팀에 다시 지원할 수 있습니다."));
+        assertThat(applications.findAllByUserIdAndTypeOrderByAppliedAtDesc(other.getId(), TeamApplication.Type.APPLICATION))
+                .filteredOn(request -> request.getTeamId().equals(team.getId())).hasSize(1);
+
+        doReturn(rejectedAt.plus(Duration.ofHours(24))).when(clock).instant();
+        submitApplication(team).andExpect(status().isCreated());
+    }
+
+    @Test
+    void rejectingAnInvitationDoesNotBlockApplyingToTheTeam() throws Exception {
+        TeamApplication invitation = pendingInvitation(team, other);
+        teamService.rejectInvitation(other.getId(), team.getId(), invitation.getId());
+        submitApplication(team).andExpect(status().isCreated());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions submitApplication(Team target) throws Exception {
+        String path = "/api/teams/" + target.getId() + "/applications";
+        return mvc.perform(post(path).servletPath(path)
+                .header("Authorization", "Bearer " + jwt.generateAccessToken(other))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"roleCode":"%s","answers":[]}
+                        """.formatted(ROLE_CODE)));
     }
 
     private void expectBlocked(User actor, String suffix, String body) throws Exception {

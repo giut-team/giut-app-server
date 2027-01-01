@@ -311,7 +311,7 @@ public class TeamController {
     @PostMapping("/{teamId}/applications")
     @Operation(
             summary = "팀 참가 신청",
-            description = "지원 분야, 지원서 답변, 주간 투자 가능 시간과 선택한 회의 가능 시간대를 제출합니다. 이미 팀원인 사용자나 승인 대기 중인 신청이 있는 사용자는 신청할 수 없습니다."
+            description = "지원 분야, 지원서 답변, 주간 투자 가능 시간과 선택한 회의 가능 시간대를 제출합니다. 이미 팀원인 사용자나 승인 대기 중인 신청이 있는 사용자는 신청할 수 없습니다. 지원이 거절되면 24시간 이후에 같은 팀에 다시 지원할 수 있습니다."
     )
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
@@ -328,7 +328,7 @@ public class TeamController {
             @ApiResponse(responseCode = "403", description = "팀장과 차단한 사이"),
             @ApiResponse(
                     responseCode = "409",
-                    description = "모집 중이 아니거나 이미 참여/신청 중인 팀",
+                    description = "모집 중이 아니거나 이미 참여/신청 중인 팀, 또는 지원이 거절된 지 24시간이 지나지 않음",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"이미 승인 대기 중인 참가 신청이 있습니다.\",\"code\":409}"))
             ),
             @ApiResponse(

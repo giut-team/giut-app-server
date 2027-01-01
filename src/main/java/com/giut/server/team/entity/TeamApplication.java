@@ -154,9 +154,13 @@ public class TeamApplication extends BaseTimeEntity {
     }
 
     public void reject(String rejectionReason) {
+        reject(rejectionReason, Instant.now());
+    }
+
+    public void reject(String rejectionReason, Instant decidedAt) {
         this.status = Status.REJECTED;
         this.rejectionReason = rejectionReason;
-        this.decidedAt = Instant.now();
+        this.decidedAt = decidedAt;
     }
 
     public void cancel() {
