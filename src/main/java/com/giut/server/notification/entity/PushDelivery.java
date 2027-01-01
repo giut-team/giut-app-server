@@ -70,6 +70,9 @@ public class PushDelivery {
     @Column(name = "ticket_id", length = 100)
     private String ticketId;
 
+    @Column(name = "sent_token_hash", length = 64)
+    private String sentTokenHash;
+
     @Column(name = "sent_at")
     private Instant sentAt;
 
@@ -126,6 +129,7 @@ public class PushDelivery {
         this.status = Status.PENDING;
         this.nextAttemptAt = nextAttemptAt;
         this.ticketId = null;
+        this.sentTokenHash = null;
         this.receiptCheckAt = null;
         this.errorCode = code;
         this.errorMessage = truncate(message);
@@ -134,6 +138,7 @@ public class PushDelivery {
 
     public void fail(String code, String message, Instant now) {
         this.status = Status.FAILED;
+        this.sentTokenHash = null;
         this.errorCode = code;
         this.errorMessage = truncate(message);
         this.nextAttemptAt = null;
@@ -144,6 +149,7 @@ public class PushDelivery {
 
     public void markDelivered(Instant now) {
         this.status = Status.DELIVERED;
+        this.sentTokenHash = null;
         this.receiptCheckAt = null;
         this.completedAt = now;
         this.updatedAt = now;
@@ -151,6 +157,7 @@ public class PushDelivery {
 
     public void markUnconfirmed(Instant now) {
         this.status = Status.UNCONFIRMED;
+        this.sentTokenHash = null;
         this.receiptCheckAt = null;
         this.completedAt = now;
         this.updatedAt = now;
