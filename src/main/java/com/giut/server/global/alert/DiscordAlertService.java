@@ -23,6 +23,7 @@ public class DiscordAlertService {
     private static final long TEST_ALERT_COOLDOWN_MILLIS = Duration.ofSeconds(30).toMillis();
     // 전송 제한 시간(3초)보다 길게 기다려, 시간 초과도 전송 실패로 받는다.
     private static final Duration TEST_ALERT_WAIT = Duration.ofSeconds(4);
+    private static final String API_DOCS_ROUTE = "/v3/api-docs";
 
     private final DiscordWebhookSender sender;
     private final String webhookUrl;
@@ -47,8 +48,14 @@ public class DiscordAlertService {
     }
 
     public void notifyServerError(HttpServletRequest request, Exception exception) {
+        String route = bestMatchingRoute(request);
+        // Swagger 화면을 새로고침하거나 닫기만 해도 응답이 끊겨 오류가 나므로 알리지 않는다.
+        if (API_DOCS_ROUTE.equals(route)) {
+            return;
+        }
+
         ErrorSummary summary = ErrorSummary.of(exception);
-        notifyLimited(summary.key(), "요청: " + request.getMethod() + " " + bestMatchingRoute(request)
+        notifyLimited(summary.key(), "요청: " + request.getMethod() + " " + route
                 + "\n" + summary.toText());
     }
 
