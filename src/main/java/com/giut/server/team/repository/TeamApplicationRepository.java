@@ -19,6 +19,9 @@ public interface TeamApplicationRepository extends JpaRepository<TeamApplication
 
     boolean existsByTeamIdAndUserIdAndStatus(Long teamId, Long userId, TeamApplication.Status status);
 
+    boolean existsByTeamIdAndUserIdAndTypeAndStatusAndDecidedAtAfter(
+            Long teamId, Long userId, TeamApplication.Type type, TeamApplication.Status status, Instant cutoff);
+
     List<TeamApplication> findAllByTeamIdAndStatus(Long teamId, TeamApplication.Status status);
 
     /** 팀 잠금을 기다리는 동안 저장된 요청까지 읽도록 잠금 조회를 쓴다. 일반 조회는 기다리기 전의 상태를 읽을 수 있다. */

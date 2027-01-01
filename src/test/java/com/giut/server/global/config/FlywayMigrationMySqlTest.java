@@ -73,9 +73,7 @@ class FlywayMigrationMySqlTest {
 
     @Test
     void participationMigrationKeepsExistingTeamsUnconfirmedAndSupportsManualRollout() throws Exception {
-        Path migration = Path.of("src/main/resources/db/migration/V49__add_team_participation_confirmed_at.sql");
-        Path release = release();
-        Files.copy(migration, release.resolve(migration.getFileName()));
+        Path release = releaseWithActualFile("V49__add_team_participation_confirmed_at.sql");
 
         for (boolean manuallyApplied : new boolean[]{false, true}) {
             withExistingDatabase((connection, schema) -> {
@@ -96,9 +94,7 @@ class FlywayMigrationMySqlTest {
 
     @Test
     void pushOnlyMigrationKeepsNotificationsInInboxAndSupportsManualRolloutAndPreviousRelease() throws Exception {
-        Path migration = Path.of("src/main/resources/db/migration/V51__add_notification_push_only.sql");
-        Path release = release();
-        Files.copy(migration, release.resolve(migration.getFileName()));
+        Path release = releaseWithActualFile("V51__add_notification_push_only.sql");
 
         for (boolean manuallyApplied : new boolean[]{false, true}) {
             withExistingDatabase((connection, schema) -> {
@@ -120,16 +116,39 @@ class FlywayMigrationMySqlTest {
     }
 
     @Test
+    void membersMigrationDropsOnlyTheMembersTable() throws Exception {
+        Path release = releaseWithActualFile("V52__drop_members.sql");
+        withExistingDatabase((connection, schema) -> {
+            execute(connection, "CREATE TABLE members (id BIGINT PRIMARY KEY, email VARCHAR(255) NOT NULL)");
+            execute(connection, "INSERT INTO members VALUES (1, 'old@example.invalid')");
+
+            start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
+
+            assertMembersMigrationApplied(connection);
+        });
+    }
+
+    /** 서버 맥북처럼 관리자가 테이블을 먼저 지웠고 앱 계정에는 DROP 권한이 없는 DB. */
+    @Test
+    void membersMigrationWorksWithoutDropPrivilegeWhenTheTableIsAlreadyGone() throws Exception {
+        Path release = releaseWithActualFile("V52__drop_members.sql");
+        withExistingDatabase((connection, schema) -> withAccountThatCannotDropTables(connection, schema, account -> {
+            start(schema, account, release, context -> assertThat(context).hasNotFailed());
+
+            assertMembersMigrationApplied(connection);
+        }));
+    }
+
+    @Test
     void widenUsersEmailKeepsNotNullAndExistingValuesAndSupportsManualRollout() throws Exception {
-        Path migration = Path.of("src/main/resources/db/migration/V52__widen_users_email.sql");
-        Path release = release();
-        Files.copy(migration, release.resolve(migration.getFileName()));
+        String fileName = "V55__widen_users_email.sql";
+        Path release = releaseWithActualFile(fileName);
 
         for (boolean manuallyApplied : new boolean[]{false, true}) {
             withExistingDatabase((connection, schema) -> {
                 execute(connection, "CREATE INDEX idx_users_email ON users (email)");
                 if (manuallyApplied) {
-                    execute(connection, Files.readString(migration));
+                    execute(connection, Files.readString(release.resolve(fileName)));
                 }
 
                 start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
@@ -139,7 +158,7 @@ class FlywayMigrationMySqlTest {
                         WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'email'
                         """)).isEqualTo("varchar(512):NO");
                 assertThat(readUsers(connection)).isEqualTo(USERS);
-                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,52:SQL:1");
+                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,55:SQL:1");
             });
         }
     }
@@ -199,24 +218,17 @@ class FlywayMigrationMySqlTest {
     @Test
     void worksWithAnAccountThatCannotDropTables() throws Exception {
         Path release = release(addColumn, createTable);
-        withExistingDatabase((connection, schema) -> {
-            String account = "giut_" + UUID.randomUUID().toString().substring(0, 8);
-            execute(connection, "CREATE USER '" + account + "'@'%' IDENTIFIED BY '" + PASSWORD + "'");
-            try {
-                execute(connection, "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON "
-                        + schema + ".* TO '" + account + "'@'%'");
-                try (Connection limited = DriverManager.getConnection(URL.formatted(schema), account, PASSWORD)) {
-                    assertThatThrownBy(() -> execute(limited, "DROP TABLE users"))
-                            .isInstanceOf(SQLException.class).hasMessageContaining("DROP command denied");
-                }
+        withExistingDatabase((connection, schema) -> withAccountThatCannotDropTables(connection, schema, account -> {
+            start(schema, account, release, context -> assertThat(context).hasNotFailed());
 
-                start(schema, account, release, context -> assertThat(context).hasNotFailed());
+            assertBothApplied(connection);
+        }));
+    }
 
-                assertBothApplied(connection);
-            } finally {
-                execute(connection, "DROP USER '" + account + "'@'%'");
-            }
-        });
+    private void assertMembersMigrationApplied(Connection connection) throws SQLException {
+        assertThat(readTables(connection)).isEqualTo("flyway_schema_history,users");
+        assertThat(readUsers(connection)).isEqualTo(USERS);
+        assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,52:SQL:1");
     }
 
     private void assertBothApplied(Connection connection) throws SQLException {
@@ -233,6 +245,13 @@ class FlywayMigrationMySqlTest {
         for (Migration migration : migrations) {
             Files.writeString(directory.resolve("V" + migration.version() + "__test.sql"), migration.sql());
         }
+        return directory;
+    }
+
+    /** 예전 V1과 db/migration의 실제 파일 하나가 들어 있는 배포 버전의 폴더를 만든다. */
+    private Path releaseWithActualFile(String fileName) throws IOException {
+        Path directory = release();
+        Files.copy(Path.of("src/main/resources/db/migration", fileName), directory.resolve(fileName));
         return directory;
     }
 
@@ -283,6 +302,23 @@ class FlywayMigrationMySqlTest {
         }
     }
 
+    private void withAccountThatCannotDropTables(Connection connection, String schema, AccountWork work)
+            throws Exception {
+        String account = "giut_" + UUID.randomUUID().toString().substring(0, 8);
+        execute(connection, "CREATE USER '" + account + "'@'%' IDENTIFIED BY '" + PASSWORD + "'");
+        try {
+            execute(connection, "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON "
+                    + schema + ".* TO '" + account + "'@'%'");
+            try (Connection limited = DriverManager.getConnection(URL.formatted(schema), account, PASSWORD)) {
+                assertThatThrownBy(() -> execute(limited, "DROP TABLE users"))
+                        .isInstanceOf(SQLException.class).hasMessageContaining("DROP command denied");
+            }
+            work.run(account);
+        } finally {
+            execute(connection, "DROP USER '" + account + "'@'%'");
+        }
+    }
+
     /** 실행 기록마다 "번호:종류:성공 여부". */
     private String readHistory(Connection connection) throws SQLException {
         return read(connection, """
@@ -327,5 +363,10 @@ class FlywayMigrationMySqlTest {
     @FunctionalInterface
     private interface DatabaseWork {
         void run(Connection connection, String schema) throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface AccountWork {
+        void run(String account) throws Exception;
     }
 }

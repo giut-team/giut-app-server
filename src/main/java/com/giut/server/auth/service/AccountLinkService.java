@@ -2,7 +2,6 @@ package com.giut.server.auth.service;
 
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
-import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.bugreport.repository.BugReportRepository;
 import com.giut.server.global.exception.ConflictException;
 import com.giut.server.notification.entity.Notification;
@@ -13,7 +12,6 @@ import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.AccountLinkPolicy;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore;
 import com.giut.server.user.service.UniversityEmailVerificationCodeStore.LinkableAccount;
-import com.giut.server.user.service.UserEmailEncryptor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,9 +33,7 @@ public class AccountLinkService {
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final BugReportRepository bugReportRepository;
     private final NotificationService notificationService;
-    private final JwtProvider jwtProvider;
     private final LoginSessionService loginSessionService;
-    private final UserEmailEncryptor userEmailEncryptor;
 
     /** @return 기존 계정으로 로그인한 결과. 새 계정은 삭제된다. */
     @Transactional
@@ -64,15 +60,7 @@ public class AccountLinkService {
         log.info("Social account linked. userId={}, deletedUserId={}, provider={}",
                 existing.getId(), newAccountId, newAccount.getOauthProvider());
 
-        return new LoginResponse(
-                existing.getId(),
-                userEmailEncryptor.decrypt(existing.getEmail()),
-                existing.getNickname(),
-                existing.getRole(),
-                jwtProvider.generateAccessToken(existing),
-                loginSessionService.start(existing),
-                "Bearer"
-        );
+        return loginSessionService.start(existing);
     }
 
     private User lockUser(Long userId) {

@@ -1,5 +1,6 @@
 package com.giut.server.notification.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.giut.server.notification.entity.PushDevice;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
@@ -14,6 +15,28 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PushDeviceRepository extends JpaRepository<PushDevice, Long> {
+
+    @Modifying
+    @Query("""
+            update PushDevice d set d.active = false, d.deactivationReason = 'LOGGED_OUT', d.updatedAt = :now
+            where d.active = true and d.user.id = :userId
+            """)
+    void deactivateForUser(@Param("userId") Long userId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+            update PushDevice d set d.active = false, d.deactivationReason = 'LOGGED_OUT', d.updatedAt = :now
+            where d.active = true and d.loginSessionId = :sessionId
+            """)
+    void deactivateForSession(@Param("sessionId") Long sessionId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+            update PushDevice d set d.active = false, d.deactivationReason = 'LOGGED_OUT', d.updatedAt = :now
+            where d.active = true and d.loginSessionId in
+                (select s.id from LoginSession s where s.expiresAt < :now)
+            """)
+    void deactivateExpiredSessions(@Param("now") Instant now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from PushDevice d where d.installationId = :installationId")

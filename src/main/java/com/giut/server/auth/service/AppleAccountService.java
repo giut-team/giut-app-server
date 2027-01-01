@@ -4,7 +4,6 @@ import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
-import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserEmailEncryptor;
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 class AppleAccountService {
 
     private final UserRepository userRepository;
-    private final JwtProvider jwtProvider;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final AppleTokenEncryptor appleTokenEncryptor;
     private final UserWithdrawalService userWithdrawalService;
@@ -41,15 +39,7 @@ class AppleAccountService {
             saveRefreshToken(user, clientId, refreshToken);
         }
 
-        return new LoginResponse(
-                user.getId(),
-                userEmailEncryptor.decrypt(user.getEmail()),
-                user.getNickname(),
-                user.getRole(),
-                jwtProvider.generateAccessToken(user),
-                loginSessionService.start(user),
-                "Bearer"
-        );
+        return loginSessionService.start(user);
     }
 
     /** @param withdrawn 같은 Apple 계정을 쓰다가 탈퇴한 회원. 없으면 null */

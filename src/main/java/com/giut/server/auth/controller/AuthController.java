@@ -66,7 +66,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "로그아웃", description = "현재 로그인된 사용자(일반 회원·관리자 공통)의 모든 발급된 토큰을 서버에서 무효화하고 로그인 쿠키를 지웁니다. 다른 기기·브라우저에 남아 있는 토큰도 함께 무효화됩니다.")
+    @Operation(summary = "로그아웃", description = "현재 로그인된 사용자(일반 회원·관리자 공통)의 모든 발급된 토큰을 서버에서 무효화하고 로그인 쿠키를 지웁니다. 다른 기기·브라우저에 남아 있는 토큰도 함께 무효화됩니다. 현재 계정이 소유한 모든 기기의 푸시 등록도 해제합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "로그아웃 성공")
     public ResponseEntity<Void> logout(Authentication authentication, HttpServletResponse response) {
