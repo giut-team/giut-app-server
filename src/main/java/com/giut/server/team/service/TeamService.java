@@ -544,6 +544,12 @@ public class TeamService {
             throw new ConflictException("이미 승인 대기 중인 참가 신청이 있습니다.");
         }
 
+        if (teamApplicationRepository.existsByTeamIdAndUserIdAndTypeAndStatusAndDecidedAtAfter(
+                teamId, userId, TeamApplication.Type.APPLICATION, TeamApplication.Status.REJECTED,
+                clock.instant().minus(Duration.ofHours(24)))) {
+            throw new ConflictException("지원이 거절된 시각부터 24시간이 지나야 같은 팀에 다시 지원할 수 있습니다.");
+        }
+
         TeamRecruitment recruitment = findRecruitment(teamId, request.roleCode());
         if (countFilledRecruitment(recruitment) >= recruitment.getRequiredCount()) {
             throw new IllegalArgumentException("해당 모집 분야의 정원이 마감되었습니다.");
@@ -591,7 +597,7 @@ public class TeamService {
         validateTeamLeader(team, leaderUserId);
 
         TeamApplication application = findPendingApplication(teamId, applicationId);
-        application.reject(reason);
+        application.reject(reason, clock.instant());
         teamNotifier.notifyRequest(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
         return TeamApplicationResponse.of(application, findAnswerResponses(application));
     }
