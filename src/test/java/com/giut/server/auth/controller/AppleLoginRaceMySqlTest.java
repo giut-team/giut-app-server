@@ -5,6 +5,7 @@ import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.giut.server.user.service.UserWithdrawalService;
 import com.giut.server.user.support.PersonalDataFixture;
 import com.google.gson.JsonParser;
@@ -121,6 +122,7 @@ class AppleLoginRaceMySqlTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserEmailEncryptor emailEncryptor;
     @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private AppleWebLoginTest.FreshAppleJwkSource appleJwkSource;
     @Autowired private RaceGate gate;
@@ -252,7 +254,8 @@ class AppleLoginRaceMySqlTest {
                 mobileLogin(appleUserId, "app-secret-1"), mobileLogin(appleUserId + ".other", "app-secret-2"));
 
         assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(200, 200);
-        assertThat(users.findAll()).hasSize(2).extracting(User::getEmail).containsOnly(email);
+        assertThat(users.findAll()).hasSize(2)
+                .extracting(member -> emailEncryptor.decrypt(member.getEmail())).containsOnly(email);
         assertThat(responses).extracting(AppleLoginRaceMySqlTest::memberId).doesNotHaveDuplicates();
         assertThat(storedTokens()).containsExactlyInAnyOrder(
                 MOBILE_CLIENT_ID + "=app-secret-1", MOBILE_CLIENT_ID + "=app-secret-2");

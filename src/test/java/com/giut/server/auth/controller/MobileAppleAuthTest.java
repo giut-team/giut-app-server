@@ -6,6 +6,7 @@ import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -114,6 +115,7 @@ class MobileAppleAuthTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserEmailEncryptor emailEncryptor;
     @Autowired private AppleRefreshTokenRepository refreshTokens;
     @Autowired private LoginSessionRepository loginSessions;
     @Autowired private AppleWebLoginTest.FreshAppleJwkSource appleJwkSource;
@@ -161,7 +163,8 @@ class MobileAppleAuthTest {
             assertThat(user.getId()).isEqualTo(login.get("id").getAsLong());
             assertThat(user.getOauthProvider()).isEqualTo(User.OAuthProvider.APPLE);
             assertThat(user.getOauthProviderId()).isEqualTo(APPLE_USER_ID);
-            assertThat(user.getEmail()).isEqualTo(EMAIL);
+            assertThat(user.getEmail()).as("원문은 저장하지 않는다").doesNotContain("@");
+            assertThat(emailEncryptor.decrypt(user.getEmail())).isEqualTo(EMAIL);
             assertThat(user.getNickname()).isEqualTo("홍길동");
         });
         assertThat(exchangeForm().split("&"))

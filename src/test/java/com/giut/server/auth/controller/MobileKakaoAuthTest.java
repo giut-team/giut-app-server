@@ -5,6 +5,7 @@ import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.google.gson.JsonParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -82,6 +83,7 @@ class MobileKakaoAuthTest {
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
+    @Autowired private UserEmailEncryptor emailEncryptor;
     @Autowired private LoginSessionRepository loginSessions;
     @Autowired private JwtProvider jwt;
     @MockitoBean private ExchangeFunction exchange;
@@ -158,8 +160,10 @@ class MobileKakaoAuthTest {
         mvc.perform(mobileLoginRequest()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("student@example.com"))
                 .andExpect(jsonPath("$.refreshToken").isString());
-        assertThat(users.findByKakaoId("1234567890123456789"))
-                .isPresent();
+        assertThat(users.findByKakaoId("1234567890123456789")).get().satisfies(user -> {
+            assertThat(user.getEmail()).as("원문은 저장하지 않는다").doesNotContain("@");
+            assertThat(emailEncryptor.decrypt(user.getEmail())).isEqualTo("student@example.com");
+        });
     }
 
     @ParameterizedTest

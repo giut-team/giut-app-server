@@ -98,6 +98,7 @@ jobs:
             --tests '*.AccountLinkRaceMySqlTest' \
             --tests '*.RefreshTokenRotationRaceMySqlTest' \
             --tests '*.UniversityEmailHashBackfillMySqlTest' \
+            --tests '*.UserEmailEncryptionBackfillMySqlTest' \
             --tests '*.UserWithdrawalDeadlockMySqlTest' \
             --tests '*.SchemaMigrationMySqlTest' \
             --tests '*.FlywayMigrationMySqlTest' \
@@ -123,6 +124,7 @@ jobs:
               "com.giut.server.auth.service.AccountLinkRaceMySqlTest",
               "com.giut.server.auth.service.RefreshTokenRotationRaceMySqlTest",
               "com.giut.server.user.service.UniversityEmailHashBackfillMySqlTest",
+              "com.giut.server.user.service.UserEmailEncryptionBackfillMySqlTest",
               "com.giut.server.user.service.UserWithdrawalDeadlockMySqlTest",
               "com.giut.server.global.config.SchemaMigrationMySqlTest",
               "com.giut.server.global.config.FlywayMigrationMySqlTest",

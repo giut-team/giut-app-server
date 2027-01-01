@@ -151,7 +151,7 @@ class AccountLinkPersistenceTest {
         String linked = mvc.perform(as(added, post(LINK_MOBILE))).andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.id").value(existing.getId()))
-                .andExpect(jsonPath("$.email").value(existing.getEmail()))
+                .andExpect(jsonPath("$.email").value("first@example.com"))
                 .andExpect(jsonPath("$.refreshToken").isString())
                 .andReturn().getResponse().getContentAsString();
 
@@ -189,6 +189,18 @@ class AccountLinkPersistenceTest {
         mvc.perform(path(post("/api/auth/refresh")).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\":\"" + added.getRefreshToken() + "\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    /** 배포하는 동안 이전 버전 서버가 원문으로 저장한 회원이다. */
+    @ParameterizedTest
+    @EnumSource(OAuthProvider.class)
+    void memberStoredWithPlainEmailLogsInWithTheSameEmail(OAuthProvider provider) {
+        User stored = users.saveAndFlush(User.createOAuthUser("first@example.com", "회원", provider, "first"));
+
+        LoginResponse response = login(provider, "first");
+
+        assertThat(response.getId()).isEqualTo(stored.getId());
+        assertThat(response.getEmail()).isEqualTo("first@example.com");
     }
 
     /** 두 계정을 ID 순서로 잠그므로, 인증하지 않은 계정을 먼저 만들었으면 어느 쪽을 지울지 뒤바뀔 수 있다. */

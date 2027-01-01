@@ -3,6 +3,7 @@ package com.giut.server.auth.service;
 import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.global.alert.DiscordAlertService;
+import com.giut.server.user.service.UserEmailEncryptor;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -28,7 +29,8 @@ class LoginSessionServiceTest {
         }).when(transactions).executeWithoutResult(any());
         LoginSessionService service =
                 new LoginSessionService(sessions, mock(JwtProvider.class), Clock.systemUTC(), discord,
-                        mock(com.giut.server.notification.repository.PushDeviceRepository.class), transactions);
+                        mock(com.giut.server.notification.repository.PushDeviceRepository.class), transactions,
+                        mock(UserEmailEncryptor.class));
 
         service.deleteExpired();
 

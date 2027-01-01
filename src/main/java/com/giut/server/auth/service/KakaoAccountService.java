@@ -4,6 +4,7 @@ import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserEmailEncryptor;
 import com.giut.server.user.service.UserWithdrawalService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ class KakaoAccountService {
     private final UserRepository userRepository;
     private final UserWithdrawalService userWithdrawalService;
     private final LoginSessionService loginSessionService;
+    private final UserEmailEncryptor userEmailEncryptor;
 
     @Transactional
     LoginResponse login(KakaoUserInfo kakaoUserInfo) {
@@ -42,7 +44,7 @@ class KakaoAccountService {
 
     private User createKakaoUser(KakaoUserInfo kakaoUserInfo) {
         User user = User.createOAuthUser(
-                kakaoUserInfo.email(),
+                userEmailEncryptor.encrypt(kakaoUserInfo.email()),
                 kakaoUserInfo.nickname(),
                 User.OAuthProvider.KAKAO,
                 kakaoUserInfo.providerId()

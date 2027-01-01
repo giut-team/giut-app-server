@@ -8,6 +8,7 @@ import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.global.alert.DiscordAlertService;
 import com.giut.server.user.entity.User;
+import com.giut.server.user.service.UserEmailEncryptor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +32,7 @@ class LoginSessionService {
     private final DiscordAlertService discordAlertService;
     private final PushDeviceRepository pushDevices;
     private final TransactionTemplate transactions;
+    private final UserEmailEncryptor userEmailEncryptor;
 
     @Value("${jwt.refresh-expiration-time}")
     private long refreshTokenLifetimeMillis;
@@ -42,7 +44,7 @@ class LoginSessionService {
         LoginSession session = loginSessionRepository.save(
                 LoginSession.start(user, now, now.plusMillis(refreshTokenLifetimeMillis)));
         return new LoginResponse(
-                user.getId(), user.getEmail(), user.getNickname(), user.getRole(),
+                user.getId(), userEmailEncryptor.decrypt(user.getEmail()), user.getNickname(), user.getRole(),
                 jwtProvider.generateAccessToken(user, session.getId()),
                 jwtProvider.generateRefreshToken(user, session), "Bearer");
     }

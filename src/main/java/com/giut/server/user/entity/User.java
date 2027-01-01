@@ -46,7 +46,8 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 255)
+    /** 일반 회원은 암호화한 값이고, 이메일로 로그인하는 관리자만 원문이다. */
+    @Column(nullable = false, length = 512)
     private String email;
 
     @Column(name = "password_hash", length = 255)
