@@ -222,7 +222,8 @@ class PushDispatchPersistenceTest {
     void oldDeviceErrorKeepsNewTokenActive(boolean receipt) {
         PushDevice phone = device(member, "install-token-rotated", "ExpoPushToken[old]");
         notify(member, "old-token");
-        Instant now = Instant.now().plusSeconds(1);
+        // 나노초가 있으면 DB에 저장할 때 반올림돼, 확인할 시각이 된 영수증을 찾지 못할 수 있다.
+        Instant now = Instant.now().plusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
         var claimed = store.claim(1, now);
         assertThat(claimed).singleElement().satisfies(push -> assertThat(push.message().to()).isEqualTo("ExpoPushToken[old]"));
 
