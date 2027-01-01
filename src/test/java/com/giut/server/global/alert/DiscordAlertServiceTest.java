@@ -130,6 +130,23 @@ class DiscordAlertServiceTest {
     }
 
     @Test
+    void skipsApiDocsErrorWithoutSuppressingTheSameErrorOnOtherRoutes() {
+        DiscordAlertService service = spy(new DiscordAlertService(sender, "http://unused", "test"));
+        doNothing().when(service).sendAlert(any(), any(), any());
+        MockHttpServletRequest apiDocs = new MockHttpServletRequest("GET", "/v3/api-docs");
+        apiDocs.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/v3/api-docs");
+        MockHttpServletRequest teams = new MockHttpServletRequest("GET", "/api/teams");
+        teams.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/teams");
+        Exception exception = new IllegalStateException();
+
+        service.notifyServerError(apiDocs, exception);
+        service.notifyServerError(teams, exception);
+
+        verify(service).sendAlert(any(), any(), contains("\n요청: GET /api/teams\n"));
+        verify(service, times(1)).sendAlert(any(), any(), any());
+    }
+
+    @Test
     void alertsJobErrorAndGroupsRepeatedJobProblem() {
         DiscordAlertService service = spy(new DiscordAlertService(sender, "http://unused", "test"));
         doNothing().when(service).sendAlert(any(), any(), any());
