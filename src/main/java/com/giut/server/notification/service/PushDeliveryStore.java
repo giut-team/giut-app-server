@@ -13,14 +13,20 @@ import com.giut.server.notification.push.PushGatewayException;
 import com.giut.server.notification.repository.PushDeliveryRepository;
 import com.giut.server.notification.repository.PushDeviceRepository;
 import com.giut.server.user.entity.User;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +48,7 @@ public class PushDeliveryStore {
     private final PushDeviceRepository devices;
     private final NotificationService notificationService;
     private final PushProperties properties;
+    private final EntityManager entityManager;
 
     /** 이번 실행이 선점한 발송. leaseToken이 일치할 때만 결과를 저장한다. */
     public record ClaimedPush(Long deliveryId, String leaseToken, PushMessage message) {
@@ -100,14 +107,14 @@ public class PushDeliveryStore {
             PushTicket ticket = tickets.get(i);
             if (ticket.ok()) {
                 // UPDATE 자체의 행 잠금과 임대 조건을 함께 사용해 선점 상태를 원자적으로 확인한다.
-                int updated = deliveries.markSentIfLeased(push.deliveryId(), push.leaseToken(), ticket.id(),
+                int updated = deliveries.markSentIfLeased(push.deliveryId(), push.leaseToken(), ticket.id(), tokenHash(push.message().to()),
                         now.plus(properties.receiptDelay()), now);
                 if (updated == 0) unrecordedSuccesses++;
                 continue;
             }
             PushDelivery delivery = leased(push);
             if (delivery != null) {
-                configurationErrors += applyError(delivery, ticket.error(), ticket.message(), now);
+                configurationErrors += applyError(delivery, ticket.error(), ticket.message(), tokenHash(push.message().to()), now);
             }
         }
         if (unrecordedSuccesses > 0) {
@@ -174,7 +181,7 @@ public class PushDeliveryStore {
             } else if (receipt.ok()) {
                 delivery.markDelivered(now);
             } else {
-                configurationErrors += applyError(delivery, receipt.error(), receipt.message(), now);
+                configurationErrors += applyError(delivery, receipt.error(), receipt.message(), delivery.getSentTokenHash(), now);
             }
         }
         return configurationErrors;
@@ -223,12 +230,22 @@ public class PushDeliveryStore {
     }
 
     /** @return 자격 증명 설정 오류면 1 */
-    private int applyError(PushDelivery delivery, String error, String message, Instant now) {
+    private int applyError(PushDelivery delivery, String error, String message, String sentTokenHash, Instant now) {
         String code = error == null ? "EXPO_ERROR" : truncate(error, 40);
         if (Errors.DEVICE_NOT_REGISTERED.equals(error)) {
             // 앱 삭제·권한 회수 등으로 토큰이 더는 유효하지 않다. 앱이 다시 등록할 때까지 보내지 않는다.
             delivery.fail(code, message, now);
-            delivery.getDevice().deactivate(PushDevice.Reasons.DEVICE_NOT_REGISTERED, now);
+            if (sentTokenHash != null) {
+                PushDevice device = delivery.getDevice();
+                // Read under lock so a concurrent registration cannot change the token before we disable it.
+                // Preserve a device update already made by an earlier result in this batch.
+                entityManager.flush();
+                entityManager.refresh(device, LockModeType.PESSIMISTIC_WRITE);
+                if (device.getUser().getId().equals(delivery.getNotification().getUser().getId())
+                        && sentTokenHash.equals(tokenHash(device.getPushToken()))) {
+                    device.deactivate(PushDevice.Reasons.DEVICE_NOT_REGISTERED, now);
+                }
+            }
             return 0;
         }
         if (Errors.MESSAGE_RATE_EXCEEDED.equals(error)) {
@@ -238,6 +255,15 @@ public class PushDeliveryStore {
         }
         delivery.fail(code, message, now);
         return Errors.isConfiguration(error) ? 1 : 0;
+    }
+
+    private static String tokenHash(String token) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", exception);
+        }
     }
 
     private PushDelivery leased(ClaimedPush push) {

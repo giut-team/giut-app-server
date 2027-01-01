@@ -23,6 +23,7 @@ class AuthServiceLogoutTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtProvider jwtProvider;
+    @Mock LoginSessionService loginSessionService;
     @InjectMocks AuthService authService;
 
     @Test

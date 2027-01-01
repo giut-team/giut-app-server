@@ -20,7 +20,8 @@ import java.time.Instant;
         uniqueConstraints = @UniqueConstraint(name = "uk_push_devices_installation", columnNames = "installation_id"),
         indexes = {
                 @Index(name = "idx_push_devices_user_active", columnList = "user_id, active"),
-                @Index(name = "idx_push_devices_token", columnList = "push_token")
+                @Index(name = "idx_push_devices_token", columnList = "push_token"),
+                @Index(name = "idx_push_devices_login_session", columnList = "login_session_id")
         })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -34,6 +35,13 @@ public class PushDevice {
 
     @Column(name = "installation_id", nullable = false, length = 100)
     private String installationId;
+
+    @Column(name = "login_session_id")
+    private Long loginSessionId;
+
+    public void bindLoginSession(Long sessionId) {
+        this.loginSessionId = sessionId;
+    }
 
     @Column(name = "push_token", nullable = false, length = 255)
     private String pushToken;

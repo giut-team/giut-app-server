@@ -55,14 +55,15 @@ public interface PushDeliveryRepository extends JpaRepository<PushDelivery, Long
     @Query("""
             update PushDelivery d
             set d.status = com.giut.server.notification.entity.PushDelivery.Status.SENT,
-                d.ticketId = :ticketId, d.sentAt = :now, d.receiptCheckAt = :receiptCheckAt,
+                d.ticketId = :ticketId, d.sentTokenHash = :sentTokenHash, d.sentAt = :now, d.receiptCheckAt = :receiptCheckAt,
                 d.leaseToken = null, d.leaseExpiresAt = null, d.updatedAt = :now,
                 d.errorCode = null, d.errorMessage = null
             where d.id = :id and d.status = com.giut.server.notification.entity.PushDelivery.Status.SENDING
                 and d.leaseToken = :leaseToken
             """)
     int markSentIfLeased(@Param("id") Long id, @Param("leaseToken") String leaseToken,
-                         @Param("ticketId") String ticketId, @Param("receiptCheckAt") Instant receiptCheckAt,
+                         @Param("ticketId") String ticketId, @Param("sentTokenHash") String sentTokenHash,
+                         @Param("receiptCheckAt") Instant receiptCheckAt,
                          @Param("now") Instant now);
 
     /** 발송 메시지를 만들 알림·기기·회원을 한 번에 읽는다(행마다 지연 로딩하지 않는다). */

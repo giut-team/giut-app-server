@@ -111,7 +111,7 @@ public class AuthService {
         String newRefreshToken = loginSessionService.rotate(user, claims)
                 .orElseThrow(() -> new InvalidTokenException("유효하지 않은 리프레시 토큰입니다."));
 
-        return new RefreshTokenResponse(jwtProvider.generateAccessToken(user), newRefreshToken, "Bearer");
+        return new RefreshTokenResponse(jwtProvider.generateAccessToken(user, claims.sessionId()), newRefreshToken, "Bearer");
     }
 
     @Transactional
@@ -120,6 +120,7 @@ public class AuthService {
         // 동시 로그아웃 요청이 겹쳐 증가분이 유실되지 않도록 비관적 락으로 조회한다.
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다."));
+        loginSessionService.revokeAll(userId);
         user.bumpTokenVersion();
     }
 

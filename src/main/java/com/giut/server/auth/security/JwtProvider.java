@@ -42,6 +42,10 @@ public class JwtProvider {
     }
 
     public String generateAccessToken(User user) {
+        return generateAccessToken(user, null);
+    }
+
+    public String generateAccessToken(User user, Long sessionId) {
         Date now = new Date();
         Date expiredDate = new Date(now.getTime() + accessExpirationTime);
 
@@ -49,6 +53,7 @@ public class JwtProvider {
                 .subject(String.valueOf(user.getId()))
                 .claim("role", user.getRole().name())
                 .claim("type", "access")
+                .claim("sessionId", sessionId)
                 .claim("tokenVersion", user.getTokenVersion())
                 .issuedAt(now)
                 .expiration(expiredDate)
@@ -98,20 +103,30 @@ public class JwtProvider {
     }
 
     public Authentication getAuthentication(String token) {
-        String memberName = getMemberName(token);
-        String role = getRole(token);
+        Claims claims = parseClaims(token);
+        String memberName = claims.getSubject();
+        String role = claims.get("role", String.class);
 
         UserDetails userDetails = org.springframework.security.core.userdetails.User.builder()
                 .username(memberName)
                 .password("")
-                .authorities("ROLE_" + role)
+                .authorities("ROLE_" + (role == null ? User.Role.STUDENT.name() : role))
                 .build();
 
-        return new UsernamePasswordAuthenticationToken(
+        var authentication = new UsernamePasswordAuthenticationToken(
                 userDetails,
                 "",
                 userDetails.getAuthorities()
         );
+        authentication.setDetails(new AccessSession(claims.get("sessionId", Long.class), getTokenVersion(claims)));
+        return authentication;
+    }
+
+    public static AccessSession accessSession(Authentication authentication) {
+        return (AccessSession) authentication.getDetails();
+    }
+
+    public record AccessSession(Long id, long tokenVersion) {
     }
 
     public boolean validateToken(String token) {

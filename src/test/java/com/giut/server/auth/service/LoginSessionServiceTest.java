@@ -20,8 +20,15 @@ class LoginSessionServiceTest {
         DiscordAlertService discord = mock(DiscordAlertService.class);
         IllegalStateException failure = new IllegalStateException("cleanup failed");
         doThrow(failure).when(sessions).deleteExpired(any());
+        var transactions = mock(org.springframework.transaction.support.TransactionTemplate.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.<java.util.function.Consumer<org.springframework.transaction.TransactionStatus>>getArgument(0)
+                    .accept(mock(org.springframework.transaction.TransactionStatus.class));
+            return null;
+        }).when(transactions).executeWithoutResult(any());
         LoginSessionService service =
-                new LoginSessionService(sessions, mock(JwtProvider.class), Clock.systemUTC(), discord);
+                new LoginSessionService(sessions, mock(JwtProvider.class), Clock.systemUTC(), discord,
+                        mock(com.giut.server.notification.repository.PushDeviceRepository.class), transactions);
 
         service.deleteExpired();
 

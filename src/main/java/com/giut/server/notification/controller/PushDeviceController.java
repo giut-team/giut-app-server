@@ -1,5 +1,6 @@
 package com.giut.server.notification.controller;
 
+import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.notification.dto.PushDeviceRequest;
 import com.giut.server.notification.dto.PushDeviceResponse;
 import com.giut.server.notification.service.PushDeviceService;
@@ -38,7 +39,7 @@ public class PushDeviceController {
                                                        @Valid @RequestBody PushDeviceRequest request,
                                                        Authentication authentication) {
         return ResponseEntity.ok(devices.register(Long.valueOf(authentication.getName()), installationId, request,
-                clock.instant()));
+                clock.instant(), JwtProvider.accessSession(authentication)));
     }
 
     @DeleteMapping("/{installationId}")
