@@ -23,6 +23,8 @@ import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -215,6 +217,36 @@ class PushDispatchPersistenceTest {
         assertThat(devices.findById(phone.getId()).orElseThrow().isActive()).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void oldDeviceErrorKeepsNewTokenActive(boolean receipt) {
+        PushDevice phone = device(member, "install-token-rotated", "ExpoPushToken[old]");
+        notify(member, "old-token");
+        Instant now = Instant.now().plusSeconds(1);
+        var claimed = store.claim(1, now);
+        assertThat(claimed).singleElement().satisfies(push -> assertThat(push.message().to()).isEqualTo("ExpoPushToken[old]"));
+
+        // Re-register after Expo receives the old token, before the server records either result.
+        transactions.executeWithoutResult(status -> {
+            var registered = devices.findById(phone.getId()).orElseThrow();
+            registered.refresh(registered.getUser(), "ExpoPushToken[new]", registered.getPlatform(), null, now);
+        });
+
+        if (receipt) {
+            store.recordTickets(claimed, List.of(PushTicket.ok("rotated-ticket")), now);
+            Instant later = now.plus(properties.receiptDelay());
+            store.recordReceipts(store.findReceiptDue(later),
+                    Map.of("rotated-ticket", PushReceipt.error("DeviceNotRegistered", "gone")), later);
+        } else {
+            store.recordTickets(claimed, List.of(PushTicket.error("DeviceNotRegistered", "gone")), now);
+        }
+
+        assertThat(deliveries.findById(claimed.getFirst().deliveryId()).orElseThrow().getStatus()).isEqualTo(Status.FAILED);
+        var registered = devices.findById(phone.getId()).orElseThrow();
+        assertThat(registered.isActive()).isTrue();
+        assertThat(registered.getPushToken()).isEqualTo("ExpoPushToken[new]");
+    }
+
     @Test
     void retryableRequestFailureBacksOffUntilAttemptsAreExhausted() {
         device(member, "install-member-1", "ExponentPushToken[member]");
@@ -325,7 +357,7 @@ class PushDispatchPersistenceTest {
         Instant now = Instant.now().plusSeconds(1);
         var claimed = store.claim(1, now).getFirst();
         int wrongLease = transactions.execute(status -> deliveries.markSentIfLeased(
-                claimed.deliveryId(), "wrong-lease", "wrong-ticket", now.plus(properties.receiptDelay()), now));
+                claimed.deliveryId(), "wrong-lease", "wrong-ticket", null, now.plus(properties.receiptDelay()), now));
         assertThat(wrongLease).isZero();
         assertThat(deliveries.findById(claimed.deliveryId()).orElseThrow().getStatus()).isEqualTo(Status.SENDING);
 
@@ -335,7 +367,7 @@ class PushDispatchPersistenceTest {
             ReflectionTestUtils.setField(delivery, "status", Status.PENDING);
         });
         int wrongStatus = transactions.execute(status -> deliveries.markSentIfLeased(
-                claimed.deliveryId(), claimed.leaseToken(), "wrong-ticket", now.plus(properties.receiptDelay()), now));
+                claimed.deliveryId(), claimed.leaseToken(), "wrong-ticket", null, now.plus(properties.receiptDelay()), now));
         assertThat(wrongStatus).isZero();
         assertThat(deliveries.findById(claimed.deliveryId()).orElseThrow().getStatus()).isEqualTo(Status.PENDING);
         transactions.executeWithoutResult(status -> {
@@ -344,10 +376,10 @@ class PushDispatchPersistenceTest {
         });
 
         int success = transactions.execute(status -> deliveries.markSentIfLeased(
-                claimed.deliveryId(), claimed.leaseToken(), "valid-ticket", now.plus(properties.receiptDelay()), now));
+                claimed.deliveryId(), claimed.leaseToken(), "valid-ticket", null, now.plus(properties.receiptDelay()), now));
         assertThat(success).isEqualTo(1);
         int alreadySent = transactions.execute(status -> deliveries.markSentIfLeased(
-                claimed.deliveryId(), claimed.leaseToken(), "another-ticket", now.plus(properties.receiptDelay()), now));
+                claimed.deliveryId(), claimed.leaseToken(), "another-ticket", null, now.plus(properties.receiptDelay()), now));
         assertThat(alreadySent).isZero();
         var delivery = deliveries.findById(claimed.deliveryId()).orElseThrow();
         assertThat(delivery.getStatus()).isEqualTo(Status.SENT);
