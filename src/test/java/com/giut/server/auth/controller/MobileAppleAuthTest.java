@@ -4,6 +4,7 @@ import com.giut.server.auth.entity.AppleRefreshToken;
 import com.giut.server.auth.repository.AppleRefreshTokenRepository;
 import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.service.AppleClientSecretProvider;
+import com.giut.server.global.alert.RequestSteps;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserEmailEncryptor;
@@ -260,6 +261,20 @@ class MobileAppleAuthTest {
                         tokenResponse(identityToken(MOBILE_CLIENT_ID, null, "001234.other-user.0002", 600))),
                 arguments("JWT 형식이 아닌 토큰", "not-a-jwt", HttpStatus.OK, exchanged),
                 arguments("Apple이 거절한 인가 코드", validAppToken(), HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}"));
+    }
+
+    @Test
+    void recordsLoginStepsInOrderIncludingTheFailedOne() throws Exception {
+        stubAppleToken(HttpStatus.OK, tokenResponse(validExchangedToken()));
+        MvcResult success = mvc.perform(mobileLoginRequest(validAppToken())).andExpect(status().isOk()).andReturn();
+        assertThat(RequestSteps.of(success.getRequest())).extracting(RequestSteps.Step::name)
+                .containsExactly("ID 토큰 확인", "토큰 교환", "교환한 토큰 확인", "회원 처리");
+
+        stubAppleToken(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}");
+        MvcResult failure = mvc.perform(mobileLoginRequest(validAppToken()))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertThat(RequestSteps.of(failure.getRequest())).extracting(RequestSteps.Step::name)
+                .containsExactly("ID 토큰 확인", "토큰 교환");
     }
 
     /** 로그인 응답의 본문과 헤더. */

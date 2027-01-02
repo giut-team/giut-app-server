@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.exception.KakaoApiException;
+import com.giut.server.global.alert.RequestSteps;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -76,7 +77,7 @@ public class KakaoService {
         }
 
         String failureMessage = "카카오 액세스 토큰 정보 조회에 실패했습니다.";
-        JsonObject tokenInfo = requestJson(webClient.get().uri(KAKAO_TOKEN_INFO_URL)
+        JsonObject tokenInfo = requestJson("토큰 확인", webClient.get().uri(KAKAO_TOKEN_INFO_URL)
                 .headers(headers -> headers.setBearerAuth(kakaoAccessToken)), failureMessage, true);
         if (requiredLong(tokenInfo, "app_id", failureMessage) != appId
                 || requiredLong(tokenInfo, "expires_in", failureMessage) <= 0) {
@@ -120,7 +121,8 @@ public class KakaoService {
     }
 
     private LoginResponse loginMember(KakaoUserInfo userInfo) {
-        return LoginConflictRetry.login("Kakao", () -> kakaoAccountService.login(userInfo));
+        return RequestSteps.measure("회원 처리",
+                () -> LoginConflictRetry.login("Kakao", () -> kakaoAccountService.login(userInfo)));
     }
 
     private String getAccessToken(String authorizationCode) {
@@ -133,13 +135,13 @@ public class KakaoService {
             form.add("client_secret", clientSecret);
         }
 
-        JsonObject tokenResponse = requestJson(webClient.post().uri(KAKAO_TOKEN_URL)
+        JsonObject tokenResponse = requestJson("토큰 발급", webClient.post().uri(KAKAO_TOKEN_URL)
                 .body(BodyInserters.fromFormData(form)), "카카오 토큰 발급에 실패했습니다.", false);
         return requiredString(tokenResponse, "access_token", "카카오 액세스 토큰이 없습니다.");
     }
 
     private KakaoUserInfo getUserInfo(String accessToken, boolean validateClientToken) {
-        JsonObject response = requestJson(webClient.get().uri(KAKAO_USER_INFO_URL)
+        JsonObject response = requestJson("사용자 정보", webClient.get().uri(KAKAO_USER_INFO_URL)
                 .headers(headers -> headers.setBearerAuth(accessToken)),
                 "카카오 사용자 정보 조회에 실패했습니다.", validateClientToken);
         String providerId = requiredString(response, "id", "카카오 사용자 식별자가 없습니다.");
@@ -161,10 +163,11 @@ public class KakaoService {
     }
 
     /** validateClientToken이면 앱이 보낸 토큰을 검사하는 호출이라, 카카오가 토큰을 거절하면 401로 돌려준다. */
-    private JsonObject requestJson(WebClient.RequestHeadersSpec<?> request, String failureMessage,
+    private JsonObject requestJson(String step, WebClient.RequestHeadersSpec<?> request, String failureMessage,
                                    boolean validateClientToken) {
         try {
-            String body = request.retrieve().bodyToMono(String.class).block(KAKAO_REQUEST_TIMEOUT);
+            String body = RequestSteps.measure(step,
+                    () -> request.retrieve().bodyToMono(String.class).block(KAKAO_REQUEST_TIMEOUT));
             return JsonParser.parseString(body).getAsJsonObject();
         } catch (WebClientResponseException e) {
             if (validateClientToken && isRejectedToken(e)) {
