@@ -3,6 +3,7 @@ package com.giut.server.auth.controller;
 import com.giut.server.auth.entity.LoginSession;
 import com.giut.server.auth.repository.LoginSessionRepository;
 import com.giut.server.auth.security.JwtProvider;
+import com.giut.server.global.alert.RequestSteps;
 import com.giut.server.user.entity.User;
 import com.giut.server.user.repository.UserRepository;
 import com.giut.server.user.service.UserEmailEncryptor;
@@ -198,6 +199,21 @@ class MobileKakaoAuthTest {
         mvc.perform(mobileLoginRequest())
                 .andExpect(status().is(expectedStatus));
         assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void recordsLoginStepsInOrderIncludingTheFailedOne() throws Exception {
+        stubKakao(HttpMethod.GET, TOKEN_INFO, KAKAO_TOKEN, HttpStatus.OK,
+                "{\"app_id\":1234,\"expires_in\":3600,\"id\":1234567890123456789}");
+        stubKakao(HttpMethod.GET, USER_INFO, KAKAO_TOKEN, HttpStatus.OK, KAKAO_USER);
+        MvcResult success = mvc.perform(mobileLoginRequest()).andExpect(status().isOk()).andReturn();
+        assertThat(RequestSteps.of(success.getRequest())).extracting(RequestSteps.Step::name)
+                .containsExactly("토큰 확인", "사용자 정보", "회원 처리");
+
+        stubKakao(HttpMethod.GET, USER_INFO, KAKAO_TOKEN, HttpStatus.INTERNAL_SERVER_ERROR, "{}");
+        MvcResult failure = mvc.perform(mobileLoginRequest()).andExpect(status().isBadGateway()).andReturn();
+        assertThat(RequestSteps.of(failure.getRequest())).extracting(RequestSteps.Step::name)
+                .containsExactly("토큰 확인", "사용자 정보");
     }
 
     @Test

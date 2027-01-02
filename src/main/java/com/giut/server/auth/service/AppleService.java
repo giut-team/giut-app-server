@@ -6,6 +6,7 @@ import com.giut.server.auth.dto.response.LoginResponse;
 import com.giut.server.auth.exception.AuthenticationFailedException;
 import com.giut.server.auth.exception.AppleApiException;
 import com.giut.server.auth.security.AppleJwtValidator;
+import com.giut.server.global.alert.RequestSteps;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -74,10 +75,12 @@ public class AppleService {
             // 프런트가 전달한 콜백 identity token은 nonce로 재전송 공격을 막을 수 있지만 위조된 값일 수 있다.
             // authorizationCode를 Apple 서버와 직접 교환해 받은 두 번째 identity token은 nonce는 없지만
             // 신뢰할 수 있는 채널에서 왔으므로, 두 토큰의 sub(Apple 사용자 ID)가 같은지 교차 검증한다.
-            Map<String, Object> callbackClaims = appleJwtValidator.validateAndGetClaims(identityToken, clientId, expectedNonce);
-            AppleTokenClient.AppleTokenResponse tokenResponse = appleTokenClient.exchangeAuthorizationCode(
-                    authorizationCode, clientId, redirectUri);
-            Map<String, Object> claims = appleJwtValidator.validateAndGetClaims(tokenResponse.identityToken(), clientId);
+            Map<String, Object> callbackClaims = RequestSteps.measure("ID 토큰 확인",
+                    () -> appleJwtValidator.validateAndGetClaims(identityToken, clientId, expectedNonce));
+            AppleTokenClient.AppleTokenResponse tokenResponse = RequestSteps.measure("토큰 교환",
+                    () -> appleTokenClient.exchangeAuthorizationCode(authorizationCode, clientId, redirectUri));
+            Map<String, Object> claims = RequestSteps.measure("교환한 토큰 확인",
+                    () -> appleJwtValidator.validateAndGetClaims(tokenResponse.identityToken(), clientId));
 
             String callbackAppleUserId = appleJwtValidator.extractAppleUserId(callbackClaims);
             String appleUserId = appleJwtValidator.extractAppleUserId(claims);
@@ -86,8 +89,9 @@ public class AppleService {
             }
 
             String email = appleJwtValidator.extractEmail(claims);
-            return LoginConflictRetry.login("Apple", () -> appleAccountService.login(
-                    appleUserId, email, fullName, clientId, tokenResponse.refreshToken()));
+            return RequestSteps.measure("회원 처리",
+                    () -> LoginConflictRetry.login("Apple", () -> appleAccountService.login(
+                            appleUserId, email, fullName, clientId, tokenResponse.refreshToken())));
         } catch (AuthenticationFailedException e) {
             throw e;
         } catch (IllegalArgumentException | ParseException e) {

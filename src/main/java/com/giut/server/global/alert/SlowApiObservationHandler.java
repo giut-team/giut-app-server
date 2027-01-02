@@ -79,7 +79,7 @@ public class SlowApiObservationHandler implements ObservationHandler<ServerReque
             int status = request != null && request.isAsyncStarted() && !response.isCommitted()
                     ? 0 : response.getStatus();
             alerts.notifySlowRequest(sample.method(), context.getPathPattern(), status,
-                    nanoTime.getAsLong() - sample.startedNanos());
+                    nanoTime.getAsLong() - sample.startedNanos(), RequestSteps.of(request));
         } catch (RuntimeException error) {
             // Monitoring failure must not replace the API's response or exception.
             logger.warn("느린 API 알림 관측 처리 실패; 원래 응답은 유지합니다.");

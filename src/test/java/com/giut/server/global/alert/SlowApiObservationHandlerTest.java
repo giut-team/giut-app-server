@@ -7,6 +7,7 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -41,7 +42,7 @@ class SlowApiObservationHandlerTest {
         handler.onStop(context);
 
         verify(alerts, times(1)).notifySlowRequest("POST", "/api/profile/shares/{token}", 201,
-                TimeUnit.MILLISECONDS.toNanos(2345));
+                TimeUnit.MILLISECONDS.toNanos(2345), List.of());
     }
 
     @Test
@@ -56,7 +57,7 @@ class SlowApiObservationHandlerTest {
         var preflight = context("OPTIONS", "/api/profile");
         handler.onStart(preflight);
         handler.onStop(preflight);
-        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong());
+        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -66,7 +67,7 @@ class SlowApiObservationHandlerTest {
         handler.onStart(context);
         handler.onStop(context);
         handler.onStop(context("GET", "/api/profile"));
-        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong());
+        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -75,7 +76,7 @@ class SlowApiObservationHandlerTest {
         handler.onStart(context);
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(3));
         handler.onStop(context);
-        verify(alerts).notifySlowRequest("GET", null, 200, TimeUnit.SECONDS.toNanos(3));
+        verify(alerts).notifySlowRequest("GET", null, 200, TimeUnit.SECONDS.toNanos(3), List.of());
     }
 
     @Test
@@ -89,7 +90,7 @@ class SlowApiObservationHandlerTest {
         handler.onStart(ws);
         ws.getResponse().setStatus(101);
         handler.onStop(ws);
-        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong());
+        verify(alerts, never()).notifySlowRequest(any(), any(), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -103,7 +104,7 @@ class SlowApiObservationHandlerTest {
         request.startAsync(request, response);
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(3));
         handler.onStop(context);
-        verify(alerts).notifySlowRequest("GET", "/api/async", 0, TimeUnit.SECONDS.toNanos(3));
+        verify(alerts).notifySlowRequest("GET", "/api/async", 0, TimeUnit.SECONDS.toNanos(3), List.of());
     }
 
     @Test
@@ -111,7 +112,7 @@ class SlowApiObservationHandlerTest {
         var context = context("GET", "/api/profile");
         handler.onStart(context);
         doThrow(new IllegalStateException("private-detail")).when(alerts)
-                .notifySlowRequest(any(), any(), anyInt(), anyLong());
+                .notifySlowRequest(any(), any(), anyInt(), anyLong(), any());
         assertThatCode(() -> handler.onStop(context)).doesNotThrowAnyException();
     }
 

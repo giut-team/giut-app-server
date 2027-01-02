@@ -76,7 +76,8 @@ public class SlowApiAlertService {
         return enabled && webhook != null;
     }
 
-    public void notifySlowRequest(String method, String route, int status, long elapsedNanos) {
+    public void notifySlowRequest(String method, String route, int status, long elapsedNanos,
+                                  List<RequestSteps.Step> steps) {
         long routeThresholdMillis = thresholdMillisFor(route);
         if (!isActive() || elapsedNanos < TimeUnit.MILLISECONDS.toNanos(routeThresholdMillis)) {
             return;
@@ -90,13 +91,15 @@ public class SlowApiAlertService {
                     .contains(method) ? method : "OTHER";
             String safeRoute = safeRoute(route);
             String statusLabel = status >= 100 && status <= 599 ? Integer.toString(status) : "미확정";
+            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
             String content = "🐢 **기웃 API 응답 지연 알림**"
                     + "\n환경: " + environment
                     + "\n관측 시각(UTC): " + Instant.now(clock)
                     + "\nHTTP: " + safeMethod + " " + safeRoute
                     + "\n응답 상태(관측 시점): " + statusLabel
-                    + "\n서버 처리 시간: " + TimeUnit.NANOSECONDS.toMillis(elapsedNanos) + "ms"
+                    + "\n서버 처리 시간: " + elapsedMillis + "ms"
                     + " (기준: " + routeThresholdMillis + "ms)"
+                    + stepsLine(steps, elapsedMillis)
                     + (omitted > 0 ? "\n전송 제한·실패로 생략된 추가 느린 요청: " + omitted + "건" : "")
                     + "\nSQL·외부 API·커넥션 대기 등 원인은 별도 확인이 필요합니다.";
             sender.send(webhook, content)
@@ -114,6 +117,21 @@ public class SlowApiAlertService {
     private long thresholdMillisFor(String route) {
         Long routeThreshold = route == null ? null : ROUTE_THRESHOLD_MILLIS.get(route);
         return routeThreshold == null ? thresholdMillis : Math.max(thresholdMillis, routeThreshold);
+    }
+
+    /** 적힌 시간을 더하면 전체와 같도록, 재지 않은 시간은 표시하는 ms끼리 빼서 구한다. */
+    private static String stepsLine(List<RequestSteps.Step> steps, long elapsedMillis) {
+        if (steps.isEmpty()) {
+            return "";
+        }
+        StringBuilder line = new StringBuilder("\n단계: ");
+        long rest = elapsedMillis;
+        for (RequestSteps.Step step : steps) {
+            long stepMillis = TimeUnit.NANOSECONDS.toMillis(step.elapsedNanos());
+            rest -= stepMillis;
+            line.append(step.name()).append(' ').append(stepMillis).append("ms, ");
+        }
+        return line.append("그 외 ").append(rest).append("ms").toString();
     }
 
     private synchronized Long claimSlot(long now) {
