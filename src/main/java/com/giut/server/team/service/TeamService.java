@@ -597,6 +597,11 @@ public class TeamService {
         validateTeamLeader(team, leaderUserId);
 
         TeamApplication application = findPendingApplication(teamId, applicationId);
+
+        if (application.getType() != TeamApplication.Type.APPLICATION) {
+            throw new ConflictException("참가 신청이 아닙니다.");
+        }
+
         application.reject(reason, clock.instant());
         teamNotifier.notifyRequest(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
         return TeamApplicationResponse.of(application, findAnswerResponses(application));
@@ -707,6 +712,11 @@ public class TeamService {
     public void cancelApplication(Long userId, Long teamId, Long applicationId) {
         findTeamForUpdate(teamId);
         TeamApplication application = findPendingApplication(teamId, applicationId);
+
+        if (application.getType() != TeamApplication.Type.APPLICATION) {
+            throw new ConflictException("참가 신청이 아닙니다.");
+        }
+
         if (!application.getUserId().equals(userId)) {
             throw new IllegalArgumentException("본인의 참가 신청만 취소할 수 있습니다.");
         }

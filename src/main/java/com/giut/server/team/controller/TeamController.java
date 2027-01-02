@@ -395,6 +395,7 @@ public class TeamController {
     @Operation(summary = "팀 참가 신청 취소", description = "신청자가 자신의 승인 대기 중인 참가 신청을 취소합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "신청 취소 성공")
+    @ApiResponse(responseCode = "409", description = "참가 신청이 아닌 합류 제안의 번호")
     public ResponseEntity<Void> cancelApplication(
             Authentication authentication,
             @PathVariable Long teamId,
@@ -513,6 +514,11 @@ public class TeamController {
                             schema = @Schema(implementation = TeamApplicationResponse.class),
                             examples = @ExampleObject(value = "{\"applicationId\":1,\"teamId\":1,\"userId\":15,\"message\":\"백엔드 개발로 참여하고 싶습니다.\",\"status\":\"REJECTED\",\"appliedAt\":\"2026-09-08T10:40:00Z\",\"decidedAt\":\"2026-09-08T10:45:00Z\",\"answers\":[{\"questionId\":1,\"question\":\"이 팀에 지원한 이유를 알려주세요.\",\"answer\":\"서울시 공공데이터를 다뤄본 경험이 있습니다.\",\"displayOrder\":1}]}")
                     )
+            ),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "참가 신청이 아닌 합류 제안의 번호",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"참가 신청이 아닙니다.\",\"code\":409}"))
             ),
             @ApiResponse(
                     responseCode = "403",
