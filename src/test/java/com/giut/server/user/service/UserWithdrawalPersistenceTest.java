@@ -359,6 +359,28 @@ class UserWithdrawalPersistenceTest {
     }
 
     @Test
+    void closesExpiredRecruitmentAndTransfersToAnExistingLeader() throws Exception {
+        Instant cutoff = Instant.parse("2020-01-02T00:00:00Z");
+        Competition competition = competitions.saveAndFlush(Competition.create("마감된 공모전",
+                Competition.Category.WEB_MOBILE_IT, null, null, "소개", cutoff.minusSeconds(86400), cutoff,
+                Competition.PublicationStatus.PUBLISHED, Competition.VerificationStatus.MANUALLY_VERIFIED, null));
+        Team team = teams.saveAndFlush(newTeam(competition, target));
+        Team otherTeam = teams.saveAndFlush(newTeam(competition, viewer));
+        TeamMember outgoing = teamMembers.saveAndFlush(TeamMember.createLeader(team.getId(), target.getId()));
+        TeamMember successor = teamMembers.saveAndFlush(TeamMember.createMember(team.getId(), viewer.getId(), "BACKEND"));
+
+        mvc.perform(as(target, delete(PATH))).andExpect(status().isNoContent());
+
+        Team transferred = teams.findById(team.getId()).orElseThrow();
+        assertThat(transferred.getStatus()).isEqualTo(Team.Status.CLOSED);
+        assertThat(transferred.getLeader().getId()).isEqualTo(viewer.getId());
+        assertThat(teams.findById(otherTeam.getId()).orElseThrow().getStatus()).isEqualTo(Team.Status.RECRUITING);
+        assertThat(teamMembers.findById(outgoing.getId()).orElseThrow().getStatus()).isEqualTo(TeamMember.Status.LEFT);
+        assertThat(teamMembers.findById(successor.getId()).orElseThrow().getRole()).isEqualTo(TeamMember.Role.LEADER);
+        assertThat(users.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(User.Status.DELETED);
+    }
+
+    @Test
     void conflictOnLaterTeamRollsBackEarlierTransfersAndPendingRecords() throws Exception {
         Competition firstCompetition = competition();
         Competition secondCompetition = competition();

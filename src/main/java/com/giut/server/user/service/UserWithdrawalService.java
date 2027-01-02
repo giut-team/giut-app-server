@@ -23,6 +23,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -38,6 +40,7 @@ public class UserWithdrawalService {
     private final UserProfileRepository userProfileRepository;
     private final AppleRefreshTokenRepository appleRefreshTokenRepository;
     private final PlatformTransactionManager transactionManager;
+    private final Clock clock;
 
     public void withdraw(Long userId) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -72,6 +75,11 @@ public class UserWithdrawalService {
             Team team = teamRepository.findByIdForUpdate(teamId).orElseThrow();
             if (team.getStatus() == Team.Status.ARCHIVED || !team.getLeader().getId().equals(userId)) {
                 continue;
+            }
+            Instant applicationEndAt = team.getCompetition().getApplicationEndAt();
+            if (team.getStatus() == Team.Status.RECRUITING
+                    && applicationEndAt != null && !applicationEndAt.isAfter(clock.instant())) {
+                team.closeRecruitment();
             }
             var candidates = teamMemberRepository.findAllByTeamIdAndStatus(teamId, TeamMember.Status.ACTIVE).stream()
                     .filter(member -> !member.getUserId().equals(userId))
