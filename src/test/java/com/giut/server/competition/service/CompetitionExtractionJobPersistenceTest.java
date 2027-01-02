@@ -313,7 +313,7 @@ class CompetitionExtractionJobPersistenceTest {
                 .andExpect(jsonPath("$.result.status").value("NEEDS_REVIEW"))
                 .andExpect(jsonPath("$.result.draft.title").value("학생 공모전"))
                 .andExpect(jsonPath("$.result.draft.category").value("WEB_MOBILE_IT"))
-                .andExpect(jsonPath("$.result.draft.activityType").value("COMPETITION"))
+                .andExpect(jsonPath("$.result.draft.activityType").value("CONTEST"))
                 .andExpect(jsonPath("$.result.draft.applicationStartAt").value("2098-12-31T15:00:00Z"))
                 .andExpect(jsonPath("$.result.draft.urls[0].primary").value(true))
                 .andExpect(jsonPath("$.result.requiredInputs[0].field").value("applicationEndAt"))

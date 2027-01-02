@@ -42,8 +42,8 @@ public class Competition extends BaseTimeEntity {
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "activity_type", length = 30, nullable = false)
-    @ColumnDefault("'COMPETITION'")
-    private ActivityType activityType = ActivityType.COMPETITION;
+    @ColumnDefault("'CONTEST'")
+    private ActivityType activityType = ActivityType.CONTEST;
 
     @Column(name = "host_organization", length = 150)
     private String hostOrganization;
@@ -265,7 +265,7 @@ public class Competition extends BaseTimeEntity {
     @Getter
     @RequiredArgsConstructor
     public enum ActivityType {
-        COMPETITION("공모전"), CONTEST("경진대회"), HACKATHON("해커톤"),
+        CONTEST("공모전"), COMPETITION("경진대회"), HACKATHON("해커톤"),
         SUPPORTERS("서포터즈"), VOLUNTEERING("봉사"), STARTUP("창업"),
         EDUCATION_PROGRAM("교육/프로그램"), OVERSEAS_EXPLORATION("해외탐방"),
         EVENT_NETWORKING("행사/네트워킹"), ETC("기타"), NOT_ACTIVITY("참여 가능한 활동이 아님");

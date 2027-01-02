@@ -193,11 +193,11 @@ class AdminCompetitionListPersistenceTest {
                  "targetParticipants":"대학생", "publicationStatus":"DRAFT", "applicationEndAt":"2099-01-01T00:00:00Z",
                  "urls":[{"type":"RECRUITMENT","url":"https://example.com/created-post","primary":true}]}
                 """))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.activityType").value("COMPETITION"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.activityType").value("CONTEST"))
                 .andExpect(jsonPath("$.activityTypeName").value("공모전"))
                 .andExpect(jsonPath("$.registrationSource").value("ADMIN"));
         Competition created = competitions.findAll().getFirst();
-        assertThat(created.getActivityType()).isEqualTo(Competition.ActivityType.COMPETITION);
+        assertThat(created.getActivityType()).isEqualTo(Competition.ActivityType.CONTEST);
         mvc.perform(as(admin, get(PATH)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(10))

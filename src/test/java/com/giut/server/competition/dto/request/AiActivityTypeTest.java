@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AiActivityTypeTest {
     @ParameterizedTest
-    @CsvSource({"CONTEST,COMPETITION", "COMPETITION,CONTEST", "HACKATHON,HACKATHON", "SUPPORTERS,SUPPORTERS",
+    @CsvSource({"CONTEST,CONTEST", "COMPETITION,COMPETITION", "HACKATHON,HACKATHON", "SUPPORTERS,SUPPORTERS",
             "VOLUNTEER,VOLUNTEERING", "STARTUP,STARTUP", "EDUCATION,EDUCATION_PROGRAM",
             "OVERSEAS_EXPERIENCE,OVERSEAS_EXPLORATION", "NETWORKING,EVENT_NETWORKING", "ETC,ETC"})
     void convertsExternalAiTypeToExistingInternalCode(AiActivityType external, Competition.ActivityType internal) {

@@ -293,7 +293,7 @@ class AiCompetitionControllerTest {
         mvc.perform(post(PATH + "/batch").header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(batch))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].activityType").value("HACKATHON"))
-                .andExpect(jsonPath("$[1].activityType").value("COMPETITION"))
+                .andExpect(jsonPath("$[1].activityType").value("CONTEST"))
                 .andExpect(jsonPath("$[0].publicationStatus").value("DRAFT"))
                 .andExpect(jsonPath("$[0].verificationStatus").value("MANUAL_REVIEW_PENDING"))
                 .andExpect(jsonPath("$[0].registrationSource").value("AI"))
@@ -430,10 +430,10 @@ class AiCompetitionControllerTest {
                 .andExpect(jsonPath("$.competitions[0].category").value("AI_DATA"))
                 .andExpect(jsonPath("$.competitions[0].activityTypeName").value("해커톤"))
                 .andExpect(jsonPath("$.competitions[0].categoryName").value("AI/데이터"));
-        mvc.perform(get("/api/competitions").param("activityType", "COMPETITION").param("category", "AI_DATA")
+        mvc.perform(get("/api/competitions").param("activityType", "CONTEST").param("category", "AI_DATA")
                         .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.competitions[0].activityType").value("COMPETITION"));
+                .andExpect(jsonPath("$.competitions[0].activityType").value("CONTEST"));
     }
 
     @Test
@@ -492,7 +492,7 @@ class AiCompetitionControllerTest {
         mvc.perform(post(PATH).header("X-AI-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.category").value("AI_DATA"))
-                .andExpect(jsonPath("$.activityType").value("COMPETITION"))
+                .andExpect(jsonPath("$.activityType").value("CONTEST"))
                 .andExpect(jsonPath("$.isForEnrolledOnly").value(false))
                 .andExpect(jsonPath("$.isTeam").value(true));
         var saved = competitions.findAll().getFirst();
@@ -555,7 +555,7 @@ class AiCompetitionControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].category").value("AI_DATA"))
-                .andExpect(jsonPath("$[0].activityType").value("COMPETITION"))
+                .andExpect(jsonPath("$[0].activityType").value("CONTEST"))
                 .andExpect(jsonPath("$[1].category").value("WEB_MOBILE_IT"))
                 .andExpect(jsonPath("$[1].activityType").value("HACKATHON"));
         assertThat(competitions.count()).isEqualTo(2);

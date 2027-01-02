@@ -14,6 +14,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.ContextConsumer;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -159,6 +161,35 @@ class FlywayMigrationMySqlTest {
                         """)).isEqualTo("varchar(512):NO");
                 assertThat(readUsers(connection)).isEqualTo(USERS);
                 assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,55:SQL:1");
+            });
+        }
+    }
+
+    @Test
+    void activityCodeMigrationSwapsOnlyTheTwoCodesAndDoesNotSwapAgainAfterManualRollout() throws Exception {
+        String fileName = "V56__swap_contest_and_competition_codes.sql";
+        Path release = releaseWithActualFile(fileName);
+
+        for (boolean manuallyApplied : new boolean[]{false, true}) {
+            withExistingDatabase((connection, schema) -> {
+                execute(connection, """
+                        CREATE TABLE competitions (id BIGINT PRIMARY KEY,
+                            activity_type VARCHAR(30) NOT NULL DEFAULT 'COMPETITION')
+                        """);
+                execute(connection, "INSERT INTO competitions VALUES (1, 'COMPETITION'), (2, 'CONTEST'), (3, 'HACKATHON')");
+                if (manuallyApplied) {
+                    ScriptUtils.executeSqlScript(connection, new FileSystemResource(release.resolve(fileName)));
+                }
+
+                start(schema, ROOT, release, context -> assertThat(context).hasNotFailed());
+
+                assertThat(read(connection, "SELECT GROUP_CONCAT(id, ':', activity_type ORDER BY id) FROM competitions"))
+                        .isEqualTo("1:CONTEST,2:COMPETITION,3:HACKATHON");
+                assertThat(read(connection, """
+                        SELECT CONCAT(column_type, ':', is_nullable, ':', column_default) FROM information_schema.columns
+                        WHERE table_schema = DATABASE() AND table_name = 'competitions' AND column_name = 'activity_type'
+                        """)).isEqualTo("varchar(30):NO:CONTEST");
+                assertThat(readHistory(connection)).isEqualTo(baseline + ":BASELINE:1,56:SQL:1");
             });
         }
     }
