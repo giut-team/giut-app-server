@@ -1,6 +1,10 @@
 package com.giut.server.team.service;
 
 import com.giut.server.global.exception.ConflictException;
+import com.giut.server.global.exception.ServiceUnavailableException;
+import com.giut.server.profile.dto.request.CreateProfileReportRequest;
+import com.giut.server.profile.dto.response.ProfileReportResponse;
+import com.giut.server.profile.service.ProfileReportService;
 import com.giut.server.team.dto.response.ApproveTeamApplicationResponse;
 import com.giut.server.team.dto.response.TeamDetailResponse;
 import com.giut.server.team.dto.response.TeamInviteJoinResponse;
@@ -12,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** 팀 행을 잠근 채 다른 회원 행도 잠그는 요청을, 교착이 나면 처음부터 다시 실행한다. */
@@ -20,9 +25,17 @@ import java.util.function.Supplier;
 public class TeamJoinService {
     private final TeamService teamService;
     private final UserBlockService userBlockService;
+    private final ProfileReportService profileReportService;
 
     public UserBlockResponse block(Long currentUserId, Long targetUserId) {
         return retry(() -> userBlockService.block(currentUserId, targetUserId));
+    }
+
+    /** 앱이 409를 모두 "이미 신고한 프로필"로 안내하므로, 계속 겹쳐 접수하지 못하면 503으로 구분한다. */
+    public ProfileReportResponse reportProfile(
+            Long reporterId, Long targetUserId, CreateProfileReportRequest request) {
+        return retry(() -> profileReportService.reportPublicProfile(reporterId, targetUserId, request),
+                exception -> new ServiceUnavailableException("다른 요청과 겹쳐 신고하지 못했습니다. 잠시 후 다시 시도해 주세요."));
     }
 
     public ApproveTeamApplicationResponse approveApplication(
@@ -57,13 +70,18 @@ public class TeamJoinService {
     }
 
     private <T> T retry(Supplier<T> operation) {
+        return retry(operation, exception ->
+                new ConflictException("다른 요청과 겹쳤습니다. 잠시 후 다시 시도해 주세요.", exception));
+    }
+
+    private <T> T retry(Supplier<T> operation, Function<RuntimeException, RuntimeException> onExhausted) {
         // Each call goes through a transactional proxy and rolls back before retrying.
         for (int attempt = 1; ; attempt++) {
             try {
                 return operation.get();
             } catch (PessimisticLockingFailureException | PessimisticLockException | LockTimeoutException exception) {
                 if (attempt == 3) {
-                    throw new ConflictException("다른 요청과 겹쳤습니다. 잠시 후 다시 시도해 주세요.", exception);
+                    throw onExhausted.apply(exception);
                 }
             }
         }

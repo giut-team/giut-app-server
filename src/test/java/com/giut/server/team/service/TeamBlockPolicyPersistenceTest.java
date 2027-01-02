@@ -3,6 +3,11 @@ package com.giut.server.team.service;
 import com.giut.server.auth.security.JwtProvider;
 import com.giut.server.competition.entity.Competition;
 import com.giut.server.competition.repository.CompetitionRepository;
+import com.giut.server.profile.dto.request.CreateProfileReportRequest;
+import com.giut.server.profile.entity.ProfileReport;
+import com.giut.server.profile.entity.UserProfile;
+import com.giut.server.profile.repository.ProfileReportRepository;
+import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.dto.response.TeamApplicationResponse;
 import com.giut.server.team.dto.response.TeamInviteLinkResponse;
@@ -57,6 +62,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "DISCORD_ALERT_WEBHOOK_URL=",
         "DISCORD_SLOW_API_WEBHOOK_URL=",
+        "DISCORD_PROFILE_REPORT_ENABLED=false",
         "app.team-invite.frontend-base-url=https://example.com",
         "app.ai-extraction.jobs.worker-enabled=false",
         "app.push.worker-enabled=false"
@@ -68,6 +74,7 @@ class TeamBlockPolicyPersistenceTest {
             new ApplyTeamRequest(ROLE_CODE, null, List.of(), null, List.of());
 
     @Autowired TeamService teamService;
+    @Autowired TeamJoinService teamJoinService;
     @Autowired UserBlockService blockService;
     @Autowired UserRepository users;
     @Autowired UserBlockRepository blocks;
@@ -77,6 +84,8 @@ class TeamBlockPolicyPersistenceTest {
     @Autowired TeamRecruitmentRepository recruitments;
     @Autowired TeamApplicationRepository applications;
     @Autowired TeamInviteLinkRepository inviteLinks;
+    @Autowired UserProfileRepository profiles;
+    @Autowired ProfileReportRepository reports;
     @Autowired WebApplicationContext context;
     @Autowired JwtProvider jwt;
     @MockitoSpyBean Clock clock;
@@ -185,6 +194,21 @@ class TeamBlockPolicyPersistenceTest {
     }
 
     @Test
+    void reportBlocksTheTargetAndCancelsPendingRequestsInBothDirections() {
+        createPublicProfile(other);
+        TeamApplication applied = pendingApplication(team, other);
+        TeamApplication leaderAppliedToOther = pendingApplication(createTeam(other), leader);
+
+        Long reportId = teamJoinService.reportProfile(leader.getId(), other.getId(),
+                new CreateProfileReportRequest(ProfileReport.Reason.OTHER, null)).id();
+
+        assertThat(reports.existsById(reportId)).isTrue();
+        assertThat(blocks.existsByBlocker_IdAndBlockedUser_Id(leader.getId(), other.getId())).isTrue();
+        assertThat(List.of(statusOf(applied), statusOf(leaderAppliedToOther)))
+                .containsOnly(TeamApplication.Status.CANCELED);
+    }
+
+    @Test
     void unblockDoesNotRestoreCanceledRequestAndAllowsNewOnes() {
         TeamApplication canceled = pendingApplication(team, other);
         blockService.block(leader.getId(), other.getId());
@@ -273,6 +297,12 @@ class TeamBlockPolicyPersistenceTest {
 
     private String tokenFrom(TeamInviteLinkResponse link) {
         return URI.create(link.inviteUrl()).getFragment().substring("token=".length());
+    }
+
+    private void createPublicProfile(User owner) {
+        profiles.saveAndFlush(UserProfile.create(owner,
+                UserProfile.DepartmentType.COMPUTER_SCIENCE, UserProfile.ActivityStatus.LOOKING_FOR_TEAM,
+                (short) 3, null, null, "소개", true, "[\"DEVELOPMENT\"]"));
     }
 
     private Team createTeam(User owner) {

@@ -8,6 +8,7 @@ import com.giut.server.profile.event.ProfileReportCreatedEvent;
 import com.giut.server.profile.repository.ProfileReportRepository;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.user.entity.User;
+import com.giut.server.user.repository.UserBlockRepository;
 import com.giut.server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +63,7 @@ class ProfileReportAlertPersistenceTest {
     @Autowired private ProfileReportService service;
     @Autowired private ProfileReportAlertService alerts;
     @Autowired private ProfileReportRepository reports;
+    @Autowired private UserBlockRepository blocks;
     @Autowired private UserRepository users;
     @Autowired private UserProfileRepository profiles;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -90,6 +92,7 @@ class ProfileReportAlertPersistenceTest {
     void cleanUp() throws Exception {
         ProfileReportAlertServiceTest.awaitFinished(alerts);
         reports.deleteAll();
+        blocks.deleteAll();
         profiles.deleteAll();
         users.deleteAll();
     }
@@ -166,7 +169,7 @@ class ProfileReportAlertPersistenceTest {
         postReport(reporter, target, HttpStatus.CREATED);
         ProfileReportAlertServiceTest.awaitFinished(alerts);
         postReport(reporter, target, HttpStatus.CONFLICT);
-        postReport(reporter, reporter, HttpStatus.NOT_FOUND); // This user has no profile.
+        postReport(reporter, reporter, HttpStatus.BAD_REQUEST); // This user has no profile.
         postReport(target, target, HttpStatus.BAD_REQUEST);
         mvc.perform(post(path(target)).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"OTHER\"}"))
                 .andExpect(status().isUnauthorized());

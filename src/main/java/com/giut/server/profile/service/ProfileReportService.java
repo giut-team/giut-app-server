@@ -16,12 +16,14 @@ import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.profile.repository.ProfileReportRepository;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -31,12 +33,23 @@ public class ProfileReportService {
     private final ProfileReportRepository profileReportRepository;
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
+    private final UserBlockService userBlockService;
     private final ApplicationEventPublisher eventPublisher;
 
-    @Transactional
+    /**
+     * 신고한 상대를 바로 볼 수 없게 차단도 함께 저장한다. 신고가 거절되면 차단도 취소된다.
+     * 차단이 READ_COMMITTED로 실행되어야 하는데 안쪽 트랜잭션의 격리 수준은 무시되므로 여기서 정한다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ProfileReportResponse reportPublicProfile(Long reporterUserId, Long targetUserId,
                                                      CreateProfileReportRequest request) {
-        User reporter = findActiveReporterForUpdate(reporterUserId);
+        if (reporterUserId.equals(targetUserId)) {
+            throw new IllegalArgumentException("본인 프로필은 신고할 수 없습니다.");
+        }
+        // 팀 지원·승인과 교착되지 않게 팀, 회원 순서로 잠그는 차단을 가장 먼저 한다.
+        // 두 회원 행이 잠기므로 같은 대상을 동시에 두 번 신고해도 아래 중복 검사를 함께 통과하지 못한다.
+        userBlockService.block(reporterUserId, targetUserId);
+        User reporter = userRepository.getReferenceById(reporterUserId);
         UserProfile profile = findActiveProfile(targetUserId);
         if (!profile.isSearchable() || profile.getActivityStatus() == UserProfile.ActivityStatus.RESTING) {
             throw new ResourceNotFoundException("공개 프로필을 찾을 수 없습니다.");
@@ -96,9 +109,6 @@ public class ProfileReportService {
     private ProfileReportResponse createReport(User reporter, UserProfile profile,
                                                CreateProfileReportRequest request) {
         Long targetUserId = profile.getUserId();
-        if (reporter.getId().equals(targetUserId)) {
-            throw new IllegalArgumentException("본인 프로필은 신고할 수 없습니다.");
-        }
         if (profileReportRepository.existsByReporter_IdAndReportedProfile_UserIdAndStatus(
                 reporter.getId(), targetUserId, ProfileReport.Status.PENDING)) {
             throw new ConflictException("이미 검토 중인 신고가 있습니다.");
@@ -110,14 +120,6 @@ public class ProfileReportService {
         eventPublisher.publishEvent(new ProfileReportCreatedEvent(
                 report.getId(), report.getReason(), report.getCreatedAt()));
         return ProfileReportResponse.from(report);
-    }
-
-    // 신고자 행을 잠가서, 같은 사용자가 같은 대상을 동시에 두 번 신고해도 PENDING 중복 검사(existsBy...)가
-    // 둘 다 통과해버리는 경쟁 상태를 막는다.
-    private User findActiveReporterForUpdate(Long userId) {
-        return userRepository.findByIdForUpdate(userId)
-                .filter(user -> user.getStatus() == User.Status.ACTIVE)
-                .orElseThrow(() -> new ForbiddenException("신고할 수 없는 사용자입니다."));
     }
 
     private UserProfile findActiveProfile(Long targetUserId) {

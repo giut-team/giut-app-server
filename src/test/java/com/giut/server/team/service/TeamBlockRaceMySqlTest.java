@@ -5,6 +5,12 @@ import com.giut.server.competition.repository.CompetitionRepository;
 import com.giut.server.global.exception.ForbiddenException;
 import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.notification.repository.NotificationRepository;
+import com.giut.server.profile.dto.request.CreateProfileReportRequest;
+import com.giut.server.profile.entity.ProfileReport;
+import com.giut.server.profile.entity.UserProfile;
+import com.giut.server.profile.repository.ProfileReportRepository;
+import com.giut.server.profile.repository.UserProfileRepository;
+import com.giut.server.profile.service.ProfileReportService;
 import com.giut.server.team.dto.request.ApplyTeamRequest;
 import com.giut.server.team.entity.Team;
 import com.giut.server.team.entity.TeamApplication;
@@ -63,6 +69,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "DISCORD_ALERT_WEBHOOK_URL=",
         "DISCORD_SLOW_API_WEBHOOK_URL=",
+        "DISCORD_PROFILE_REPORT_ENABLED=false",
         "app.ai-extraction.jobs.worker-enabled=false",
         "app.push.worker-enabled=false"
 })
@@ -72,6 +79,7 @@ class TeamBlockRaceMySqlTest {
 
     @Autowired TeamService teamService;
     @Autowired UserBlockService blockService;
+    @Autowired ProfileReportService reportService;
     @Autowired UserRepository users;
     @Autowired UserBlockRepository blocks;
     @Autowired CompetitionRepository competitions;
@@ -80,6 +88,8 @@ class TeamBlockRaceMySqlTest {
     @Autowired TeamRecruitmentRepository recruitments;
     @Autowired TeamApplicationRepository applications;
     @Autowired NotificationRepository notifications;
+    @Autowired UserProfileRepository profiles;
+    @Autowired ProfileReportRepository reports;
     @Autowired TransactionTemplate transactions;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate jdbc;
@@ -100,6 +110,8 @@ class TeamBlockRaceMySqlTest {
     @AfterEach
     void cleanUp() {
         executor.shutdownNow();
+        reports.deleteAll();
+        profiles.deleteAll();
         blocks.deleteAll();
         notifications.deleteAll();
         applications.deleteAll();
@@ -138,6 +150,22 @@ class TeamBlockRaceMySqlTest {
 
         assertThat(blockFailure).isNull();
         assertThat(blocks.existsBetween(leaderId, applicantId)).isTrue();
+        assertThat(applications.findById(applicationId).orElseThrow().getStatus())
+                .isEqualTo(TeamApplication.Status.APPROVED);
+        assertThat(members.existsByTeamIdAndUserIdAndStatus(teamId, applicantId, TeamMember.Status.ACTIVE)).isTrue();
+    }
+
+    /** 다시 시도하는 TeamJoinService를 거치지 않아, 교착이 나면 재시도에 가려지지 않고 실패한다. */
+    @Test
+    void reportWaitsForApprovalThatLockedTheTeamFirstAndSucceeds() throws Exception {
+        createPublicProfile(users.findById(applicantId).orElseThrow());
+        Long applicationId = pendingApplication();
+
+        Throwable reportFailure = runWhileOtherWaitsForTeam(() -> approve(applicationId), this::reportApplicant);
+
+        assertThat(reportFailure).isNull();
+        assertThat(reports.count()).isEqualTo(1);
+        assertThat(blocks.existsByBlocker_IdAndBlockedUser_Id(leaderId, applicantId)).isTrue();
         assertThat(applications.findById(applicationId).orElseThrow().getStatus())
                 .isEqualTo(TeamApplication.Status.APPROVED);
         assertThat(members.existsByTeamIdAndUserIdAndStatus(teamId, applicantId, TeamMember.Status.ACTIVE)).isTrue();
@@ -342,6 +370,17 @@ class TeamBlockRaceMySqlTest {
 
     private void blockApplicant() {
         blockService.block(leaderId, applicantId);
+    }
+
+    private void reportApplicant() {
+        reportService.reportPublicProfile(leaderId, applicantId,
+                new CreateProfileReportRequest(ProfileReport.Reason.OTHER, null));
+    }
+
+    private void createPublicProfile(User owner) {
+        profiles.saveAndFlush(UserProfile.create(owner,
+                UserProfile.DepartmentType.COMPUTER_SCIENCE, UserProfile.ActivityStatus.LOOKING_FOR_TEAM,
+                (short) 3, null, null, "소개", true, "[\"DEVELOPMENT\"]"));
     }
 
     private void approve(Long applicationId) {

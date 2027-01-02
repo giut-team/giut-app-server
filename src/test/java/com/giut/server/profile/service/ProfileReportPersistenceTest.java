@@ -108,6 +108,20 @@ class ProfileReportPersistenceTest {
     }
 
     @Test
+    void duplicateReportAfterUnblockingDoesNotBlockAgain() throws Exception {
+        submit(reporter, "OTHER", null);
+        mvc.perform(as(reporter, delete("/api/users/" + target.getId() + "/block")))
+                .andExpect(status().isOk());
+
+        mvc.perform(as(reporter, post(reportPath(target))).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("OTHER", null)))
+                .andExpect(status().isConflict());
+
+        assertThat(blocks.count()).isZero();
+        assertThat(reports.count()).isEqualTo(1);
+    }
+
+    @Test
     void returnsFalseAndNullWhenNoPendingReportExistsIncludingUnknownTarget() throws Exception {
         for (long id : List.of(target.getId(), Long.MAX_VALUE)) {
             mvc.perform(as(reporter, get("/api/profile/" + id + "/reports/pending")))

@@ -12,6 +12,7 @@ import com.giut.server.global.exception.ResourceNotFoundException;
 import com.giut.server.profile.repository.ProfileReportRepository;
 import com.giut.server.profile.repository.UserProfileRepository;
 import com.giut.server.user.repository.UserRepository;
+import com.giut.server.user.service.UserBlockService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -36,6 +37,7 @@ class ProfileReportServiceTest {
     @Mock private ProfileReportRepository profileReportRepository;
     @Mock private UserRepository userRepository;
     @Mock private UserProfileRepository userProfileRepository;
+    @Mock private UserBlockService userBlockService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @InjectMocks private ProfileReportService profileReportService;
 
@@ -53,7 +55,7 @@ class ProfileReportServiceTest {
     void reportPublicProfileAcceptsNullDescriptionAndStoresSnapshot() {
         User reporter = user(1L);
         UserProfile target = profile(2L, true);
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reporter));
+        when(userRepository.getReferenceById(1L)).thenReturn(reporter);
         when(userProfileRepository.findById(2L)).thenReturn(Optional.of(target));
         when(profileReportRepository.save(any(ProfileReport.class))).thenAnswer(invocation -> {
             ProfileReport report = invocation.getArgument(0);
@@ -81,7 +83,7 @@ class ProfileReportServiceTest {
     void duplicatePendingReportIsRejected() {
         User reporter = user(1L);
         UserProfile target = profile(2L, true);
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reporter));
+        when(userRepository.getReferenceById(1L)).thenReturn(reporter);
         when(userProfileRepository.findById(2L)).thenReturn(Optional.of(target));
         when(profileReportRepository.existsByReporter_IdAndReportedProfile_UserIdAndStatus(
                 1L, 2L, ProfileReport.Status.PENDING)).thenReturn(true);
@@ -95,10 +97,6 @@ class ProfileReportServiceTest {
 
     @Test
     void reportingOwnProfileIsRejected() {
-        User reporter = user(1L);
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reporter));
-        when(userProfileRepository.findById(1L)).thenReturn(Optional.of(profile(1L, true)));
-
         assertThatThrownBy(() -> profileReportService.reportPublicProfile(1L, 1L,
                 new CreateProfileReportRequest(ProfileReport.Reason.OTHER, null)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -107,7 +105,6 @@ class ProfileReportServiceTest {
 
     @Test
     void hiddenProfileCannotBeReportedThroughPublicEndpoint() {
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user(1L)));
         when(userProfileRepository.findById(2L)).thenReturn(Optional.of(profile(2L, false)));
 
         assertThatThrownBy(() -> profileReportService.reportPublicProfile(1L, 2L,

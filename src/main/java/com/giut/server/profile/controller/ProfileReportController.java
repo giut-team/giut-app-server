@@ -4,6 +4,7 @@ import com.giut.server.profile.dto.request.CreateProfileReportRequest;
 import com.giut.server.profile.dto.response.ProfileReportResponse;
 import com.giut.server.profile.dto.response.PendingProfileReportResponse;
 import com.giut.server.profile.service.ProfileReportService;
+import com.giut.server.team.service.TeamJoinService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileReportController {
 
     private final ProfileReportService profileReportService;
+    private final TeamJoinService teamJoinService;
 
     @PostMapping("/api/profile/{userId}/reports")
     @Operation(summary = "공개 프로필 신고", description = "로그인 사용자가 공개 프로필을 신고합니다. 같은 대상에 대한 본인의 PENDING 신고가 있으면 사유와 관계없이 409로 거부합니다. ACTIONED 또는 DISMISSED 처리 후에는 다시 신고할 수 있습니다. 추가 설명은 생략하거나 null로 보낼 수 있습니다.")
@@ -48,7 +50,7 @@ public class ProfileReportController {
     ) {
         Long reporterUserId = Long.valueOf(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(profileReportService.reportPublicProfile(reporterUserId, userId, request));
+                .body(teamJoinService.reportProfile(reporterUserId, userId, request));
     }
 
     @GetMapping("/api/profile/{userId}/reports/pending")
