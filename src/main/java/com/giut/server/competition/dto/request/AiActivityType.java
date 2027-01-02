@@ -9,8 +9,8 @@ public enum AiActivityType {
 
     public Competition.ActivityType toActivityType() {
         return switch (this) {
-            case CONTEST -> Competition.ActivityType.COMPETITION;
-            case COMPETITION -> Competition.ActivityType.CONTEST;
+            case CONTEST -> Competition.ActivityType.CONTEST;
+            case COMPETITION -> Competition.ActivityType.COMPETITION;
             case HACKATHON -> Competition.ActivityType.HACKATHON;
             case SUPPORTERS -> Competition.ActivityType.SUPPORTERS;
             case VOLUNTEER -> Competition.ActivityType.VOLUNTEERING;
