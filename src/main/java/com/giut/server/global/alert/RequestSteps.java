@@ -30,10 +30,10 @@ public final class RequestSteps {
         }
     }
 
-    /** 잰 순서대로 준다. 잰 단계가 없으면 빈 목록 */
+    /** 잰 순서대로 준다. 요청이 없거나 잰 단계가 없으면 빈 목록 */
     @SuppressWarnings("unchecked")
     public static List<Step> of(HttpServletRequest request) {
-        List<Step> steps = (List<Step>) request.getAttribute(ATTRIBUTE);
+        List<Step> steps = request == null ? null : (List<Step>) request.getAttribute(ATTRIBUTE);
         return steps == null ? List.of() : steps;
     }
 
