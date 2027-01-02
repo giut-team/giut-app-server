@@ -597,6 +597,11 @@ public class TeamService {
         validateTeamLeader(team, leaderUserId);
 
         TeamApplication application = findPendingApplication(teamId, applicationId);
+
+        if (application.getType() != TeamApplication.Type.APPLICATION) {
+            throw new ConflictException("참가 신청이 아닙니다.");
+        }
+
         application.reject(reason, clock.instant());
         teamNotifier.notifyRequest(application.getUserId(), Notification.Type.TEAM_APPLICATION_REJECTED, team, application);
         return TeamApplicationResponse.of(application, findAnswerResponses(application));

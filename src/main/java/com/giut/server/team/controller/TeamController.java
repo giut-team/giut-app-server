@@ -515,6 +515,11 @@ public class TeamController {
                     )
             ),
             @ApiResponse(
+                    responseCode = "409",
+                    description = "참가 신청이 아닌 합류 제안의 번호",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"참가 신청이 아닙니다.\",\"code\":409}"))
+            ),
+            @ApiResponse(
                     responseCode = "403",
                     description = "팀장이 아닌 사용자의 처리 요청",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ResultDto.class), examples = @ExampleObject(value = "{\"success\":false,\"message\":\"팀장만 팀을 관리할 수 있습니다.\",\"code\":403}"))

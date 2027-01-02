@@ -53,6 +53,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -532,6 +533,19 @@ class TeamServiceTest {
         assertThrows(ConflictException.class,
                 () -> teamService.approveApplication(10L, 1L, 2L, "BACKEND"));
         assertEquals(TeamApplication.Status.PENDING, application.getStatus());
+    }
+
+    @Test
+    void rejectingInvitationAsApplicationConflictsAndKeepsItPending() {
+        Team team = team(10L);
+        TeamApplication invitation = TeamApplication.createInvitation(1L, 11L, "BACKEND", null);
+        when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));
+        when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(invitation));
+
+        assertThrows(ConflictException.class,
+                () -> teamService.rejectApplication(10L, 1L, 2L, null));
+        assertEquals(TeamApplication.Status.PENDING, invitation.getStatus());
+        verifyNoInteractions(teamNotifier);
     }
 
     @Test
