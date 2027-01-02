@@ -32,9 +32,9 @@ class SlowApiAlertServiceTest {
     @Test
     void warnsAtThresholdWithSanitizedPayloadAndNoMentions() throws Exception {
         var service = service(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
-        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 1_999_999_999L);
+        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 1_999_999_999L, List.of());
         assertThat(payloads).isEmpty();
-        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 2_000_000_000L);
+        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 2_000_000_000L, List.of());
         awaitFinished(service);
         assertThat(payloads).hasSize(1);
         assertThat(payloads.getFirst()).contains("API 응답 지연", "/api/profile/{userId}", "2000ms",
@@ -45,9 +45,9 @@ class SlowApiAlertServiceTest {
     @Test
     void universityEmailSendUsesItsOwnHigherThreshold() throws Exception {
         var service = service(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
-        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 6_999_999_999L);
+        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 6_999_999_999L, List.of());
         assertThat(payloads).isEmpty();
-        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 7_000_000_000L);
+        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 7_000_000_000L, List.of());
         awaitFinished(service);
         assertThat(payloads).hasSize(1);
         assertThat(payloads.getFirst()).contains("기준: 7000ms").doesNotContain("생략된 추가 느린 요청");
@@ -58,7 +58,7 @@ class SlowApiAlertServiceTest {
         var service = service(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
         warn(service);
         awaitFinished(service);
-        service.notifySlowRequest("GET", "/api/other", 500, 3_000_000_000L);
+        service.notifySlowRequest("GET", "/api/other", 500, 3_000_000_000L, List.of());
         nanos.addAndGet(TimeUnit.SECONDS.toNanos(299));
         warn(service);
         assertThat(payloads).hasSize(1);
@@ -152,7 +152,7 @@ class SlowApiAlertServiceTest {
         var service = new SlowApiAlertService(new DiscordWebhookSender(client(() -> Mono.just(
                 ClientResponse.create(HttpStatus.NO_CONTENT).build()))), WEBHOOK, "@everyone\nsecret",
                 true, 2000, 300, nanos::get, CLOCK);
-        service.notifySlowRequest("GET\nPRIVATE", null, 0, 3_000_000_000L);
+        service.notifySlowRequest("GET\nPRIVATE", null, 0, 3_000_000_000L, List.of());
         awaitFinished(service);
         assertThat(payloads.getFirst()).contains("unknown", "OTHER", "(매핑 없음)", "미확정")
                 .doesNotContain("PRIVATE", "@everyone", "secret");
@@ -215,7 +215,7 @@ class SlowApiAlertServiceTest {
     }
 
     private void warn(SlowApiAlertService service) {
-        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 3_000_000_000L);
+        service.notifySlowRequest("GET", "/api/profile/{userId}", 200, 3_000_000_000L, List.of());
     }
 
     static void awaitFinished(SlowApiAlertService service) throws Exception {

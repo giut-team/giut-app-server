@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -88,7 +89,7 @@ class SlowApiObservationIntegrationTest {
         assertThat(response.body()).contains("original-body");
         String payload = awaitPayload();
         assertThat(payload).contains("/api/probe/sync/{id}", "201", "서버 처리 시간")
-                .doesNotContain("PRIVATE-ID", "SECRET_EMAIL", "SECRET_HEADER", "FAKE_TOKEN");
+                .doesNotContain("PRIVATE-ID", "SECRET_EMAIL", "SECRET_HEADER", "FAKE_TOKEN", "단계:");
     }
 
     @Test
@@ -138,6 +139,17 @@ class SlowApiObservationIntegrationTest {
     void serverFailureStillReturns500WithoutLeakingExceptionDetails() throws Exception {
         assertThat(call("/api/probe/failure").statusCode()).isEqualTo(500);
         assertThat(awaitPayload()).contains("500").doesNotContain("PRIVATE_EXCEPTION_DETAIL");
+    }
+
+    @Test
+    void measuredStepsIncludingTheFailedOneAddUpToTheTotal() throws Exception {
+        assertThat(call("/api/probe/steps").statusCode()).isEqualTo(500);
+
+        var alert = Pattern.compile("서버 처리 시간: (\\d+)ms.*단계: 첫 단계 (\\d+)ms, 실패한 단계 (\\d+)ms, 그 외 (\\d+)ms")
+                .matcher(awaitPayload());
+        assertThat(alert.find()).isTrue();
+        assertThat(Long.parseLong(alert.group(2)) + Long.parseLong(alert.group(3)) + Long.parseLong(alert.group(4)))
+                .isEqualTo(Long.parseLong(alert.group(1)));
     }
 
     @Test
@@ -252,6 +264,15 @@ class SlowApiObservationIntegrationTest {
         String failure() {
             pause();
             throw new IllegalStateException("PRIVATE_EXCEPTION_DETAIL");
+        }
+
+        @GetMapping("/api/probe/steps")
+        String steps() {
+            RequestSteps.measure("첫 단계", () -> {
+                pause();
+                return null;
+            });
+            return RequestSteps.measure("실패한 단계", this::failure);
         }
 
         @GetMapping(value = "/api/probe/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
