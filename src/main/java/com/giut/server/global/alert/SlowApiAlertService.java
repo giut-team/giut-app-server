@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -22,11 +23,13 @@ import reactor.core.scheduler.Schedulers;
 @Service
 public class SlowApiAlertService {
     private static final Logger logger = LoggerFactory.getLogger(SlowApiAlertService.class);
+    /** 외부 메일 서버의 응답을 기다려 평소에도 기본 기준을 넘는 API는 기준을 따로 둔다. */
+    private static final Map<String, Long> ROUTE_THRESHOLD_MILLIS =
+            Map.of("/api/members/university-email/send", 7_000L);
     private final DiscordWebhookSender sender;
     private final URI webhook;
     private final String environment;
     private final boolean enabled;
-    private final long thresholdNanos;
     private final long thresholdMillis;
     private final long cooldownNanos;
     private final LongSupplier nanoTime;
@@ -61,7 +64,6 @@ public class SlowApiAlertService {
                 ? environment : "unknown";
         this.enabled = enabled;
         this.thresholdMillis = thresholdMillis;
-        this.thresholdNanos = TimeUnit.MILLISECONDS.toNanos(thresholdMillis);
         this.cooldownNanos = TimeUnit.SECONDS.toNanos(cooldownSeconds);
         this.nanoTime = nanoTime;
         this.clock = clock;
@@ -75,7 +77,8 @@ public class SlowApiAlertService {
     }
 
     public void notifySlowRequest(String method, String route, int status, long elapsedNanos) {
-        if (!isActive() || elapsedNanos < thresholdNanos) {
+        long routeThresholdMillis = thresholdMillisFor(route);
+        if (!isActive() || elapsedNanos < TimeUnit.MILLISECONDS.toNanos(routeThresholdMillis)) {
             return;
         }
         Long omitted = claimSlot(nanoTime.getAsLong());
@@ -93,7 +96,7 @@ public class SlowApiAlertService {
                     + "\nHTTP: " + safeMethod + " " + safeRoute
                     + "\n응답 상태(관측 시점): " + statusLabel
                     + "\n서버 처리 시간: " + TimeUnit.NANOSECONDS.toMillis(elapsedNanos) + "ms"
-                    + " (기준: " + thresholdMillis + "ms)"
+                    + " (기준: " + routeThresholdMillis + "ms)"
                     + (omitted > 0 ? "\n전송 제한·실패로 생략된 추가 느린 요청: " + omitted + "건" : "")
                     + "\nSQL·외부 API·커넥션 대기 등 원인은 별도 확인이 필요합니다.";
             sender.send(webhook, content)
@@ -106,6 +109,11 @@ public class SlowApiAlertService {
             deliveryFailed(omitted);
             releaseSlot();
         }
+    }
+
+    private long thresholdMillisFor(String route) {
+        Long routeThreshold = route == null ? null : ROUTE_THRESHOLD_MILLIS.get(route);
+        return routeThreshold == null ? thresholdMillis : Math.max(thresholdMillis, routeThreshold);
     }
 
     private synchronized Long claimSlot(long now) {

@@ -43,6 +43,17 @@ class SlowApiAlertServiceTest {
     }
 
     @Test
+    void universityEmailSendUsesItsOwnHigherThreshold() throws Exception {
+        var service = service(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
+        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 6_999_999_999L);
+        assertThat(payloads).isEmpty();
+        service.notifySlowRequest("POST", "/api/members/university-email/send", 200, 7_000_000_000L);
+        awaitFinished(service);
+        assertThat(payloads).hasSize(1);
+        assertThat(payloads.getFirst()).contains("기준: 7000ms").doesNotContain("생략된 추가 느린 요청");
+    }
+
+    @Test
     void cooldownSuppressesGloballyAndReportsCountOnNextQualifyingRequest() throws Exception {
         var service = service(() -> Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build()));
         warn(service);
