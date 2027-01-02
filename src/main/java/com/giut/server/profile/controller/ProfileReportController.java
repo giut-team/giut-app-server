@@ -34,14 +34,15 @@ public class ProfileReportController {
     private final TeamJoinService teamJoinService;
 
     @PostMapping("/api/profile/{userId}/reports")
-    @Operation(summary = "공개 프로필 신고", description = "로그인 사용자가 공개 프로필을 신고합니다. 같은 대상에 대한 본인의 PENDING 신고가 있으면 사유와 관계없이 409로 거부합니다. ACTIONED 또는 DISMISSED 처리 후에는 다시 신고할 수 있습니다. 추가 설명은 생략하거나 null로 보낼 수 있습니다.")
+    @Operation(summary = "공개 프로필 신고", description = "로그인 사용자가 공개 프로필을 신고합니다. 접수되면 상대를 자동으로 차단하며 결과는 사용자 차단 API와 같습니다. 차단은 해제할 수 있고, 해제해도 신고는 남습니다. 신고가 거절되면 차단하지 않습니다. 같은 대상에 대한 본인의 PENDING 신고가 있으면 사유와 관계없이 409로 거부합니다. ACTIONED 또는 DISMISSED 처리 후에는 다시 신고할 수 있습니다. 추가 설명은 생략하거나 null로 보낼 수 있습니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "신고 접수 성공"),
             @ApiResponse(responseCode = "400", description = "신고 사유 오류 또는 본인 신고"),
             @ApiResponse(responseCode = "401", description = "로그인 필요"),
             @ApiResponse(responseCode = "404", description = "공개 프로필을 찾을 수 없음"),
-            @ApiResponse(responseCode = "409", description = "이미 검토 중인 신고가 있음")
+            @ApiResponse(responseCode = "409", description = "이미 검토 중인 신고가 있음"),
+            @ApiResponse(responseCode = "503", description = "다른 요청과 계속 겹쳐 접수하지 못함. 신고와 차단 모두 저장되지 않음")
     })
     public ResponseEntity<ProfileReportResponse> reportPublicProfile(
             @PathVariable @Positive Long userId,
