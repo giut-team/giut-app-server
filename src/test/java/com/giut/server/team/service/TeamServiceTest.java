@@ -563,6 +563,17 @@ class TeamServiceTest {
     }
 
     @Test
+    void cancelingInvitationAsApplicationConflictsAndKeepsItPending() {
+        TeamApplication invitation = TeamApplication.createInvitation(1L, 11L, "BACKEND", null);
+        when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mock(Team.class)));
+        when(teamApplicationRepository.findByIdAndTeamId(2L, 1L)).thenReturn(Optional.of(invitation));
+
+        assertThrows(ConflictException.class,
+                () -> teamService.cancelApplication(11L, 1L, 2L));
+        assertEquals(TeamApplication.Status.PENDING, invitation.getStatus());
+    }
+
+    @Test
     void onlyLeaderCanCloseRecruitment() {
         Team team = team(10L);
         when(teamRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(team));

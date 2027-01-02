@@ -395,6 +395,7 @@ public class TeamController {
     @Operation(summary = "팀 참가 신청 취소", description = "신청자가 자신의 승인 대기 중인 참가 신청을 취소합니다.")
     @SecurityRequirement(name = "JWT")
     @ApiResponse(responseCode = "204", description = "신청 취소 성공")
+    @ApiResponse(responseCode = "409", description = "참가 신청이 아닌 합류 제안의 번호")
     public ResponseEntity<Void> cancelApplication(
             Authentication authentication,
             @PathVariable Long teamId,
